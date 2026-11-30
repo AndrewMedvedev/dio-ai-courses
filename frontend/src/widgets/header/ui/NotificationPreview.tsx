@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useMatch } from 'react-router-dom';
 import {
   fetchNotifications,
   formatNotificationDate,
@@ -29,7 +29,9 @@ export function NotificationPreview({
   buttonClass,
 }: NotificationPreviewProps) {
   const id = useId();
-  const { key: locationKey } = useLocation();
+  const location = useLocation();
+  const locationKey = location.key;
+  const onNotificationsPage = useMatch('/notifications') !== null;
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const previousCount = useRef<number | null>(null);
@@ -300,6 +302,12 @@ export function NotificationPreview({
           <div className="tw:p-[8px]">
             <Link
               to={href}
+              replace={onNotificationsPage}
+              state={
+                onNotificationsPage
+                  ? (location.state as unknown)
+                  : { fromNotificationPreview: true }
+              }
               onClick={() => setOpenedAt(null)}
               className={`tw:flex tw:min-h-[40px] tw:items-center tw:justify-center tw:gap-[8px] tw:rounded-[10px] tw:bg-(--surface) tw:px-[8px] tw:text-center tw:text-[14px] tw:font-semibold tw:text-(--ink-accent) tw:no-underline tw:hover:underline ${focusClass}`}
             >

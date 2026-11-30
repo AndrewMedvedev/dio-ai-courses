@@ -284,7 +284,3 @@ export function getModuleFill(module: DndModule | null | undefined): number {
   ];
   return Math.round((checks.filter(Boolean).length / checks.length) * 100);
 }
-
-export const prefersReducedMotion = () =>
-  typeof window !== 'undefined' &&
-  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

@@ -236,16 +236,12 @@ export function ProfilePage() {
           )}
           {!editing && (
             <h2 className="tw:m-0 tw:wrap-anywhere tw:text-[clamp(1.25rem,2.5vw,2rem)] tw:leading-[1.25] tw:text-(--heading)">
-              {fullName || (user ? 'Ваш аккаунт' : 'Загружаем профиль…')}
+              {username ||
+                fullName ||
+                (user ? 'Никнейм не указан' : 'Загружаем профиль…')}
             </h2>
           )}
           <dl className="tw:m-0 tw:grid tw:w-full tw:gap-[18px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:pt-[20px] tw:max-480:gap-[12px] tw:max-480:pt-[16px]">
-            {!editing && (
-              <div className={detailRow}>
-                <dt className={detailLabel}>Никнейм</dt>
-                <dd className={detailValue}>{username || 'Не указан'}</dd>
-              </div>
-            )}
             <div className={detailRow}>
               <dt className={detailLabel}>Аватар</dt>
               <dd className={detailValue}>
@@ -276,7 +272,13 @@ export function ProfilePage() {
               {editing ? 'Редактирование профиля' : 'Личная информация'}
             </h2>
           </header>
-          <dl className={`${panelPadding} tw:m-0`}>
+          <dl className={`${panelPadding} tw:m-0 tw:grid tw:gap-[18px]`}>
+            {!editing && username && fullName && username !== fullName && (
+              <div className={detailRow}>
+                <dt className={detailLabel}>Полное имя</dt>
+                <dd className={detailValue}>{fullName}</dd>
+              </div>
+            )}
             <div className={detailRow}>
               <dt className={detailLabel}>Электронная почта</dt>
               <dd className={detailValue}>{email || 'Не указана'}</dd>

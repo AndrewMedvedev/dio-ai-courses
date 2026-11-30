@@ -1,5 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react';
-import { prefersReducedMotion } from '../lib/helpers';
+import { useEffect } from 'react';
 import { Icon } from './icons';
 import { getProgress } from '../model/selectors';
 import { useDndCourseStore } from '../model/store';
@@ -61,38 +60,24 @@ export function Onboarding() {
   );
 }
 
-/** Лёгкий праздничный эффект один раз за курс, когда прогресс дошёл до 100%. */
-export function Celebration() {
+export function CourseReadyNotice() {
   const percent = useDndCourseStore((state) => getProgress(state).percent);
-  const celebrated = useDndCourseStore((state) => state.celebrated);
-  const markCelebrated = useDndCourseStore((state) => state.markCelebrated);
+  const readyNoticeShown = useDndCourseStore((state) => state.celebrated);
+  const markReadyNoticeShown = useDndCourseStore(
+    (state) => state.markCelebrated,
+  );
   const toast = useDndCourseStore((state) => state.toast);
-  const [burst, setBurst] = useState(false);
 
   useEffect(() => {
-    if (percent < 100 || celebrated || useDndCourseStore.getState().celebrated)
-      return undefined;
-    markCelebrated();
+    if (
+      percent < 100 ||
+      readyNoticeShown ||
+      useDndCourseStore.getState().celebrated
+    )
+      return;
+    markReadyNoticeShown();
     toast('success', 'Структура курса собрана — можно проверить и завершить.');
-    if (prefersReducedMotion()) return undefined;
-    setBurst(true);
-    const timer = window.setTimeout(() => setBurst(false), 1600);
-    return () => window.clearTimeout(timer);
-  }, [percent, celebrated, markCelebrated, toast]);
+  }, [percent, readyNoticeShown, markReadyNoticeShown, toast]);
 
-  if (!burst) return null;
-  return (
-    <div
-      className="dnd-confetti tw:fixed tw:left-[50%] tw:top-[30%] tw:z-[1200] tw:pointer-events-none tw:motion-reduce:hidden tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]"
-      aria-hidden="true"
-    >
-      {Array.from({ length: 18 }, (_, index) => (
-        <i
-          className="tw:absolute tw:w-[8px] tw:h-[12px] tw:rounded-[2px] tw:[background:var(--dnd-accent)] tw:animate-dnd-confetti tw:[--angle:calc(var(--i)_*_20deg)] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[.page_.dnd-builder_.dnd-confetti_&:nth-child(3n_+_1)]:[background:var(--dnd-ok)] tw:[.page_.dnd-builder_.dnd-confetti_&:nth-child(3n)]:[background:var(--dnd-blue)]"
-          key={index}
-          style={{ '--i': index } as CSSProperties}
-        />
-      ))}
-    </div>
-  );
+  return null;
 }

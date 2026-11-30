@@ -1,6 +1,8 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createElement, Fragment } from 'react';
+import { act, create } from 'react-test-renderer';
 import { indexedDB } from 'fake-indexeddb';
 import { getPersistenceScope, useSessionStore } from '@/entities/session';
 import { writeStoredFiles } from '@/shared/lib/storage';
@@ -13,6 +15,12 @@ import {
 } from './draft';
 import { beginDndTutorial, useDndCourseStore, hasFile } from './store';
 import { DRAFT_KEY } from '../config/constants';
+import {
+  normalizeCourse,
+  normalizeLesson,
+  normalizeModule,
+} from '../lib/helpers';
+import { CourseReadyNotice } from '../ui/Extras';
 
 const values = new Map<string, string>();
 Object.assign(globalThis, {
@@ -165,4 +173,35 @@ void test('D&D tutorial cannot restore another account draft after a scope chang
   finish();
   assert.equal(useDndCourseStore.getState().course, null);
   assert.equal(useDndCourseStore.getState().courseForm.title, '');
+});
+
+void test('D&D reaching 100% shows one text notice and renders no celebration', () => {
+  const previous = useDndCourseStore.getState();
+  const lesson = normalizeLesson({ id: 'lesson' });
+  const module = normalizeModule({ id: 'module' });
+  const messages: string[] = [];
+  useDndCourseStore.setState({
+    course: normalizeCourse({ id: 'course' }),
+    modules: [module],
+    lessons: [lesson],
+    celebrated: false,
+    toast: (_, message) => messages.push(message),
+  });
+  const view = create(createElement(Fragment));
+  try {
+    act(() => view.update(createElement(CourseReadyNotice)));
+    assert.deepEqual(messages, []);
+    act(() => {
+      useDndCourseStore.setState({
+        modules: [{ ...module, lessonIds: [lesson.id] }],
+      });
+    });
+    assert.deepEqual(messages, [
+      'Структура курса собрана — можно проверить и завершить.',
+    ]);
+    assert.equal(view.toJSON(), null);
+  } finally {
+    act(() => view.unmount());
+    useDndCourseStore.setState(previous, true);
+  }
 });

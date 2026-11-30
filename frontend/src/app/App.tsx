@@ -6,6 +6,7 @@ import { notificationExamples } from './notification-examples';
 import { useLocalState, hasLocalStorageError } from '@/shared/lib/storage';
 import {
   BrowserRouter,
+  matchPath,
   Navigate,
   Route,
   Routes,
@@ -257,10 +258,10 @@ function AppContent() {
       displacement.setAttribute('values', glassIdentityMatrix);
     };
   }, [isLanding]);
-  const isDndRoute =
-    location.pathname === '/drag-and-drop-course' ||
-    location.pathname.startsWith('/drag-and-drop-course/');
-  const gridLineClass = `tw:[--grid-line-alpha-y:calc(var(--grid-line-base-alpha-y)_*_var(--grid-line-strength)_*_var(--grid-line-context-strength,1))] tw:[--grid-line-alpha-x:calc(var(--grid-line-base-alpha-x)_*_var(--grid-line-strength)_*_var(--grid-line-context-strength,1))] ${isDndRoute ? 'tw:[--grid-line-context-strength:0.5]' : ''}`;
+  const hasStrongerGrid =
+    matchPath('/profile', location.pathname) !== null ||
+    matchPath('/drag-and-drop-course/*', location.pathname) !== null;
+  const gridLineClass = `tw:[--grid-line-alpha-y:calc(var(--grid-line-base-alpha-y)_*_var(--grid-line-strength)_*_var(--grid-line-context-strength,1))] tw:[--grid-line-alpha-x:calc(var(--grid-line-base-alpha-x)_*_var(--grid-line-strength)_*_var(--grid-line-context-strength,1))] ${hasStrongerGrid ? 'tw:[--grid-line-context-strength:2]' : ''}`;
   useEffect(() => {
     if (isLanding) setNavigationCollapsed(true);
   }, [isLanding, setNavigationCollapsed]);

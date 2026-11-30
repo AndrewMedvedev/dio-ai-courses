@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useGoBack } from '@/shared/lib/ui-layout';
 import {
   fetchNotifications,
   formatNotificationDate,
@@ -27,6 +28,12 @@ export function NotificationsPage({
   onRead,
   onRefresh,
 }: NotificationsPageProps) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const goBack = useGoBack();
+  const navigationState = location.state as {
+    fromNotificationPreview?: boolean;
+  } | null;
   const demo = demoItems !== undefined;
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [page, setPage] = useState(1);
@@ -120,6 +127,19 @@ export function NotificationsPage({
 
   return (
     <section className="tw:w-full tw:text-(--text)">
+      <button
+        type="button"
+        className={`${buttonClass} tw:mb-[16px] tw:inline-flex tw:min-h-[40px] tw:items-center tw:gap-[6px]`}
+        onClick={() => {
+          if (navigationState?.fromNotificationPreview === true) {
+            void navigate(-1);
+          } else {
+            goBack();
+          }
+        }}
+      >
+        <span aria-hidden="true">←</span> Вернуться назад
+      </button>
       <div className="tw:flex tw:flex-wrap tw:items-start tw:justify-between tw:gap-[12px]">
         <div>
           <h1 className="tw:m-0 tw:text-[clamp(1rem,2.5vw,2rem)] tw:leading-[1.3] tw:text-(--heading)">

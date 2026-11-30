@@ -104,8 +104,6 @@
   --animate-dnd-slide-right: dnd-slide-right 0.22s var(--dnd-ease);
   --animate-dnd-sheet: dnd-sheet 0.24s var(--dnd-ease);
   --animate-dnd-ai-focus-in: dnd-ai-focus-in 0.18s ease-out;
-  --animate-dnd-confetti: dnd-confetti 1.4s cubic-bezier(0.15, 0.7, 0.3, 1)
-    forwards;
   --animate-dnd-tooltip-in: dnd-tooltip-in 0.12s ease-out;
   --animate-dnd-fade-160: dnd-fade 0.16s ease-out;
   --animate-dnd-pop-200: dnd-pop 0.2s var(--dnd-ease);
@@ -247,10 +245,10 @@
   @keyframes dnd-call {
     0%,
     100% {
-      box-shadow: 0 0 0 0 rgba(160, 196, 255, 0.55);
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--eyebrow) 55%, transparent);
     }
     50% {
-      box-shadow: 0 0 0 8px rgba(160, 196, 255, 0);
+      box-shadow: 0 0 0 8px transparent;
     }
   }
 
@@ -295,17 +293,6 @@
     from {
       opacity: 0;
       transform: translateY(10px);
-    }
-  }
-
-  @keyframes dnd-confetti {
-    0% {
-      transform: rotate(var(--angle)) translateY(0) rotate(0);
-      opacity: 1;
-    }
-    100% {
-      transform: rotate(var(--angle)) translateY(-180px) rotate(320deg);
-      opacity: 0;
     }
   }
 

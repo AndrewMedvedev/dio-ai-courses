@@ -7,12 +7,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import {
   fetchNotifications,
   fetchUnreadCount,
   markNotificationRead,
 } from '../src/entities/notification';
 import { NotificationsPage } from '../src/pages/notifications';
+import { NotificationPreview } from '../src/widgets/header/ui/NotificationPreview';
 import { calls, setResponder } from './fixtures/api';
 import { createApiError } from '../src/shared/api/api-error';
 import { getErrorMessage } from '../src/shared/lib/errors';
@@ -88,7 +90,7 @@ void test('notifications pass the unread filter and mark a single notification a
   );
 });
 
-void test('the demo invitation disappears from Unread after marking it as read', () => {
+void test('the demo invitation disappears from Unread and the page returns to its opening route', () => {
   setResponder(() => assert.fail('Demo notifications must not call the API'));
   const invitation = {
     id: C,
@@ -107,15 +109,64 @@ void test('the demo invitation disappears from Unread after marking it as read',
     },
     onRefresh: () => assert.fail('Demo notifications must not fetch a count'),
   };
-  const view = create(createElement(NotificationsPage, props));
+  function PreviousPage() {
+    const { pathname, search, hash } = useLocation();
+    return createElement('output', null, `${pathname}${search}${hash}`);
+  }
+  const previousRoute = '/courses?level=beginner#catalog';
+  const page = (currentProps: typeof props) =>
+    createElement(
+      MemoryRouter,
+      {
+        initialEntries: [
+          previousRoute,
+          {
+            pathname: '/notifications',
+            search: '?notifications-demo=1',
+            hash: '#previous-view',
+            state: { fromNotificationPreview: true },
+          },
+        ],
+      },
+      createElement(
+        Routes,
+        null,
+        createElement(Route, {
+          path: '/courses',
+          element: createElement(PreviousPage),
+        }),
+        createElement(Route, {
+          path: '/notifications',
+          element: [
+            createElement(NotificationPreview, {
+              key: 'preview',
+              href: '/notifications?notifications-demo=1',
+              count: 0,
+              demoItems: currentProps.demoItems,
+              buttonClass: '',
+            }),
+            createElement(NotificationsPage, { key: 'page', ...currentProps }),
+          ],
+        }),
+      ),
+    );
+  const view = create(page(props));
   const click = (label: string) => {
     const button = view.root
       .findAllByType('button')
-      .find((node) => node.children.includes(label));
+      .find((node) =>
+        node.children.some(
+          (child) => typeof child === 'string' && child.trim() === label,
+        ),
+      );
     assert.ok(button);
     const onClick = button.props.onClick as () => void;
     act(onClick);
   };
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: new EventTarget(),
+  });
   try {
     click('Непрочитанные');
     assert.equal(view.root.findAllByType('li').length, 1);
@@ -123,7 +174,7 @@ void test('the demo invitation disappears from Unread after marking it as read',
     assert.equal(readId, C);
     act(() =>
       view.update(
-        createElement(NotificationsPage, {
+        page({
           ...props,
           demoItems: [{ ...invitation, read: true }],
         }),
@@ -138,8 +189,24 @@ void test('the demo invitation disappears from Unread after marking it as read',
         .some((node) => node.children.includes('Прочитано')),
     );
     assert.deepEqual(calls, []);
+    const bell = view.root.findByProps({ title: 'Уведомления' });
+    act(bell.props.onClick as () => void);
+    const allNotifications = view.root
+      .findAllByType('a')
+      .find(
+        (link) => link.props.href === '/notifications?notifications-demo=1',
+      );
+    assert.ok(allNotifications);
+    const followLink = allNotifications.props.onClick as (event: {
+      button: number;
+      preventDefault: () => void;
+    }) => void;
+    act(() => followLink({ button: 0, preventDefault() {} }));
+    click('Вернуться назад');
+    assert.deepEqual(view.root.findByType('output').children, [previousRoute]);
   } finally {
     act(() => view.unmount());
+    Reflect.deleteProperty(globalThis, 'document');
   }
 });
 
