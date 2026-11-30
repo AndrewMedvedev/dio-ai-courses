@@ -1,12 +1,12 @@
 from uuid import UUID
 
 from ddf.domain.vo import Email
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from sqlalchemy import select
 
 from src.iam.domain.entities import Invitation
 from src.iam.infra.database.mappers import InvitationMapper
 from src.iam.infra.database.models import InvitationOrm
-from src.shared.infra.database import SqlAlchemyRepository
 
 
 class SqlInvitationRepository(SqlAlchemyRepository[Invitation, InvitationOrm]):

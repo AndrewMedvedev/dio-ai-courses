@@ -1,10 +1,9 @@
 from uuid import UUID
 
 from ddf.application.dtos import OffsetPagination, Page, Sort
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import func, select
-
-from src.shared.infra.database.repos import SqlAlchemyRepository
 
 from ....domain.entities import Notification
 from ..mappers import NotificationMapper

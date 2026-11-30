@@ -1,8 +1,8 @@
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from sqlalchemy import select
 
 from src.organization.domain.entities import Organization
 from src.organization.infra.database.mappers import OrganizationMapper
-from src.shared.infra.database.repos.sqlalchemy import SqlAlchemyRepository
 
 from ..models import OrganizationOrm
 

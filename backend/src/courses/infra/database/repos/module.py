@@ -2,13 +2,13 @@ import logging
 from uuid import UUID
 
 from ddf.application.exceptions import NotFoundError
-from sqlalchemy import select
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
+from sqlalchemy import exists, select
 
 from src.courses.application.catalog.dtos.basic_info import BasicInfoDTO, ModuleBasicInfoDTO
 from src.courses.domain.catalog.entities import (
     Module,
 )
-from src.shared.infra.database.repos.sqlalchemy import SqlAlchemyRepository
 
 from ..mappers import (
     ModuleMapper,
@@ -21,6 +21,10 @@ logger = logging.getLogger(__name__)
 class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
     model = ModuleOrm
     data_mapper = ModuleMapper
+
+    async def exists(self, uid: UUID) -> bool:
+        stmt = select(exists().where(self.model.id == uid))
+        return bool(await self._session.scalar(stmt))
 
     async def find_rank_bounds(
         self,

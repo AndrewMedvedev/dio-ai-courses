@@ -1,7 +1,7 @@
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from sqlalchemy import select
 
 from src.media.domain.entities import StoredObject
-from src.shared.infra.database.repos.sqlalchemy import SqlAlchemyRepository
 
 from ..mappers import StoredObjectMapper
 from ..models import StoredObjectOrm

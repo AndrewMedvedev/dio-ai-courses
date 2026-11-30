@@ -1,9 +1,9 @@
 from uuid import UUID
 
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from sqlalchemy import select, update
 
 from src.media.domain.entities import UploadSession
-from src.shared.infra.database.repos.sqlalchemy import SqlAlchemyRepository
 
 from ..mappers import UploadSessionMapper
 from ..models import UploadSessionOrm

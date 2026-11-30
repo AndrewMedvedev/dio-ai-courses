@@ -1,8 +1,7 @@
 from uuid import UUID
 
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from sqlalchemy import select
-
-from src.shared.infra.database.repos.sqlalchemy import SqlAlchemyRepository
 
 from ....domain.entities import UserPreference
 from ....domain.vo import NotificationType

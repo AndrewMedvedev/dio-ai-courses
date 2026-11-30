@@ -1,12 +1,12 @@
 from uuid import UUID
 
 from ddf.application.dtos import OffsetPagination, Page, create_page
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from ddf.infra.database.sqlalchemy.data_mapper import DataMapper
 from sqlalchemy import func, select
 
 from src.llm_router.domain.entities import AIModel, LLMInvocation
 from src.llm_router.infra.models import AIModelOrm, LLMInvocationOrm
-from src.shared.infra.database.repos import SqlAlchemyRepository
 
 
 class AIModelMapper(DataMapper[AIModel, AIModelOrm]):

@@ -2,10 +2,9 @@ from uuid import UUID
 
 from ddf.application.dtos import OffsetPagination, Page, Sort
 from ddf.application.dtos.sorting import parse_sort_query_param
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import select
-
-from src.shared.infra.database.repos import SqlAlchemyRepository
 
 from ....application.dtos import FeedbackFilters
 from ....domain.entities import Feedback

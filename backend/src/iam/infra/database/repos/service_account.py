@@ -1,9 +1,9 @@
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from sqlalchemy import select
 
 from src.iam.domain.entities import ServiceAccount
 from src.iam.infra.database.mappers import ServiceAccountMapper
 from src.iam.infra.database.models import ServiceAccountOrm
-from src.shared.infra.database.repos import SqlAlchemyRepository
 
 
 class SqlServiceAccountRepository(SqlAlchemyRepository[ServiceAccount, ServiceAccountOrm]):
