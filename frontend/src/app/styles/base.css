@@ -8,8 +8,8 @@
   --scrollbar-track: #e4dccf;
   --tooltip-bg: #2b2724;
   --tooltip-text: #fbf8f2;
-  --navigation-active: rgba(160, 196, 255, 0.08);
-  --navigation-active-border: rgba(100, 140, 190, 0.35);
+  --navigation-active: rgba(var(--accent-soft-rgb), 0.08);
+  --navigation-active-border: rgba(var(--accent-soft-rgb), 0.35);
   --navigation-bg: #e4dccf;
   --canvas-bg: #f3efe7;
   --panel-bg: #e9e2d7;
@@ -23,17 +23,17 @@
   --text: #2b2b2b;
   --muted: #675f53;
   --accent: #cbaacb;
-  --accent-soft: #a0c4ff;
-  --eyebrow: #a0c4ff;
+  --accent-soft: #355b8e;
+  --eyebrow: var(--accent-soft);
   --contrast: #cbaacb;
   --cta: var(--contrast);
   --accent-rgb: 203, 170, 203;
-  --accent-soft-rgb: 160, 196, 255;
+  --accent-soft-rgb: 53, 91, 142;
   --success-rgb: 203, 170, 203;
   --ink-accent: #5e4d5e;
   --ink-muted-strong: #3b342c;
-  --ink-info: #4b5870;
-  --info-text: #6a7f99;
+  --ink-info: var(--accent-soft);
+  --info-text: var(--accent-soft);
   --success-text: #765b76;
   --footer-text: #6a6051;
   --text-solid: #2b2b2b;
@@ -44,8 +44,9 @@
     rgba(0, 0, 0, 0.04)
   );
   --grid-line-rgb: 43, 43, 43;
-  --grid-line-alpha-y: 0.2;
-  --grid-line-alpha-x: 0.18;
+  --grid-line-base-alpha-y: 0.2;
+  --grid-line-base-alpha-x: 0.18;
+  --grid-line-strength: calc(1 / 3);
   --glass-highlight: rgba(255, 255, 255, 0.06);
   --glass-glow: rgba(255, 255, 255, 0.72);
   --glass-top-shine: rgba(255, 255, 255, 0.75);
@@ -66,6 +67,8 @@
   --scrollbar-track: #282828;
   --tooltip-bg: #f2e7d4;
   --tooltip-text: #1f1d1a;
+  --navigation-active: rgba(160, 196, 255, 0.08);
+  --navigation-active-border: rgba(100, 140, 190, 0.35);
   --navigation-bg: #282828;
   --canvas-bg: #131313;
   --panel-bg: #292929;
@@ -99,8 +102,8 @@
     rgba(0, 0, 0, 0.34)
   );
   --grid-line-rgb: 226, 211, 186;
-  --grid-line-alpha-y: 0.32;
-  --grid-line-alpha-x: 0.28;
+  --grid-line-base-alpha-y: 0.32;
+  --grid-line-base-alpha-x: 0.28;
   --glass-highlight: rgba(255, 255, 255, 0.03);
   --glass-glow: rgba(233, 222, 203, 0.14);
   --glass-top-shine: rgba(255, 255, 255, 0.12);

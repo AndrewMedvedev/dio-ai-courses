@@ -84,7 +84,7 @@ export function Modal({
 
   return (
     <div
-      className="dnd-modal-backdrop tw:fixed tw:inset-[0] tw:z-[1000] tw:grid tw:p-[16px] tw:[place-items:center] tw:max-767:p-[0] tw:[background:rgba(20,_16,_12,_0.45)] tw:animate-dnd-fade-160 tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:max-767:[place-items:end_stretch]"
+      className="dnd-modal-backdrop tw:fixed tw:inset-[0] tw:z-[1000] tw:grid tw:p-[16px] tw:[place-items:center] tw:max-767:p-[0] tw:[background:rgb(0_0_0_/_0.45)] tw:animate-dnd-fade-160 tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:max-767:[place-items:end_stretch]"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget && !closeDisabled) onClose?.();
       }}
@@ -176,7 +176,7 @@ export function ConfirmDialog() {
           </button>
           <button
             type="button"
-            className="dnd-btn dnd-btn--danger tw:[.page_.dnd-builder_&]:border-(--dnd-error) tw:[.page_.dnd-builder_&]:text-[#fff] tw:[.page_.dnd-builder_&]:[background:var(--dnd-error)] tw:dark:[.page_.dnd-builder_&]:text-[#1d1d1d]"
+            className="dnd-btn dnd-btn--danger tw:[.page_.dnd-builder_&]:border-(--dnd-error) tw:[.page_.dnd-builder_&]:text-(--tooltip-text) tw:[.page_.dnd-builder_&]:[background:var(--dnd-error)]"
             onClick={run}
             disabled={busy}
             aria-busy={busy}
