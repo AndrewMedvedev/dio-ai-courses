@@ -17,7 +17,7 @@ from src.courses.application.learning.repos import ProgressRepository
 from src.courses.infra.external_apis import IAMClient, invite_user_in_organization
 from src.courses.infra.services import course_client
 from src.iam.dependencies import CurrentIdentity
-from src.shared.dependencies.database import TransactionDep
+from src.shared.dependencies.database import EventDispatcherDep
 
 
 def get_iam_repo() -> IAMRepository:
@@ -38,13 +38,13 @@ def get_invitation_service(
     invitation_repo: InvitationRepoDep,
     course_repo: CourseRepoDep,
     member_repo: MemberRepoDep,
-    transaction: TransactionDep,
+    dispatcher: EventDispatcherDep,
     iam_repo: IAMRepoDep,
     organization_repo: OrganizationRepoDep,
 ) -> InvitationService:
     return InvitationService(
         invitation_repo=invitation_repo,
-        dispatcher=transaction,
+        dispatcher=dispatcher,
         course_repo=course_repo,
         member_repo=member_repo,
         iam_repo=iam_repo,

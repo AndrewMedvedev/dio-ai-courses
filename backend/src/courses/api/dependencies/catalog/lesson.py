@@ -20,7 +20,7 @@ from src.courses.application.catalog.repos import LessonRepository
 from src.courses.domain.catalog.entities import Lesson
 from src.courses.domain.catalog.ranking import rank_between
 from src.courses.domain.catalog.vo import AnyContentBlock
-from src.shared.dependencies import DBSession, TransactionDep
+from src.shared.dependencies import DBSession, EventDispatcherDep
 
 LessonCrud = Crud[
     Lesson,
@@ -117,7 +117,7 @@ def map_to_response(
 
 
 def get_lesson_crud(
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
     repo: LessonRepoDep,
 ) -> LessonCrud:
     return LessonCrud(

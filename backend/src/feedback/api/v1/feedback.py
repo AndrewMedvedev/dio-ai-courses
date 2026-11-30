@@ -11,7 +11,7 @@ from src.feedback.api.dependencies import FeedbackRepoDep, create_feedback, get_
 from src.feedback.application.dtos import CreateFeedbackDTO, FeedbackFilters, FeedbackResponse
 from src.feedback.domain.permissions.feedback import READ
 from src.iam.dependencies import CurrentIdentity, require_permissions
-from src.shared.dependencies import TransactionDep
+from src.shared.dependencies import EventDispatcherDep
 
 router = APIRouter(prefix="/feedbacks", tags=["Отзывы"])
 
@@ -34,7 +34,7 @@ router = APIRouter(prefix="/feedbacks", tags=["Отзывы"])
 )
 async def create(
     repo: FeedbackRepoDep,
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
     data: CreateFeedbackDTO,
     identity: CurrentIdentity,
 ) -> FeedbackResponse:

@@ -1,12 +1,12 @@
 from uuid import UUID
 
 from ddf.domain.models import Entity
-from ddf.infra.database.sqlalchemy import Base, repository
+from ddf.infra.database import sqlalchemy
 from sqlalchemy import exists, select
 
 
-class SqlAlchemyRepository[EntityT: Entity, ModelT: Base](
-    repository.SqlAlchemyRepository[EntityT, ModelT]
+class SqlAlchemyRepository[EntityT: Entity, ModelT: sqlalchemy.Base](
+    sqlalchemy.SqlAlchemyRepository[EntityT, ModelT]
 ):
     async def exists(self, uid: UUID) -> bool:
         stmt = select(exists().where(self.model.id == uid))

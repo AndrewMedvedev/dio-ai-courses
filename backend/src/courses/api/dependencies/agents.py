@@ -33,7 +33,7 @@ from src.courses.ai.tools import (
 )
 from src.courses.infra.database.repos.lesson import SqlLessonRepository
 from src.courses.infra.database.repos.module import SqlModuleRepository
-from src.shared.dependencies.database import DBSession, TransactionDep
+from src.shared.dependencies.database import DBSession, EventDispatcherDep
 
 from .repos import (
     ChatRepoDep,
@@ -123,7 +123,7 @@ def get_mentor_agent(session: DBSession, repo: ChatRepoDep) -> mentor.MentorAgen
 def get_practicer_agent(
     practice_repo: PracticeRepoDep,
     lesson_repo: LessonRepoDep,
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
 ) -> practicer.PracticerAgent:
     return practicer.PracticerAgent(
         practice_repo=practice_repo,
@@ -135,7 +135,7 @@ def get_practicer_agent(
 def get_tester_agent(
     practice_repo: PracticeRepoDep,
     lesson_repo: LessonRepoDep,
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
 ) -> tester.TesterAgent:
     return tester.TesterAgent(
         practice_repo=practice_repo,

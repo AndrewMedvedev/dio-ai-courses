@@ -21,7 +21,7 @@ from src.courses.application.catalog.dtos.module import (
 from src.courses.application.catalog.repos import ModuleRepository
 from src.courses.domain.catalog.entities import Module
 from src.courses.domain.catalog.ranking import rank_between
-from src.shared.dependencies import TransactionDep
+from src.shared.dependencies import EventDispatcherDep
 
 ModuleCrud = Crud[
     Module,
@@ -105,7 +105,7 @@ def map_to_response(
 
 
 def get_module_crud(
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
     repo: ModuleRepoDep,
 ) -> ModuleCrud:
     return ModuleCrud(

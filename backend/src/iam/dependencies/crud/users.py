@@ -18,7 +18,7 @@ from src.iam.dependencies.identity import CurrentIdentity
 from src.iam.dependencies.repos import UserRepositoryDep
 from src.iam.domain.entities import User
 from src.iam.domain.vo import FullName, Username
-from src.shared.dependencies import TransactionDep
+from src.shared.dependencies import EventDispatcherDep
 
 UserCrud = Crud[
     User,
@@ -38,7 +38,10 @@ async def update_handler(user: User, dto: UpdateUserDTO, options: Any | None = N
     return apply_changes(user, full_name=full_name, username=username, avatar_url=dto.avatar_url)
 
 
-def get_user_crud(transaction: TransactionDep, user_repository: UserRepositoryDep) -> UserCrud:
+def get_user_crud(
+    transaction: EventDispatcherDep,
+    user_repository: UserRepositoryDep,
+) -> UserCrud:
     return UserCrud(
         user_repository,  # repository
         transaction,  # transaction

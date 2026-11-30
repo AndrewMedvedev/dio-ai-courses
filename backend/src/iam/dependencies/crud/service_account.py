@@ -12,7 +12,7 @@ from src.iam.application.dtos import (
 )
 from src.iam.dependencies.repos import ServiceAccountRepositoryDep
 from src.iam.domain.entities import ServiceAccount
-from src.shared.dependencies import TransactionDep
+from src.shared.dependencies import EventDispatcherDep
 from src.shared.utils.time import current_datetime
 
 ServiceAccountCrud = Crud[
@@ -46,7 +46,7 @@ def map_to_response(service_account: ServiceAccount) -> ServiceAccountResponse:
 
 
 def get_service_account_crud(
-        transaction: TransactionDep,
+        transaction: EventDispatcherDep,
         service_account_repository: ServiceAccountRepositoryDep,
 ) -> ServiceAccountCrud:
     return ServiceAccountCrud(

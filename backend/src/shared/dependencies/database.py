@@ -11,8 +11,8 @@ from .events import EventPublisherDep
 DBSession = Annotated[AsyncSession, Depends(get_db)]
 
 
-def get_transaction(db: DBSession, publisher: EventPublisherDep) -> EventDispatcher:
+def get_event_dispatcher(db: DBSession, publisher: EventPublisherDep) -> EventDispatcher:
     return EventDispatcher(uow=db, evnt_publisher=publisher)
 
 
-TransactionDep = Annotated[EventDispatcher, Depends(get_transaction)]
+EventDispatcherDep = Annotated[EventDispatcher, Depends(get_event_dispatcher)]

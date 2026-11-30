@@ -8,7 +8,7 @@ from src.iam.application.dtos import CreateRoleDTO, Identity, RoleResponse, Upda
 from src.iam.dependencies.repos import RoleRepositoryDep
 from src.iam.domain.entities import Role
 from src.iam.domain.exceptions import UnauthorizedError
-from src.shared.dependencies import TransactionDep
+from src.shared.dependencies import EventDispatcherDep
 
 RoleCrud = Crud[
     Role,
@@ -56,7 +56,10 @@ async def delete_handler(
     return role
 
 
-def get_role_crud(transaction: TransactionDep, role_repository: RoleRepositoryDep) -> RoleCrud:
+def get_role_crud(
+    transaction: EventDispatcherDep,
+    role_repository: RoleRepositoryDep,
+) -> RoleCrud:
     return RoleCrud(
         role_repository,
         transaction,

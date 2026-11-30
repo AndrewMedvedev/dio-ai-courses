@@ -13,7 +13,7 @@ from sse_starlette.sse import EventSourceResponse
 from src.iam.dependencies.identity import CurrentIdentity
 from src.shared.dependencies import sse_manager
 
-from ...application.dtos import UnreadCountOut
+from ...application.dtos import NotificationStreamPagination, UnreadCountOut
 from ...dependencies.base import NotificationRepoDep
 from ...dependencies.services import NotificationServiceDep
 from ...domain.entities import Notification
@@ -71,6 +71,7 @@ async def notification_stream(
     request: Request,
     identity: CurrentIdentity,
     repository: NotificationRepoDep,
+    pagination: Annotated[NotificationStreamPagination, Query()],
 ):
     # Инициализация подключения
     queue: asyncio.Queue[Notification] = asyncio.Queue(maxsize=10)
@@ -82,7 +83,7 @@ async def notification_stream(
             # 1. Отправка последних непрочитанных уведомлений при подключении
             unread_notifications = await repository.get_by_user(
                 user_id=identity.id,
-                pagination=OffsetPagination(size=50),
+                pagination=pagination,
                 unread_only=True,
             )
             for notification in unread_notifications.items:

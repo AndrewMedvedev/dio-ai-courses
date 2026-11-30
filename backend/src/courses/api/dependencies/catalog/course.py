@@ -17,7 +17,7 @@ from src.courses.application.catalog.repos import CourseRepository
 from src.courses.domain.catalog.entities import Course
 from src.courses.domain.catalog.enums import CourseStatus
 from src.iam.application.dtos import Identity
-from src.shared.dependencies import TransactionDep
+from src.shared.dependencies import EventDispatcherDep
 
 CourseCrud = Crud[
     Course,
@@ -85,7 +85,7 @@ async def change_course_status(
 
 
 def get_course_crud(
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
     repo: CourseRepoDep,
 ) -> CourseCrud:
     return CourseCrud(

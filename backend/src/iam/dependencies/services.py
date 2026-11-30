@@ -10,7 +10,7 @@ from src.iam.application.services import (
     OAuthService,
     RegistrationService,
 )
-from src.shared.dependencies import DBSession, TransactionDep
+from src.shared.dependencies import DBSession, EventDispatcherDep
 
 from .repos import (
     CacheDep,
@@ -47,7 +47,7 @@ def get_oauth_service(
 
 
 def get_registration_service(
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
     user_repo: UserRepositoryDep,
     membership_repo: MembershipRepositoryDep,
     role_repo: RoleRepositoryDep,
@@ -77,7 +77,7 @@ def get_client_credentials_service(
 
 
 def get_invitation_service(
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
     invitation_repo: InvitationRepositoryDep,
     role_repo: RoleRepositoryDep,
 ) -> InvitationService:
