@@ -1,14 +1,14 @@
 from typing import Annotated, Any
 
 from ddf.application.crud import Crud
-from fastapi import Depends
+from ddf.application.dtos import OffsetPagination, Page, Sort
+from fastapi import Depends, Query
 
 from src.iam.application.dtos import CreateRoleDTO, Identity, RoleResponse, UpdateRoleDTO
 from src.iam.dependencies.repos import RoleRepositoryDep
 from src.iam.domain.entities import Role
 from src.iam.domain.exceptions import UnauthorizedError
-from src.shared.application.dtos import Page
-from src.shared.dependencies import PaginationDep, TransactionDep
+from src.shared.dependencies import TransactionDep
 
 RoleCrud = Crud[
     Role,
@@ -68,12 +68,12 @@ def get_role_crud(transaction: TransactionDep, role_repository: RoleRepositoryDe
 
 
 async def get_roles_list(
-    pagination: PaginationDep,
+    pagination: Annotated[OffsetPagination, Query()],
     role_repo: RoleRepositoryDep,
 ) -> Page[RoleResponse]:
-    page = await role_repo.find(pagination)
+    page = await role_repo.find(pagination, sort=Sort(field="created_at", direction="asc"))
 
-    return page.to_response(
+    return page.map(
         lambda role: RoleResponse.model_validate(role, from_attributes=True),
     )
 

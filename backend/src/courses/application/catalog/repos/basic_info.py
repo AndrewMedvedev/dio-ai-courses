@@ -2,9 +2,8 @@ from typing import Protocol
 
 from uuid import UUID
 
+from ddf.application.repositories import Repository
 from ddf.domain.models import Entity
-
-from src.shared.application.repos import Repository
 
 
 class BasicInfoProtocol[EntityT: Entity, BasicInfoT](Repository[EntityT], Protocol):

@@ -89,8 +89,7 @@ async def update_course_progress(
 async def get_course_students_progress(
     uid: UUID,
     repo: CourseProgressRepoDep,
-    cursor: Annotated[str | None, Query()] = None,
-    size: Annotated[int, Query(ge=1, le=100)] = 10,
+    pagination: Annotated[CursorPagination, Query()],
 ) -> Page[CourseProgressResponse]:
-    result = await repo.find_by_course(uid, CursorPagination(cursor=cursor, size=size))
+    result = await repo.find_by_course(uid, pagination)
     return result.map(CourseProgressResponse.model_validate)

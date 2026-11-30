@@ -3,14 +3,12 @@ from typing import Any
 from datetime import datetime
 from enum import StrEnum
 
+from ddf.infra.database.sqlalchemy import Base, EntityMixin
 from sqlalchemy import TEXT, DateTime, Enum, UniqueConstraint, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
-from ddf.infra.database.sqlalchemy import EntityMixin
-
-from src.core.database import Base
 
 from ..utils.time import current_datetime
 

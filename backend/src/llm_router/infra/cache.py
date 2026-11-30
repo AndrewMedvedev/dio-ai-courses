@@ -2,10 +2,10 @@ import asyncio
 import logging
 import uuid
 
+from ddf.application.dtos import Page
 from ddf.application.exceptions import NotFoundError
 
 from src.core.redis import redis_client
-from src.shared.application.dtos import Page
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +19,7 @@ async def cache_ai_models(
 ) -> Page:
     """Кэширует AI-модели, чтобы уменьшить число обращений к источнику."""
 
+    key = f"{key}:page-v2"
     cached = await redis_client.get(key)
 
     if cached is not None:

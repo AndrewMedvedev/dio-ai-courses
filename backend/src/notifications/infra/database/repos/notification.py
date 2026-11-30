@@ -1,9 +1,10 @@
 from uuid import UUID
 
+from ddf.application.dtos import OffsetPagination, Page, Sort
+from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import func, select
 
-from src.shared.application.dtos import Page, Pagination
-from src.shared.infra.database.repos.sqlalchemy import SqlAlchemyRepository, paginate
+from src.shared.infra.database.repos import SqlAlchemyRepository
 
 from ....domain.entities import Notification
 from ..mappers import NotificationMapper
@@ -26,7 +27,7 @@ class SqlNotificationRepository(SqlAlchemyRepository[Notification, NotificationO
     async def get_by_user(
         self,
         user_id: UUID,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         unread_only: bool = False,
     ) -> Page[Notification]:
         stmt = select(self.model).where(self.model.user_id == user_id)
@@ -35,13 +36,18 @@ class SqlNotificationRepository(SqlAlchemyRepository[Notification, NotificationO
             stmt = stmt.where(self.model.read.is_(False))
 
         return await paginate(
-            self._session, self.model, stmt, pagination, mapper=self.data_mapper.from_model,
+            self._session,
+            self.model,
+            stmt,
+            pagination,
+            from_model=self.data_mapper.from_model,
+            sort=Sort(field="created_at", direction="desc"),
         )
 
     async def get_by_email(
         self,
         email: str,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         unread_only: bool = False,
     ) -> Page[Notification]:
         stmt = select(self.model).where(self.model.email == email)
@@ -50,5 +56,10 @@ class SqlNotificationRepository(SqlAlchemyRepository[Notification, NotificationO
             stmt = stmt.where(self.model.read.is_(False))
 
         return await paginate(
-            self._session, self.model, stmt, pagination, mapper=self.data_mapper.from_model,
+            self._session,
+            self.model,
+            stmt,
+            pagination,
+            from_model=self.data_mapper.from_model,
+            sort=Sort(field="created_at", direction="desc"),
         )

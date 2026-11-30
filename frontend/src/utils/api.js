@@ -763,40 +763,38 @@ export async function acceptCourseInvitation(token) {
 
 export async function fetchCourseMembersPage(
   courseId,
-  { cursor = null, size = 20 } = {},
+  { page = 1, size = 20 } = {},
 ) {
-  const query = new URLSearchParams({ size: String(size) });
-  if (cursor) query.set("cursor", cursor);
+  const query = new URLSearchParams({ page: String(page), size: String(size) });
   const data = await requestJson(
     `/members/${encodeURIComponent(courseId)}?${query.toString()}`,
   );
   const items = Array.isArray(data) ? data : data?.items || [];
-  const meta = data?.meta || data;
   return {
     items,
-    nextCursor: meta?.next_cursor || null,
-    hasNext: Boolean(meta?.has_next ?? meta?.hasNext),
+    page: Number(data?.page) || page,
+    size: Number(data?.size) || size,
+    total: Number(data?.total) || items.length,
+    hasNext: Boolean(data?.has_next ?? data?.hasNext),
   };
 }
 
 // Прогресс всех учеников курса — для автора и преподавателей (страница метрик).
 export async function fetchCourseStudentsProgress(
   courseId,
-  { cursor = null, size = 100 } = {},
+  { page = 1, size = 100 } = {},
   options = {},
 ) {
-  const query = new URLSearchParams({ size: String(size) });
-  if (cursor) query.set("cursor", cursor);
+  const query = new URLSearchParams({ page: String(page), size: String(size) });
   const data = await requestJson(
     `/progress/courses/${encodeURIComponent(courseId)}/students?${query.toString()}`,
     options,
   );
   const items = Array.isArray(data) ? data : data?.items || [];
-  const meta = data?.meta || data;
   return {
     items,
-    nextCursor: meta?.next_cursor || null,
-    hasNext: Boolean(meta?.has_next ?? meta?.hasNext),
+    total: Number(data?.total) || items.length,
+    hasNext: Boolean(data?.has_next ?? data?.hasNext),
   };
 }
 

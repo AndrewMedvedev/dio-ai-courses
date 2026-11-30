@@ -5,7 +5,7 @@ from uuid import UUID
 from ddf.application.crud import Crud
 from ddf.application.events import EventDispatcher
 from ddf.application.exceptions import NotFoundError
-from ddf.application.utils import get_or_raise_not_found as get_or_raise_404
+from ddf.application.utils import get_or_raise_not_found
 from ddf.domain.exceptions import InvalidStateError
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -124,7 +124,7 @@ async def move_module(
     repository: ModuleRepoDep,
     transaction: EventDispatcher,
 ) -> ModuleResponse:
-    module = await get_or_raise_404(
+    module = await get_or_raise_not_found(
         repository.read,
         module_id,
         Module,
@@ -139,7 +139,7 @@ async def move_module(
         }
     )
 
-    module = await get_or_raise_404(
+    module = await get_or_raise_not_found(
         repository.read,
         module_id,
         Module,

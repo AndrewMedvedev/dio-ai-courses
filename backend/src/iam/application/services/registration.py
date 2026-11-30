@@ -1,4 +1,4 @@
-from ddf.application.events import EventDispatcher as Transaction
+from ddf.application.events import EventDispatcher
 from ddf.application.exceptions import AlreadyExistsError, NotFoundError
 
 from src.iam.application.dtos import CreateUserDTO, TokensResponse
@@ -17,7 +17,7 @@ from .auth import create_tokens_for_user
 class RegistrationService:
     def __init__(
         self,
-        transaction: Transaction,
+        transaction: EventDispatcher,
         user_repo: UserRepository,
         membership_repo: MembershipRepository,
         role_repo: RoleRepository,

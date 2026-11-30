@@ -1,9 +1,11 @@
 from uuid import UUID
 
+from ddf.application.dtos import OffsetPagination, Page, Sort
+from ddf.application.dtos.sorting import parse_sort_query_param
+from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import select
 
-from src.shared.application.dtos import Page, Pagination
-from src.shared.infra.database.repos.sqlalchemy import SqlAlchemyRepository, paginate
+from src.shared.infra.database.repos import SqlAlchemyRepository
 
 from ....application.dtos import FeedbackFilters
 from ....domain.entities import Feedback
@@ -15,9 +17,9 @@ class SqlFeedbackRepository(SqlAlchemyRepository[Feedback, FeedbackOrm]):
     model = FeedbackOrm
     data_mapper = FeedbackMapper  # pyright: ignore[reportAssignmentType]
 
-    async def find(
+    async def find_feedbacks(
         self,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         filters: FeedbackFilters | None = None,
         *,
         user_id: UUID | None = None,
@@ -39,13 +41,17 @@ class SqlFeedbackRepository(SqlAlchemyRepository[Feedback, FeedbackOrm]):
             if filters.created_before is not None:
                 stmt = stmt.where(self.model.created_at <= filters.created_before)
 
-        sort = filters.sort if filters and filters.sort else "created_at:desc"
+        sort = (
+            parse_sort_query_param(filters.sort)
+            if filters
+            else Sort(field="created_at", direction="desc")
+        )
 
         return await paginate(
             session=self._session,
             model=self.model,
             stmt=stmt,
             pagination=pagination,
-            mapper=self.data_mapper.from_model,
+            from_model=self.data_mapper.from_model,
             sort=sort,
         )

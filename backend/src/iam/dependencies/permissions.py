@@ -2,12 +2,11 @@ from typing import Annotated
 
 from collections.abc import Callable
 
-from fastapi import Query
+from ddf.application.dtos import OffsetPagination, Page
+from fastapi import Depends, Query
 
 from src.iam.application.dtos import Identity, PermissionQueryParamFilters, PermissionResponse
 from src.iam.domain.exceptions import PermissionDeniedError
-from src.shared.application.dtos import Page
-from src.shared.dependencies import PaginationDep
 
 from .identity import CurrentIdentity
 from .repos import PermissionRepositoryDep
@@ -15,11 +14,11 @@ from .repos import PermissionRepositoryDep
 
 async def get_permission_list(
     permission_repo: PermissionRepositoryDep,
-    pagination: PaginationDep,
+    pagination: Annotated[OffsetPagination, Depends()],
     filters: Annotated[PermissionQueryParamFilters, Query()],
 ) -> Page[PermissionResponse]:
     permission_page = await permission_repo.find(pagination, filters)
-    return permission_page.to_response(PermissionResponse.model_validate)
+    return permission_page.map(PermissionResponse.model_validate)
 
 
 def require_permissions(*permissions: str, any_of: bool = True) -> Callable[[Identity], Identity]:

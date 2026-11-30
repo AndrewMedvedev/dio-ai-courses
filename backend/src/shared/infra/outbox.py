@@ -4,12 +4,10 @@ from datetime import datetime
 from enum import StrEnum, auto
 from uuid import UUID
 
-from ddf.infra.database.sqlalchemy import EntityMixin
+from ddf.infra.database.sqlalchemy import Base, EntityMixin
 from sqlalchemy import TEXT, DateTime, Enum
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
-
-from src.core.database import Base
 
 
 class MessageStatus(StrEnum):

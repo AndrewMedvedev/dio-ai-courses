@@ -3,9 +3,10 @@ from typing import Any, Protocol
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
+from ddf.application.dtos import OffsetPagination, Page
+from ddf.application.repositories import Repository
+
 from src.llm_router.domain.entities import AIModel
-from src.shared.application.dtos import Page, Pagination
-from src.shared.application.repos import Repository
 
 
 class CacheAIModelsRepository(Protocol):
@@ -23,6 +24,6 @@ class CacheAIModelsRepository(Protocol):
 
 
 class AIModelRepository(Repository[AIModel]):
-    async def read_fields(self, params: Pagination) -> Page: ...
+    async def read_fields(self, params: OffsetPagination) -> Page: ...
 
     async def get_by_id(self, model_id: UUID) -> AIModel | None: ...

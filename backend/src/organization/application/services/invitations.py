@@ -1,6 +1,6 @@
 import logging
 
-from ddf.application.events import EventDispatcher as Transaction
+from ddf.application.events import EventDispatcher
 from ddf.application.exceptions import AlreadyExistsError
 from ddf.domain.vo import Email
 
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 class InvitationService:
     def __init__(
         self,
-        transaction: Transaction,
+        transaction: EventDispatcher,
         invitation_repo: InvitationRepository,
         membership_repo: MembershipRepository,
         iam_repo: IAMRepository,

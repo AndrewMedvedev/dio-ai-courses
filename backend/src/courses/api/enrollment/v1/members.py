@@ -3,7 +3,7 @@ from typing import Annotated
 import logging
 from uuid import UUID
 
-from ddf.application.dtos import CursorPagination, OffsetPagination, Page as DdfPage
+from ddf.application.dtos import CursorPagination, OffsetPagination, Page
 from fastapi import APIRouter, Depends, Query, status
 
 from src.courses.api.dependencies.access import course_access
@@ -52,7 +52,7 @@ async def get_courses(
     repo: CourseRepoDep,
     identity: CurrentIdentity,
     pagination: Annotated[OffsetPagination, Query()],
-) -> DdfPage[CourseResponse]:
+) -> Page[CourseResponse]:
     result = await repo.find_member_courses(identity.id, pagination)
     return result.map(CourseResponse.model_validate)
 
@@ -68,6 +68,6 @@ async def get_course_students(
     uid: UUID,
     repo: MemberRepoDep,
     pagination: Annotated[CursorPagination, Query()],
-) -> DdfPage[MemberResponse]:
+) -> Page[MemberResponse]:
     result = await repo.find_by_course(uid, pagination)
     return result.map(MemberResponse.model_validate)

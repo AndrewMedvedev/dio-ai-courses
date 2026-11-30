@@ -3,7 +3,7 @@ from typing import BinaryIO, Protocol
 from collections.abc import AsyncIterator
 from uuid import UUID
 
-from src.shared.application.repos import Repository
+from ddf.application.repositories import Repository
 
 from ..domain.entities import StoredObject, UploadSession
 from .dtos import ObjectMeta

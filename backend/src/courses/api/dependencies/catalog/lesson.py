@@ -5,7 +5,7 @@ from uuid import UUID
 from ddf.application.crud import Crud
 from ddf.application.events import EventDispatcher
 from ddf.application.exceptions import NotFoundError
-from ddf.application.utils import get_or_raise_not_found as get_or_raise_404
+from ddf.application.utils import get_or_raise_not_found
 from fastapi import Depends
 
 from src.courses.api.dependencies.repos import LessonRepoDep
@@ -136,7 +136,7 @@ async def move_lesson(
     repository: LessonRepoDep,
     transaction: EventDispatcher,
 ) -> LessonResponse:
-    lesson = await get_or_raise_404(
+    lesson = await get_or_raise_not_found(
         repository.read,
         lesson_id,
         Lesson,
@@ -150,7 +150,7 @@ async def move_lesson(
     )
 
     # Перечитываем после получения блокировок.
-    lesson = await get_or_raise_404(
+    lesson = await get_or_raise_not_found(
         repository.read,
         lesson_id,
         Lesson,

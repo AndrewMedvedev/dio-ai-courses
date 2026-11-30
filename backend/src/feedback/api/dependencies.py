@@ -2,7 +2,7 @@ from typing import Annotated
 
 from uuid import UUID
 
-from ddf.application.events import EventDispatcher as Transaction
+from ddf.application.events import EventDispatcher
 from ddf.domain.vo import Email
 from fastapi import Depends
 
@@ -24,7 +24,7 @@ FeedbackRepoDep = Annotated[FeedbackRepository, Depends(get_feedback_repo)]
 
 async def create_feedback(
     repo: FeedbackRepository,
-    transaction: Transaction,
+    transaction: EventDispatcher,
     user_id: UUID,
     email: Email,
     rating: int,

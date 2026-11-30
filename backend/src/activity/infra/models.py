@@ -3,12 +3,10 @@ from typing import Any
 from datetime import datetime
 from uuid import UUID
 
-from ddf.infra.database.sqlalchemy import EntityMixin
+from ddf.infra.database.sqlalchemy import Base, EntityMixin
 from sqlalchemy import DateTime, Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
-
-from src.core.database import Base
 
 
 class ActivityLogOrm(Base, EntityMixin):

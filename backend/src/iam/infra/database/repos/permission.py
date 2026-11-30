@@ -1,5 +1,8 @@
 from typing import ClassVar
 
+from ddf.application.dtos import OffsetPagination, Page, Sort
+from ddf.application.dtos.sorting import parse_sort_query_param
+from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -8,8 +11,6 @@ from src.iam.application.dtos import PermissionQueryParamFilters
 from src.iam.domain.entities import Permission
 from src.iam.infra.database.mappers import PermissionMapper
 from src.iam.infra.database.models import PermissionOrm
-from src.shared.application.dtos import Page, Pagination
-from src.shared.infra.database.repos.sqlalchemy import paginate
 
 
 def apply_permission_query_param_filters(
@@ -63,7 +64,7 @@ class SqlPermissionRepository:
         await self._session.execute(upsert_stmt)
 
     async def find(
-            self, pagination: Pagination, filters: PermissionQueryParamFilters | None = None,
+        self, pagination: OffsetPagination, filters: PermissionQueryParamFilters | None = None,
     ) -> Page[Permission]:
 
         stmt = select(self.model)
@@ -76,6 +77,10 @@ class SqlPermissionRepository:
             model=self.model,
             stmt=stmt,
             pagination=pagination,
-            mapper=self.data_mapper.from_model,
-            sort=filters.sort,
+            from_model=self.data_mapper.from_model,
+            sort=(
+                parse_sort_query_param(filters.sort)
+                if filters and filters.sort
+                else Sort(field="created_at", direction="asc")
+            ),
         )

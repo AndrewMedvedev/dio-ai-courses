@@ -5,7 +5,7 @@ from src.media.domain.entities import StoredObject, UploadSession
 from .models import StoredObjectOrm, UploadSessionOrm
 
 
-class UploadSessionMapper(DataMapper):
+class UploadSessionMapper(DataMapper[UploadSession, UploadSessionOrm]):
     @staticmethod
     def from_model(model: UploadSessionOrm) -> UploadSession:
         """Преобразует данные в доменную сущность, чтобы передать их в нужный слой приложения."""
@@ -43,7 +43,7 @@ class UploadSessionMapper(DataMapper):
         )
 
 
-class StoredObjectMapper(DataMapper):
+class StoredObjectMapper(DataMapper[StoredObject, StoredObjectOrm]):
     @staticmethod
     def from_model(model: StoredObjectOrm) -> StoredObject:
         """Преобразует данные в доменную сущность, чтобы передать их в нужный слой приложения."""

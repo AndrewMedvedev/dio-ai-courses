@@ -4,8 +4,6 @@ import re
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
 
-from ddf.domain.vo import Email as Email
-
 from src.shared.domain.vo import ValueObject
 
 

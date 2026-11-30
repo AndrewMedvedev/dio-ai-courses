@@ -1,6 +1,6 @@
 from ddf.application.exceptions import NotFoundError
 from ddf.application.uow import UnitOfWork
-from ddf.application.utils import get_or_raise_not_found as get_or_raise_404
+from ddf.application.utils import get_or_raise_not_found
 
 from src.iam.application.dtos import ClientCredentials, CreateServiceAccountDTO
 from src.iam.application.repos import RoleRepository, ServiceAccountRepository
@@ -28,7 +28,7 @@ class ClientCredentialsService:
     async def create(self, dto: CreateServiceAccountDTO) -> ClientCredentials:
         """Создаёт сервисный аккаунт и возвращает client credentials."""
 
-        organization = await get_or_raise_404(
+        organization = await get_or_raise_not_found(
             self._organization_repo.read,
             dto.organization_id,
             Organization,

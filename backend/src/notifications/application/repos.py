@@ -1,7 +1,7 @@
 from uuid import UUID
 
-from src.shared.application.dtos import Page, Pagination
-from src.shared.application.repos import Repository
+from ddf.application.dtos import OffsetPagination, Page
+from ddf.application.repositories import Repository
 
 from ..domain.entities import Notification, UserPreference
 from ..domain.vo import NotificationType
@@ -14,7 +14,7 @@ class NotificationRepository(Repository[Notification]):
     async def get_by_user(
         self,
         user_id: UUID,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         unread_only: bool = False,
     ) -> Page[Notification]:
         """Получение уведомлений пользователя"""
@@ -23,7 +23,7 @@ class NotificationRepository(Repository[Notification]):
     async def get_by_email(
         self,
         email: str,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         unread_only: bool = False,
     ) -> Page[Notification]: ...
 

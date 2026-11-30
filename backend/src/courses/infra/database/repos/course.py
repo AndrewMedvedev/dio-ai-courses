@@ -1,7 +1,7 @@
 import logging
 from uuid import UUID
 
-from ddf.application.dtos import OffsetPagination, Page, Sort
+from ddf.application.dtos import OffsetPagination, Page
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import select
@@ -45,7 +45,6 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
             stmt=stmt,
             pagination=pagination,
             from_model=self.data_mapper.from_model,
-            sort=Sort(field="created_at", direction="desc"),
         )
 
     async def find_user_courses(
@@ -62,7 +61,6 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
             stmt=stmt,
             pagination=pagination,
             from_model=self.data_mapper.from_model,
-            sort=Sort(field="created_at", direction="desc"),
         )
 
     async def find_member_courses(
@@ -95,7 +93,6 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
             stmt=stmt,
             pagination=pagination,
             from_model=self.data_mapper.from_model,
-            sort=Sort(field="created_at", direction="desc"),
         )
 
     async def select_modules_by_id_course(self, course_id: UUID) -> list[BasicInfoDTO]:
@@ -177,7 +174,6 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
             stmt=stmt,
             pagination=pagination,
             from_model=self.data_mapper.from_model,
-            sort=Sort(field="created_at", direction="desc"),
         )
 
     async def read_course_ownership(self, uid: UUID) -> tuple[UUID, UUID] | None:

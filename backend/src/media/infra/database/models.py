@@ -2,12 +2,11 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from ddf.infra.database.sqlalchemy import EntityMixin
+from ddf.infra.database.sqlalchemy import Base, EntityMixin
 from ddf.infra.database.sqlalchemy.types import DatatimeTz, StrUnique
 from sqlalchemy import ForeignKey, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from src.core.database import Base
 from src.media.domain.vo import UploadStatus
 
 

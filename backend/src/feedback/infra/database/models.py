@@ -1,10 +1,8 @@
 from uuid import UUID
 
-from ddf.infra.database.sqlalchemy import EntityMixin
+from ddf.infra.database.sqlalchemy import Base, EntityMixin
 from sqlalchemy import CheckConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column
-
-from src.core.database import Base
 
 from ...domain.constants import MAX_RATING, MIN_RATING
 

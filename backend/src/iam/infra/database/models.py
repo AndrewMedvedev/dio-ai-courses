@@ -2,7 +2,7 @@ from typing import Any
 
 from uuid import UUID
 
-from ddf.infra.database.sqlalchemy import EntityMixin
+from ddf.infra.database.sqlalchemy import Base, EntityMixin
 from ddf.infra.database.sqlalchemy.types import (
     DatatimeTz,
     DatetimeTzNull,
@@ -13,8 +13,6 @@ from ddf.infra.database.sqlalchemy.types import (
 from sqlalchemy import ForeignKey, Index, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-
-from src.core.database import Base
 
 
 class UserOrm(Base, EntityMixin):

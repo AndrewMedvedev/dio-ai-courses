@@ -1,10 +1,10 @@
 from uuid import UUID
 
+from ddf.domain.vo import Email
 from ddf.infra.database.sqlalchemy.data_mapper import DataMapper
 
 from src.iam.domain.entities import Invitation, Membership, Permission, Role, ServiceAccount, User
 from src.iam.domain.vo import (
-    Email,
     FullName,
     PermissionGrant,
     PermissionScope,

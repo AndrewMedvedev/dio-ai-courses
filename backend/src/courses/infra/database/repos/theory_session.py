@@ -1,8 +1,10 @@
 import logging
 from uuid import UUID
 
+from ddf.application.dsl import Condition
 from ddf.application.dtos.sorting import Sort, parse_sort_query_param
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
+from ddf.infra.database.sqlalchemy.filters import compile_filter
 from ddf.infra.database.sqlalchemy.utils import apply_sorting
 from sqlalchemy import select
 
@@ -36,15 +38,18 @@ class SqlLessonTheorySessionRepository(
         )
 
         if filters:
-            if filters.created_from:
-                stmt = stmt.where(
-                    self.model.created_at >= filters.created_from,
+            conditions: list[Condition] = []
+            if filters.created_from is not None:
+                conditions.append(
+                    Condition(field="created_at", op="$gte", value=filters.created_from),
                 )
-
-            if filters.created_to:
-                stmt = stmt.where(
-                    self.model.created_at < filters.created_to,
+            if filters.created_to is not None:
+                conditions.append(
+                    Condition(field="created_at", op="$lt", value=filters.created_to),
                 )
+            stmt = stmt.where(
+                *(compile_filter(self.model, condition, {"created_at"}) for condition in conditions)
+            )
 
         sort = (
             parse_sort_query_param(filters.sort)
