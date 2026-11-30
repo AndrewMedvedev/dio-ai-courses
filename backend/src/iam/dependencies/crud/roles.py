@@ -1,13 +1,14 @@
 from typing import Annotated, Any
 
-from fastapi import Depends
+from ddf.application.crud import Crud
+from ddf.application.dtos import OffsetPagination, Page, Sort
+from fastapi import Depends, Query
 
 from src.iam.application.dtos import CreateRoleDTO, Identity, RoleResponse, UpdateRoleDTO
 from src.iam.dependencies.repos import RoleRepositoryDep
 from src.iam.domain.entities import Role
-from src.shared.application.crud import Crud
-from src.shared.application.dtos import Page
-from src.shared.dependencies import PaginationDep, TransactionDep
+from src.iam.domain.exceptions import UnauthorizedError
+from src.shared.dependencies import EventDispatcherDep
 
 RoleCrud = Crud[
     Role,
@@ -21,7 +22,9 @@ RoleCrud = Crud[
 ]
 
 
-async def create_handler(dto: CreateRoleDTO, identity: Identity) -> Role:
+async def create_handler(dto: CreateRoleDTO, identity: Identity | None = None) -> Role:
+    if identity is None:
+        raise UnauthorizedError("Identity is required to create a role.")
     return Role(
         name=dto.name,
         code=dto.code,
@@ -53,7 +56,10 @@ async def delete_handler(
     return role
 
 
-def get_role_crud(transaction: TransactionDep, role_repository: RoleRepositoryDep) -> RoleCrud:
+def get_role_crud(
+    transaction: EventDispatcherDep,
+    role_repository: RoleRepositoryDep,
+) -> RoleCrud:
     return RoleCrud(
         role_repository,
         transaction,
@@ -65,12 +71,12 @@ def get_role_crud(transaction: TransactionDep, role_repository: RoleRepositoryDe
 
 
 async def get_roles_list(
-    pagination: PaginationDep,
+    pagination: Annotated[OffsetPagination, Query()],
     role_repo: RoleRepositoryDep,
 ) -> Page[RoleResponse]:
-    page = await role_repo.find(pagination)
+    page = await role_repo.find(pagination, sort=Sort(field="created_at", direction="asc"))
 
-    return page.to_response(
+    return page.map(
         lambda role: RoleResponse.model_validate(role, from_attributes=True),
     )
 

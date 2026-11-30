@@ -1,8 +1,9 @@
 from uuid import UUID
 
+from ddf.application.dtos import OffsetPagination, Page
+from ddf.application.repositories import Repository
+
 from src.feedback.domain.entities import Feedback
-from src.shared.application.dtos import Page, Pagination
-from src.shared.application.repos import Repository
 
 from .dtos import FeedbackFilters
 
@@ -10,9 +11,9 @@ from .dtos import FeedbackFilters
 class FeedbackRepository(Repository[Feedback]):
     """Операции хранения, необходимые для отзывов о платформе."""
 
-    async def find(
+    async def find_feedbacks(
         self,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         filters: FeedbackFilters | None = None,
         *,
         user_id: UUID | None = None,

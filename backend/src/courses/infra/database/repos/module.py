@@ -3,7 +3,7 @@ from uuid import UUID
 
 from ddf.application.exceptions import NotFoundError
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
-from sqlalchemy import select
+from sqlalchemy import exists, select
 
 from src.courses.application.catalog.dtos.basic_info import BasicInfoDTO, ModuleBasicInfoDTO
 from src.courses.domain.catalog.entities import (
@@ -21,6 +21,10 @@ logger = logging.getLogger(__name__)
 class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
     model = ModuleOrm
     data_mapper = ModuleMapper
+
+    async def exists(self, uid: UUID) -> bool:
+        stmt = select(exists().where(self.model.id == uid))
+        return bool(await self._session.scalar(stmt))
 
     async def find_rank_bounds(
         self,
@@ -150,7 +154,7 @@ class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
             return None
         lessons = await self.select_lessons_by_id_module(module_id=uid)
 
-        return self.model_mapper.basic_info_mapper(module_row, lessons)  # type: ignore
+        return self.data_mapper.basic_info_mapper(module_row, lessons)  # type: ignore
 
     async def read_course_ownership(
         self,

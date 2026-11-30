@@ -5,7 +5,7 @@ from uuid import UUID
 
 from ddf.application.exceptions import NotFoundError
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
-from sqlalchemy import func, literal, select, text, update
+from sqlalchemy import exists, func, literal, select, text, update
 from sqlalchemy.dialects.postgresql import JSONB
 
 from src.courses.application.catalog.dtos.basic_info import LessonBasicInfoDTO
@@ -27,6 +27,10 @@ logger = logging.getLogger(__name__)
 class SqlLessonRepository(SqlAlchemyRepository[Lesson, LessonOrm]):
     model = LessonOrm
     data_mapper = LessonMapper
+
+    async def exists(self, uid: UUID) -> bool:
+        stmt = select(exists().where(self.model.id == uid))
+        return bool(await self._session.scalar(stmt))
 
     async def find_rank_bounds(
         self,
@@ -155,7 +159,7 @@ class SqlLessonRepository(SqlAlchemyRepository[Lesson, LessonOrm]):
 
         result = await self._session.execute(stmt)
         model = result.one_or_none()
-        return None if model is None else self.model_mapper.basic_info_mapper(model)  # type: ignore
+        return None if model is None else self.data_mapper.basic_info_mapper(model)  # type: ignore
 
     async def read_course_ownership(
         self,
