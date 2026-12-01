@@ -35,16 +35,16 @@ export const NODE_SIZE: Record<
 > = {
   course: { width: 400, height: 330 },
   material: { width: 350, height: 178 },
-  lesson: { width: 372, height: 162 },
+  lesson: { width: 344, height: 62 },
   upload: { width: 350, height: 134 },
 };
 
 export const MODULE_LAYOUT = {
-  width: 420,
-  header: 172,
-  lessonGap: 14,
-  padding: 24,
-  footer: 82,
+  width: 368,
+  header: 78,
+  lessonGap: 8,
+  padding: 12,
+  footer: 52,
 };
 
 export const COLUMN_X: Record<
@@ -83,3 +83,5 @@ export const FILTERS = [
 ];
 
 export const DRAG_MIME = 'application/x-dnd-course';
+
+export const FREE_LESSONS_DROP_TARGET = 'free-lessons';

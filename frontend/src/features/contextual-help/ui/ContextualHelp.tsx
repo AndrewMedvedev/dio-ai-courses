@@ -8,8 +8,8 @@ import {
 import { createPortal } from 'react-dom';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useSessionStore } from '@/entities/session';
-import { getLocalStorage } from '@/shared/lib/storage';
 import { getHelpPanelArea } from '../lib/panel-area';
+import { hasSeenGuide, rememberGuide } from '../model/guide-seen';
 import {
   guideForPath,
   helpGuides,
@@ -30,27 +30,6 @@ interface Position {
 }
 const button =
   'tw:min-h-[44px] tw:rounded-full tw:border tw:border-solid tw:border-(--line-strong) tw:bg-transparent tw:px-[18px] tw:py-[10px] tw:text-[16px] tw:font-bold tw:text-(--text) tw:cursor-pointer tw:disabled:cursor-default tw:disabled:opacity-50 tw:focus-visible:outline-2 tw:focus-visible:outline-offset-2 tw:focus-visible:outline-(--ink-info)';
-const seenThisSession = new Set<string>();
-
-function storageKey(owner: string, id: HelpGuideId) {
-  return `aicolab-help:v1:${owner}:${id}`;
-}
-function remember(tour: Tour) {
-  seenThisSession.add(storageKey(tour.owner, tour.id));
-  try {
-    getLocalStorage()?.setItem(storageKey(tour.owner, tour.id), 'seen');
-  } catch {
-    /* Подсказки доступны и без localStorage. */
-  }
-}
-function hasSeen(owner: string, id: HelpGuideId) {
-  if (seenThisSession.has(storageKey(owner, id))) return true;
-  try {
-    return getLocalStorage()?.getItem(storageKey(owner, id)) === 'seen';
-  } catch {
-    return false;
-  }
-}
 
 /** Подсказки рядом с элементами реальной страницы; без отправки форм и запуска ИИ. */
 export function ContextualHelp() {
@@ -98,7 +77,7 @@ export function ContextualHelp() {
         ? 340
         : 420;
   const close = useCallback(() => {
-    if (tour) remember(tour);
+    if (tour) rememberGuide(tour.owner, tour.id);
     dismissedPathRef.current = location.pathname;
     setTour(null);
   }, [tour, location.pathname]);
@@ -235,14 +214,14 @@ export function ContextualHelp() {
           /^\/course\//.test(location.pathname));
       if (tour.owner === owner && (routeGuide === tour.id || learningJourney))
         return;
-      remember(tour);
+      rememberGuide(tour.owner, tour.id);
       setTour(null);
       return;
     }
     if (
       routeGuide &&
       dismissedPathRef.current !== location.pathname &&
-      !hasSeen(owner, routeGuide)
+      !hasSeenGuide(owner, routeGuide)
     )
       setTour({
         id: routeGuide,

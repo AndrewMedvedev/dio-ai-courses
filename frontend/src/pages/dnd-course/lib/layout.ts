@@ -33,6 +33,12 @@ export function moduleHeight(lessonCount: number): number {
   return MODULE_LAYOUT.header + lessonsHeight + MODULE_LAYOUT.footer;
 }
 
+export function collapsedModuleHeight(lessonCount: number): number {
+  return (
+    MODULE_LAYOUT.header + Math.min(lessonCount, 3) * 30 + MODULE_LAYOUT.footer
+  );
+}
+
 export function lessonOffsetInModule(index: number): XY {
   return {
     x: (MODULE_LAYOUT.width - NODE_SIZE.lesson.width) / 2,
@@ -93,16 +99,15 @@ export function modulesColumn(
   const rects = new Map<string, PlacedRect>(
     placed.map((rect) => [rect.id, rect]),
   );
-  let y = 0;
-  ordered.forEach((module) => {
+  ordered.forEach((module, index) => {
     if (rects.has(module.id)) return;
     const size = sizeOf(module);
-    const spot = findFreeSlot({ x: COLUMN_X.module, y }, size, [
+    const x = 26 + (index % 3) * (MODULE_LAYOUT.width + 28);
+    const spot = findFreeSlot({ x, y: 22 + (index % 2) * 22 }, size, [
       ...rects.values(),
     ]);
     const rect = { id: module.id, ...spot, ...size };
     rects.set(module.id, rect);
-    y = spot.y + size.height + COLUMN_GAP * 2;
   });
   return ordered.map((module) => rects.get(module.id) as PlacedRect);
 }

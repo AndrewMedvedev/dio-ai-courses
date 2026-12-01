@@ -258,9 +258,12 @@ function AppContent() {
       displacement.setAttribute('values', glassIdentityMatrix);
     };
   }, [isLanding]);
+  const isDndEditor =
+    matchPath('/drag-and-drop-course', location.pathname) !== null;
   const hasStrongerGrid =
     matchPath('/profile', location.pathname) !== null ||
-    matchPath('/drag-and-drop-course/*', location.pathname) !== null;
+    (!isDndEditor &&
+      matchPath('/drag-and-drop-course/*', location.pathname) !== null);
   const gridLineClass = `tw:[--grid-line-alpha-y:calc(var(--grid-line-base-alpha-y)_*_var(--grid-line-strength)_*_var(--grid-line-context-strength,1))] tw:[--grid-line-alpha-x:calc(var(--grid-line-base-alpha-x)_*_var(--grid-line-strength)_*_var(--grid-line-context-strength,1))] ${hasStrongerGrid ? 'tw:[--grid-line-context-strength:2]' : ''}`;
   useEffect(() => {
     if (isLanding) setNavigationCollapsed(true);
@@ -1730,12 +1733,14 @@ function AppContent() {
       data-theme={appliedTheme}
     >
       <div
-        className={`aim-grid tw:fixed tw:inset-[0] tw:pointer-events-none tw:overflow-hidden tw:z-[0] ${isLanding ? 'tw:[background:var(--grid-overlay)]' : 'tw:bg-(--canvas-bg)'}`}
+        className={`aim-grid tw:fixed tw:inset-[0] tw:pointer-events-none tw:overflow-hidden tw:z-[0] ${isLanding ? 'tw:[background:var(--grid-overlay)]' : 'tw:bg-(--canvas-bg)'} ${isDndEditor ? 'tw:dark:bg-(--bg-dark)' : ''}`}
         aria-hidden="true"
       >
-        <div
-          className={`aim-grid-plane tw:absolute tw:inset-[0] ${isLanding ? 'tw:opacity-[0.8]' : 'tw:opacity-[0.5]'} tw:[background-image:linear-gradient(_rgba(var(--grid-line-rgb),_var(--grid-line-alpha-y))_1px,_transparent_1px_),_linear-gradient(_90deg,_rgba(var(--grid-line-rgb),_var(--grid-line-alpha-x))_1px,_transparent_1px_)] tw:[background-size:56px_56px]`}
-        />
+        {!isDndEditor && (
+          <div
+            className={`aim-grid-plane tw:absolute tw:inset-[0] ${isLanding ? 'tw:opacity-[0.8]' : 'tw:opacity-[0.5]'} tw:[background-image:linear-gradient(_rgba(var(--grid-line-rgb),_var(--grid-line-alpha-y))_1px,_transparent_1px_),_linear-gradient(_90deg,_rgba(var(--grid-line-rgb),_var(--grid-line-alpha-x))_1px,_transparent_1px_)] tw:[background-size:56px_56px]`}
+          />
+        )}
       </div>
       <svg
         className="liquid-filter-defs tw:absolute tw:w-[0] tw:h-[0] tw:overflow-hidden"
