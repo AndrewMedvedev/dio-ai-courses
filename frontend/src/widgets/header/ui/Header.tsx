@@ -82,11 +82,11 @@ export function Header({
     <>
       <aside
         aria-label="Основная навигация"
-        className={`main-navigation tw:transition-[width,padding] tw:duration-200 tw:ease-in-out tw:motion-reduce:transition-none tw:border-0 tw:border-r tw:border-solid tw:border-(--line) tw:fixed tw:inset-y-0 tw:left-0 tw:z-40 tw:flex tw:flex-col tw:bg-(--navigation-bg) tw:p-[16px] tw:max-980:w-[76px] tw:max-980:px-[12px] ${collapsed ? 'tw:w-[76px] tw:px-[12px]' : 'tw:w-[272px]'}`}
+        className={`main-navigation tw:transition-[width,padding] tw:duration-200 tw:ease-in-out tw:motion-reduce:transition-none tw:border-0 tw:border-r tw:border-solid tw:border-(--line) tw:fixed tw:inset-y-0 tw:left-0 tw:z-40 tw:flex tw:w-(--app-navigation-width) tw:flex-col tw:bg-(--navigation-bg) tw:p-[16px] tw:max-980:px-[12px] ${collapsed ? 'tw:px-[12px]' : ''}`}
       >
         <span
           aria-hidden="true"
-          className="tw:pointer-events-none tw:absolute tw:top-[65px] tw:inset-x-0 tw:border-0 tw:border-b tw:border-solid tw:border-(--line)"
+          className="tw:pointer-events-none tw:absolute tw:top-[calc(var(--app-header-height)-1px)] tw:inset-x-0 tw:border-0 tw:border-b tw:border-solid tw:border-(--line)"
         />
         <div className="tw:flex tw:h-[36px] tw:items-center tw:mb-[26px] tw:gap-[10px]">
           <Link
@@ -235,7 +235,7 @@ export function Header({
           </button>
         )}
       </aside>
-      <header className="header tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:sticky tw:top-0 tw:z-30 tw:flex tw:h-[66px] tw:items-center tw:justify-end tw:gap-[12px] tw:bg-(--navigation-bg) tw:px-[24px] tw:max-760:gap-[8px] tw:max-760:px-[12px]">
+      <header className="header tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:sticky tw:top-0 tw:z-30 tw:flex tw:h-(--app-header-height) tw:items-center tw:justify-end tw:gap-[12px] tw:bg-(--navigation-bg) tw:px-[24px] tw:max-760:gap-[8px] tw:max-760:px-[12px]">
         <button
           type="button"
           onClick={toggleTheme}

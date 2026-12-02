@@ -1,5 +1,6 @@
 import {
   Fragment,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -113,6 +114,8 @@ export interface LessonContentEditorProps {
   showInsertControls?: boolean;
   /** ИИ-редактор блока в плавающем окне (перетаскивается и растягивается). */
   floatingAiEditor?: boolean;
+  aiPanelHost?: HTMLElement | null;
+  tutorialAiOpen?: boolean;
 }
 
 const errorMessage = (error: unknown) => (error as Error | null)?.message;
@@ -127,6 +130,8 @@ export function LessonContentEditor({
   showInsertControls = true,
   // ИИ-редактор блока в плавающем окне (перетаскивается и растягивается).
   floatingAiEditor = false,
+  aiPanelHost,
+  tutorialAiOpen,
 }: LessonContentEditorProps) {
   const [blocks, setBlocks] = useState(() =>
     normalizeContentBlocks(
@@ -147,7 +152,7 @@ export function LessonContentEditor({
     setProposal,
     hasStaleProposal,
     staleProposalContent,
-  } = useAiEditorDraft(courseId, lesson.id, blocks);
+  } = useAiEditorDraft(courseId, lesson.id, blocks, tutorialAiOpen);
   const [insertIndex, setInsertIndex] = useState<number | null>(null);
   const [
     storedReferenceImages,
@@ -199,6 +204,35 @@ export function LessonContentEditor({
   const blockRefs = useRef(new Map<string, HTMLDivElement>());
   const imageUploadPreviewRef = useRef<ImageUploadPreview | null>(null);
 
+  const scrollToBlock = useCallback((blockId: string) => {
+    return window.requestAnimationFrame(() => {
+      const block = blockRefs.current.get(blockId);
+      if (!block) return;
+      const editorScroll = block.closest<HTMLElement>(
+        '[data-lesson-editor-scroll]',
+      );
+      if (!editorScroll) {
+        block.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+          inline: 'nearest',
+        });
+        return;
+      }
+      const blockBounds = block.getBoundingClientRect();
+      const panelBounds = editorScroll.getBoundingClientRect();
+      if (
+        blockBounds.top < panelBounds.top ||
+        blockBounds.bottom > panelBounds.bottom
+      ) {
+        editorScroll.scrollTo({
+          top: editorScroll.scrollTop + blockBounds.top - panelBounds.top - 12,
+          behavior: 'smooth',
+        });
+      }
+    });
+  }, []);
+
   useEffect(() => {
     const nextBlocks = normalizeContentBlocks(
       lesson.contentBlocks || lesson.content_blocks,
@@ -241,17 +275,10 @@ export function LessonContentEditor({
   );
 
   useEffect(() => {
-    if (!activeBlockId) {
-      return;
-    }
-    window.requestAnimationFrame(() => {
-      blockRefs.current.get(activeBlockId)?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'nearest',
-      });
-    });
-  }, [activeBlockId]);
+    if (!activeBlockId) return;
+    const frame = scrollToBlock(activeBlockId);
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeBlockId, isAiOpen, scrollToBlock]);
 
   useEffect(() => {
     if (!user) {
@@ -649,16 +676,6 @@ export function LessonContentEditor({
     setProposal(null);
   };
 
-  const scrollToBlock = (blockId: string) => {
-    window.requestAnimationFrame(() => {
-      blockRefs.current.get(blockId)?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'nearest',
-      });
-    });
-  };
-
   const selectBlock = (blockId: string) => {
     if (blockId === activeBlockId) return;
     setActiveBlockId(blockId);
@@ -668,7 +685,6 @@ export function LessonContentEditor({
     setStoredReferenceImages([]);
     setAiReferenceError('');
     setProposal(null);
-    scrollToBlock(blockId);
   };
 
   const renderTextAreaField = (
@@ -1300,10 +1316,7 @@ export function LessonContentEditor({
                               <button
                                 type="button"
                                 className={`tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.34)] tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border-width:1px] tw:[.lesson-editor-block-head_&.is-active]:border-[rgba(var(--accent-rgb),_0.72)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[.lesson-editor-block-head_&.is-active]:text-(--heading) tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:disabled:cursor-not-allowed tw:max-760:flex-[1_1_auto] tw:disabled:opacity-[0.45] tw:[.lesson-editor-block-head_&.is-active]:[background:rgba(var(--accent-rgb),_0.2)] ${isAiOpen ? 'is-active' : ''}`}
-                                onClick={() => {
-                                  setIsAiOpen((current) => !current);
-                                  scrollToBlock(block.id);
-                                }}
+                                onClick={() => setIsAiOpen((open) => !open)}
                               >
                                 ИИ-редактор
                               </button>
@@ -1395,6 +1408,7 @@ export function LessonContentEditor({
       </div>
       {floatingAiEditor && (
         <AiChatPanel
+          mountTo={aiPanelHost}
           open={
             Boolean(activeAiBlock) &&
             isAiOpen &&

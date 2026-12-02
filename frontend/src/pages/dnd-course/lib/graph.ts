@@ -1,3 +1,4 @@
+import type { Node } from '@xyflow/react';
 import { MODULE_LAYOUT, NODE_SIZE } from '../config/constants';
 import { nodeId } from './helpers';
 import {
@@ -12,164 +13,78 @@ export interface NodeData extends Record<string, unknown> {
   entityId: string;
 }
 
-/** Узел холста в формате React Flow с подписью для скринридера. */
-export interface DndNode {
-  id: string;
-  type: string;
-  position: { x: number; y: number };
-  data: NodeData;
-  parentId?: string;
-  style?: { width: number; height: number };
-  width?: number;
-  height?: number;
-  zIndex?: number;
-  ariaLabel?: string;
-  selectable?: boolean;
-  connectable?: boolean;
-  draggable?: boolean;
-}
-
-export interface DndEdge {
-  id: string;
-  source: string;
-  target: string;
-  kind: 'module' | 'material';
-}
+export type FlowNode = Node<NodeData>;
 
 type GraphState = Pick<
   DndDraft,
-  | 'course'
-  | 'materials'
-  | 'lessons'
-  | 'modules'
-  | 'positions'
-  | 'showUsedMaterials'
+  'course' | 'materials' | 'lessons' | 'modules' | 'positions'
 >;
 
-// Стабильные объекты data, чтобы мемоизированные узлы не перерисовывались зря.
-const dataCache = new Map<string, NodeData>();
-function stableData(id: string, entityId: string): NodeData {
-  const cached = dataCache.get(id);
-  if (cached && cached.entityId === entityId) return cached;
-  const data = { entityId };
-  dataCache.set(id, data);
-  return data;
-}
-
-/** Строка-подпись структуры: граф пересчитывается, только когда она меняется. */
 export function structureSignature(state: GraphState): string {
-  if (!state.course?.id) return '';
   return JSON.stringify([
-    state.course.id,
-    state.materials.map((item) => [item.id, item.lessonId]),
-    state.lessons.map((item) => item.id),
-    state.modules.map((item) => [item.id, item.order, item.lessonIds]),
+    state.course?.id,
+    state.modules.map(({ id, order, lessonIds }) => [id, order, lessonIds]),
+    state.materials.filter(({ lessonId }) => !lessonId).map(({ id }) => id),
+    state.lessons.map(({ id }) => id),
     state.positions,
-    Boolean(state.showUsedMaterials),
   ]);
 }
 
-export function buildGraph(state: GraphState): {
-  nodes: DndNode[];
-  edges: DndEdge[];
-} {
-  const nodes: DndNode[] = [];
-  const edges: DndEdge[] = [];
-  if (!state.course?.id) return { nodes, edges };
-
-  const free = resolveFreePositions(state);
-  const assigned = new Set(state.modules.flatMap((module) => module.lessonIds));
-
-  modulesColumn(state.modules, state.positions || {}).forEach((rect) => {
-    const module = state.modules.find((item) => item.id === rect.id);
-    if (!module) return; // прямоугольники строятся по тем же модулям
-    const id = nodeId.module(module.id);
-    nodes.push({
-      id,
-      type: 'module',
-      position: { x: rect.x, y: rect.y },
-      data: stableData(id, module.id),
-      style: {
+export function buildGraph(state: GraphState): FlowNode[] {
+  const modules = modulesColumn(state.modules, state.positions).flatMap(
+    ({ id, x, y }) => {
+      const module = state.modules.find((item) => item.id === id);
+      if (!module) return [];
+      const key = nodeId.module(id);
+      const height = moduleHeight(module.lessonIds.length);
+      const area: FlowNode = {
+        id: key,
+        type: 'module',
+        position: { x, y },
+        data: { entityId: id },
+        dragHandle: '.dnd-module-head',
+        style: { width: MODULE_LAYOUT.width, height },
         width: MODULE_LAYOUT.width,
-        height: moduleHeight(module.lessonIds.length),
-      },
-      width: MODULE_LAYOUT.width,
-      height: moduleHeight(module.lessonIds.length),
-      zIndex: 0,
-      ariaLabel: `Модуль «${module.title}»`,
-    });
-    module.lessonIds.forEach((lessonId, index) => {
-      const lessonNode = nodeId.lesson(lessonId);
-      nodes.push({
-        id: lessonNode,
-        type: 'lesson',
-        parentId: id,
-        position: lessonOffsetInModule(index),
-        data: stableData(lessonNode, lessonId),
-        width: NODE_SIZE.lesson.width,
-        height: NODE_SIZE.lesson.height,
-        zIndex: 1,
-      });
-    });
-    edges.push({
-      id: `edge:${id}->course`,
-      source: id,
-      target: 'course',
-      kind: 'module',
-    });
+        height,
+        zIndex: 0,
+      };
+      return [
+        area,
+        ...module.lessonIds.map((lessonId, index): FlowNode => ({
+          id: nodeId.lesson(lessonId),
+          type: 'lesson',
+          parentId: key,
+          position: lessonOffsetInModule(index),
+          data: { entityId: lessonId },
+          style: NODE_SIZE.lesson,
+          width: NODE_SIZE.lesson.width,
+          height: NODE_SIZE.lesson.height,
+          zIndex: 1,
+        })),
+      ];
+    },
+  );
+  const positions = resolveFreePositions(state);
+  const loose = (
+    type: 'course' | 'lesson' | 'material',
+    id: string,
+    entityId: string,
+  ): FlowNode => ({
+    id,
+    type,
+    position: positions[id],
+    data: { entityId },
+    style: NODE_SIZE[type],
+    ...NODE_SIZE[type],
   });
-
-  nodes.push({
-    id: 'course',
-    type: 'course',
-    position: free.course,
-    data: stableData('course', 'course'),
-    width: NODE_SIZE.course.width,
-    height: NODE_SIZE.course.height,
-    zIndex: 2,
-  });
-
-  state.lessons
-    .filter((lesson) => !assigned.has(lesson.id))
-    .forEach((lesson) => {
-      const id = nodeId.lesson(lesson.id);
-      nodes.push({
-        id,
-        type: 'lesson',
-        position: free[id],
-        data: stableData(id, lesson.id),
-        width: NODE_SIZE.lesson.width,
-        height: NODE_SIZE.lesson.height,
-        zIndex: 2,
-      });
-    });
-
-  state.materials
-    .filter((material) => state.showUsedMaterials || !material.lessonId)
-    .forEach((material) => {
-      const id = nodeId.material(material.id);
-      nodes.push({
-        id,
-        type: 'material',
-        position: free[id],
-        data: stableData(id, material.id),
-        width: NODE_SIZE.material.width,
-        height: NODE_SIZE.material.height,
-        zIndex: 2,
-      });
-      if (
-        material.lessonId &&
-        state.lessons.some((lesson) => lesson.id === material.lessonId)
-      ) {
-        const target = nodeId.lesson(material.lessonId);
-        edges.push({
-          id: `edge:${id}->${target}`,
-          source: id,
-          target,
-          kind: 'material',
-        });
-      }
-    });
-
-  return { nodes, edges };
+  return [
+    ...(state.course ? [loose('course', 'course', state.course.id)] : []),
+    ...modules,
+    ...state.lessons
+      .filter(({ id }) => positions[nodeId.lesson(id)])
+      .map(({ id }) => loose('lesson', nodeId.lesson(id), id)),
+    ...state.materials
+      .filter(({ id }) => positions[nodeId.material(id)])
+      .map(({ id }) => loose('material', nodeId.material(id), id)),
+  ];
 }
