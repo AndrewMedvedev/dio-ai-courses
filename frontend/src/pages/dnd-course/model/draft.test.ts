@@ -37,6 +37,7 @@ import {
   openLessonAssembly,
   requestLessonParking,
   requestLessonTransfer,
+  requestMaterialAttach,
 } from '../ui/assembly-actions';
 import type { DndMaterial } from './types';
 import { buildGraph, structureSignature } from '../lib/graph';
@@ -348,6 +349,87 @@ void test('D&D tutorial restores the draft and never persists its example course
     pickDraft(snapshot),
   );
   assert.equal(values.get(`${DRAFT_KEY}:${scope}`), saved);
+});
+
+void test('D&D confirms appending a free material to a saved lesson and retains it on failure', async () => {
+  const before = useDndCourseStore.getState();
+  const fetchBefore = globalThis.fetch;
+  const sessionBefore = readStoredSession();
+  const state = useDndCourseStore.getState;
+  const original = { content_type: 'text', md_content: 'Original' };
+  const requests: { contentBlocks: { md_content: string }[] }[] = [];
+  let shouldFail = true;
+  tokenStorage.setTokens('synthetic-test-token', null, Date.now() + 3600000);
+  globalThis.fetch = (input, init) => {
+    assert.ok(typeof input === 'string');
+    assert.match(input, /\/lessons\/saved$/);
+    assert.equal(init?.method, 'PATCH');
+    assert.ok(typeof init?.body === 'string');
+    requests.push(JSON.parse(init.body) as (typeof requests)[number]);
+    return Promise.resolve(
+      shouldFail
+        ? Response.json({ detail: 'Save failed' }, { status: 500 })
+        : Response.json({ id: 'saved' }),
+    );
+  };
+  try {
+    useDndCourseStore.setState({
+      ...EMPTY_DRAFT,
+      hydrated: false,
+      confirm: null,
+      pending: {},
+      course: normalizeCourse({ id: 'c', title: 'Course' }),
+      modules: [
+        normalizeModule({ id: 'm', title: 'Module', lessonIds: ['saved'] }),
+      ],
+      lessons: [
+        normalizeLesson({
+          id: 'saved',
+          title: 'Saved',
+          moduleId: 'm',
+          contentBlocks: [original],
+        }),
+      ],
+      materials: [
+        {
+          id: 'notes',
+          fileName: 'notes.md',
+          size: 15,
+          number: 1,
+          status: 'ready',
+          markdown: 'Appended content',
+          proposal: null,
+          error: '',
+          lessonId: null,
+        },
+      ],
+    });
+    requestMaterialAttach('notes', 'saved');
+    const confirmation = state().confirm;
+    assert.ok(confirmation?.onConfirm);
+    assert.equal(requests.length, 0);
+    await confirmation.onConfirm();
+    assert.equal(state().materials[0].lessonId, null);
+    assert.deepEqual(state().lessons[0].contentBlocks, [original]);
+
+    shouldFail = false;
+    await confirmation.onConfirm();
+    assert.deepEqual(
+      requests[1].contentBlocks.map((block) => block.md_content),
+      ['Original', 'Appended content'],
+    );
+    assert.deepEqual(state().lessons[0].materialIds, ['notes']);
+    assert.equal(state().materials[0].lessonId, 'saved');
+    assert.ok(
+      !buildGraph(state()).some((node) => node.id === 'material:notes'),
+    );
+    assert.equal(await state().addMaterialsToLesson('saved', ['notes']), false);
+    assert.equal(requests.length, 2);
+  } finally {
+    globalThis.fetch = fetchBefore;
+    saveStoredSession(sessionBefore);
+    useDndCourseStore.setState(before, true);
+  }
 });
 
 void test('D&D tutorial cannot restore another account draft after a scope change', async () => {

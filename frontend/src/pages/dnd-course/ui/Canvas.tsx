@@ -165,9 +165,15 @@ interface CanvasProps {
   isMobile: boolean;
   onOpenOrder: () => void;
   workspacePanel?: ReactNode;
+  assemblyDemo?: 'lesson' | 'module' | null;
 }
 
-function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
+function CanvasInner({
+  isMobile,
+  onOpenOrder,
+  workspacePanel,
+  assemblyDemo,
+}: CanvasProps) {
   const rf = useReactFlow<FlowNode>();
   const nodesInitialized = useNodesInitialized();
   const signature = useDndCourseStore(structureSignature);
@@ -181,6 +187,7 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
   const dragging = useRef(false);
   const hasInitialFit = useRef(false);
   const stage = useRef<HTMLDivElement>(null);
+  const demoCursor = useRef<SVGSVGElement>(null);
   const graph = useMemo(
     () => buildGraph(useDndCourseStore.getState()),
     // The signature tracks structural changes, avoiding graph rebuilds while dragging.
@@ -193,7 +200,8 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
   }, [graph]);
   useEffect(() => {
     const canvas = stage.current;
-    if (!nodesInitialized || !canvas || hasInitialFit.current) return;
+    if (!nodesInitialized || !canvas || hasInitialFit.current || assemblyDemo)
+      return;
     let timer = 0;
     const observer = new ResizeObserver(() => {
       window.clearTimeout(timer);
@@ -209,7 +217,125 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
       observer.disconnect();
       window.clearTimeout(timer);
     };
-  }, [fitOptions, nodesInitialized, rf]);
+  }, [assemblyDemo, fitOptions, nodesInitialized, rf]);
+  useEffect(() => {
+    const canvas = stage.current;
+    const cursor = demoCursor.current;
+    if (!assemblyDemo || !nodesInitialized || !canvas || !cursor) return;
+
+    const kind = assemblyDemo === 'lesson' ? 'material' : 'lesson';
+    const [target, source] = rf
+      .getNodes()
+      .filter((node) => node.type === kind && !node.parentId);
+    if (!source || !target) return;
+
+    const originalViewport = rf.getViewport();
+    const originalCourse = useDndCourseStore.getState().course?.id;
+    const animations: Animation[] = [];
+    let active = true;
+    let sourceWrapper: HTMLElement | null = null;
+    let targetCard: HTMLElement | null = null;
+    let targetTimer = 0;
+    let frame = 0;
+    const openForm = () => {
+      if (
+        !active || useDndCourseStore.getState().course?.id !== originalCourse
+      )
+        return;
+      animations.forEach((animation) => animation.cancel());
+      sourceWrapper?.classList.remove('tw:z-[1100]!');
+      targetCard?.classList.remove('tw:border-(--dnd-accent-ink)!');
+      openAssembly(
+        { kind, id: source.data.entityId },
+        { kind, id: target.data.entityId },
+      );
+    };
+    const reducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)',
+    ).matches;
+    const play = async () => {
+      if (reducedMotion) {
+        openForm();
+        return;
+      }
+      const wide = window.innerWidth >= 900 && canvas.clientWidth >= 600;
+      await rf.fitView({
+        nodes: [target, source],
+        maxZoom: 1,
+        padding: {
+          x: '24px',
+          top: `${Math.min(60, canvas.clientHeight * 0.16)}px`,
+          right: wide ? `${Math.min(390, canvas.clientWidth * 0.48)}px` : '24px',
+          bottom: wide ? '24px' : `${Math.min(220, canvas.clientHeight * 0.44)}px`,
+        },
+      });
+      if (!active) return;
+      frame = window.requestAnimationFrame(() => {
+        sourceWrapper = canvas.querySelector<HTMLElement>(
+          `.react-flow__node[data-id="${source.id}"]`,
+        );
+        const sourceCard =
+          sourceWrapper?.querySelector<HTMLElement>('.dnd-node');
+        targetCard = canvas.querySelector<HTMLElement>(
+          `.react-flow__node[data-id="${target.id}"] .dnd-node`,
+        );
+        if (!sourceCard || !targetCard) {
+          openForm();
+          return;
+        }
+        const bounds = canvas.getBoundingClientRect();
+        const card = sourceCard.getBoundingClientRect();
+        const { zoom } = rf.getViewport();
+        const x = target.position.x - source.position.x + 8;
+        const y = target.position.y - source.position.y + 8;
+        const startX = card.left - bounds.left + card.width * 0.65;
+        const startY = card.top - bounds.top + card.height * 0.55;
+        const from = `translate(${startX}px, ${startY}px)`;
+        const to = `translate(${startX + x * zoom}px, ${startY + y * zoom}px)`;
+        const timing = { duration: 1650, fill: 'both' } as const;
+        sourceWrapper?.classList.add('tw:z-[1100]!');
+        const drag = sourceCard.animate(
+          [
+            { transform: 'translate(0, 0)', offset: 0 },
+            { transform: 'translate(0, 0)', offset: 0.28, easing: 'ease-in-out' },
+            { transform: `translate(${x}px, ${y}px)`, offset: 0.78 },
+            { transform: `translate(${x}px, ${y}px)`, offset: 1 },
+          ],
+          timing,
+        );
+        animations.push(
+          drag,
+          cursor.animate(
+            [
+              { transform: from, opacity: 0, offset: 0 },
+              { transform: from, opacity: 1, offset: 0.18 },
+              { transform: from, opacity: 1, offset: 0.28, easing: 'ease-in-out' },
+              { transform: to, opacity: 1, offset: 0.78 },
+              { transform: to, opacity: 1, offset: 1 },
+            ],
+            timing,
+          ),
+        );
+        targetTimer = window.setTimeout(() => {
+          targetCard?.classList.add('tw:border-(--dnd-accent-ink)!');
+        }, timing.duration * 0.65);
+        void drag.finished.then(openForm, () => undefined);
+      });
+    };
+    void play();
+    return () => {
+      active = false;
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(targetTimer);
+      animations.forEach((animation) => animation.cancel());
+      sourceWrapper?.classList.remove('tw:z-[1100]!');
+      targetCard?.classList.remove('tw:border-(--dnd-accent-ink)!');
+      if (
+        !reducedMotion && useDndCourseStore.getState().course?.id === originalCourse
+      )
+        void rf.setViewport(originalViewport);
+    };
+  }, [assemblyDemo, nodesInitialized, rf]);
   useEffect(() => {
     if (!focusRequest) return;
     const frame = window.setTimeout(() => {
@@ -335,7 +461,7 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
             hint: {
               targetId: nodeId.lesson(lessonId),
               valid: true,
-              label: 'Отпустите, чтобы добавить материал к уроку',
+              label: 'Отпустите, чтобы добавить материал в конец урока',
             },
             commit: () => requestMaterialAttach(source.id, lessonId),
           }
@@ -598,6 +724,18 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
         >
           <ZoomControls fitOptions={fitOptions} />
         </ReactFlow>
+        {assemblyDemo ? (
+          <svg
+            ref={demoCursor}
+            aria-hidden="true"
+            width="24"
+            height="26"
+            viewBox="0 0 19 21"
+            className="tw:pointer-events-none tw:absolute tw:top-0 tw:left-0 tw:z-[12] tw:fill-(--dnd-text) tw:stroke-(--dnd-panel) tw:stroke-2 tw:opacity-0"
+          >
+            <path d="M3 2v14l4-3 3 6 3-1-3-6h5L3 2Z" />
+          </svg>
+        ) : null}
         {hint?.label || hint?.reason ? (
           <div
             role="status"

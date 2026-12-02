@@ -176,8 +176,10 @@ export function requestMaterialAttach(materialId: string, lessonId: string) {
     tone: 'accent',
     confirmLabel: 'Да, добавить',
     pendingLabel: 'Добавляем…',
+    onCancel: () => useDndCourseStore.getState().setDropHint(null),
     onConfirm: async () => {
       const current = useDndCourseStore.getState();
+      current.setDropHint(null);
       if (current.course?.id === courseId)
         await current.addMaterialsToLesson(lessonId, [materialId]);
     },

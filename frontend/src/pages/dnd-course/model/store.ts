@@ -814,7 +814,8 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
 
     deleteMaterial: (id) => {
       const material = get().materials.find((item) => item.id === id);
-      if (!material || material.lessonId) return;
+      if (!material || material.lessonId || get().pending[nodeId.material(id)])
+        return;
       fileRegistry.delete(id);
       saveFiles();
       const key = nodeId.material(id);
@@ -905,7 +906,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
 
     // ───────────── Уроки ─────────────
     validateMaterialsForLesson: (materialIds, lessonId = null) => {
-      const { materials, lessons } = get();
+      const { materials, lessons, pending } = get();
       const picked = materialIds
         .map((id) => materials.find((item) => item.id === id))
         .filter((item): item is DndMaterial => Boolean(item));
@@ -924,6 +925,13 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         };
       if (picked.some((item) => item.lessonId))
         return { ok: false, reason: 'Материал уже добавлен в урок.' };
+      if (picked.some((item) => pending[nodeId.material(item.id)]))
+        return { ok: false, reason: 'Материал ещё сохраняется.' };
+      if (lessonId && pending[nodeId.lesson(lessonId)])
+        return {
+          ok: false,
+          reason: 'Урок ещё сохраняется. Попробуйте через секунду.',
+        };
       if (materialsToContentBlocks(picked).length !== picked.length)
         return {
           ok: false,
@@ -1018,11 +1026,16 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
 
     addMaterialsToLesson: async (lessonId, materialIds) => {
       const key = nodeId.lesson(lessonId);
+      const scope = activeScope;
+      const courseId = get().course?.id;
+      const isCurrentCourse = () =>
+        activeScope === scope && get().course?.id === courseId;
       if (get().pending[key]) {
         toast('warning', 'Урок ещё сохраняется. Попробуйте через секунду.');
         return false;
       }
       await flushLessonContent(lessonId);
+      if (!isCurrentCourse()) return false;
       const check = get().validateMaterialsForLesson(materialIds, lessonId);
       if (!check.ok) {
         toast('warning', check.reason);
@@ -1066,6 +1079,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       picked.forEach((item) => setPending(nodeId.material(item.id), true));
       try {
         await updateLessonContentBlocks(lessonId, nextBlocks);
+        if (!isCurrentCourse()) return false;
         applyLocally();
         flashEdges(ids.map((id) => `edge:${nodeId.material(id)}->${key}`));
         toast(
@@ -1079,19 +1093,23 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         );
         return true;
       } catch (error) {
+        if (!isCurrentCourse()) return false;
         toast(
           'error',
           getApiErrorMessage(error, 'Не удалось добавить материал в урок.'),
           {
             retry: () => {
-              void get().addMaterialsToLesson(lessonId, materialIds);
+              if (isCurrentCourse())
+                void get().addMaterialsToLesson(lessonId, materialIds);
             },
           },
         );
         return false;
       } finally {
-        setPending(key, false);
-        picked.forEach((item) => setPending(nodeId.material(item.id), false));
+        if (isCurrentCourse()) {
+          setPending(key, false);
+          picked.forEach((item) => setPending(nodeId.material(item.id), false));
+        }
       }
     },
 

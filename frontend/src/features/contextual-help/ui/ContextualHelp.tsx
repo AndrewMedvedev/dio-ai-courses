@@ -424,7 +424,7 @@ export function ContextualHelp() {
           : visibleRect,
       );
       if (inlineHost) return;
-      if (isDndGuide && step.action && !visibleRect) return;
+      if (isDndGuide && step.action && !visibleRect && !step.dragDemo) return;
       const navigation = document
         .querySelector('.main-navigation')
         ?.getBoundingClientRect();
@@ -489,7 +489,10 @@ export function ContextualHelp() {
       ) ||
         positions[0] || {
           left: right - width - margin,
-          top: viewportTop + margin,
+          top:
+            step.dragDemo && !visibleRect && viewportWidth < 900
+              ? bottom - height - margin
+              : viewportTop + margin,
         };
       if (tour?.id === 'learning' || tour?.id === 'learningTraining') {
         const controls = Array.from(

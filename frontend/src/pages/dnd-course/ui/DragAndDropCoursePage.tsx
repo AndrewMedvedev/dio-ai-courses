@@ -32,7 +32,7 @@ import { DndTooltipLayer } from './Tooltip';
 import { dndThemeClass } from './theme';
 import { ConfirmDialog, LiveRegion, Toasts } from './common';
 import { DndActionsContext, type PickFilesOptions } from './dnd-actions';
-import { openLessonAssembly, requestLessonParking } from './assembly-actions';
+import { requestLessonParking } from './assembly-actions';
 
 const tutorialViews = [
   'materials',
@@ -244,12 +244,6 @@ export function DragAndDropCoursePage() {
     setOrderOpen(false);
     setTutorialView(view);
     const assignedLesson = state.lessons.find((lesson) => lesson.moduleId);
-    if (view === 'lesson')
-      openLessonAssembly(state.materials.map(({ id }) => id));
-    if (view === 'module')
-      state.openModuleDialog(
-        state.lessons.filter((lesson) => !lesson.moduleId).map(({ id }) => id),
-      );
     if (view === 'move' && assignedLesson)
       requestLessonParking(assignedLesson.id);
     if ((view === 'editor' || view === 'ai') && assignedLesson)
@@ -299,6 +293,11 @@ export function DragAndDropCoursePage() {
                 <Canvas
                   key={courseIdForPreview}
                   isMobile={isMobile}
+                  assemblyDemo={
+                    tutorialView === 'lesson' || tutorialView === 'module'
+                      ? tutorialView
+                      : null
+                  }
                   onOpenOrder={openOrder}
                   workspacePanel={workspacePanel}
                 />

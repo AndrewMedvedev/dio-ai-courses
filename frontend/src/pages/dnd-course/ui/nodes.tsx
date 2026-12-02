@@ -102,7 +102,7 @@ export const MaterialNode = memo(function MaterialNode({
       </span>
       <div
         className="tw:grid tw:min-w-0 tw:flex-1 tw:gap-[3px]"
-        data-tip={available ? 'Перетащите на материал или урок' : status?.label}
+        data-tip={available ? undefined : status?.label}
       >
         <span className="tw:truncate tw:text-[12px] tw:text-(--dnd-muted)">
           Материал · {status?.short}
