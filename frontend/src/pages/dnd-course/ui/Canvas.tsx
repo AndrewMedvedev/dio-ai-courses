@@ -238,9 +238,7 @@ function CanvasInner({
     let targetTimer = 0;
     let frame = 0;
     const openForm = () => {
-      if (
-        !active || useDndCourseStore.getState().course?.id !== originalCourse
-      )
+      if (!active || useDndCourseStore.getState().course?.id !== originalCourse)
         return;
       animations.forEach((animation) => animation.cancel());
       sourceWrapper?.classList.remove('tw:z-[1100]!');
@@ -265,8 +263,12 @@ function CanvasInner({
         padding: {
           x: '24px',
           top: `${Math.min(60, canvas.clientHeight * 0.16)}px`,
-          right: wide ? `${Math.min(390, canvas.clientWidth * 0.48)}px` : '24px',
-          bottom: wide ? '24px' : `${Math.min(220, canvas.clientHeight * 0.44)}px`,
+          right: wide
+            ? `${Math.min(390, canvas.clientWidth * 0.48)}px`
+            : '24px',
+          bottom: wide
+            ? '24px'
+            : `${Math.min(220, canvas.clientHeight * 0.44)}px`,
         },
       });
       if (!active) return;
@@ -297,7 +299,11 @@ function CanvasInner({
         const drag = sourceCard.animate(
           [
             { transform: 'translate(0, 0)', offset: 0 },
-            { transform: 'translate(0, 0)', offset: 0.28, easing: 'ease-in-out' },
+            {
+              transform: 'translate(0, 0)',
+              offset: 0.28,
+              easing: 'ease-in-out',
+            },
             { transform: `translate(${x}px, ${y}px)`, offset: 0.78 },
             { transform: `translate(${x}px, ${y}px)`, offset: 1 },
           ],
@@ -309,7 +315,12 @@ function CanvasInner({
             [
               { transform: from, opacity: 0, offset: 0 },
               { transform: from, opacity: 1, offset: 0.18 },
-              { transform: from, opacity: 1, offset: 0.28, easing: 'ease-in-out' },
+              {
+                transform: from,
+                opacity: 1,
+                offset: 0.28,
+                easing: 'ease-in-out',
+              },
               { transform: to, opacity: 1, offset: 0.78 },
               { transform: to, opacity: 1, offset: 1 },
             ],
@@ -331,7 +342,8 @@ function CanvasInner({
       sourceWrapper?.classList.remove('tw:z-[1100]!');
       targetCard?.classList.remove('tw:border-(--dnd-accent-ink)!');
       if (
-        !reducedMotion && useDndCourseStore.getState().course?.id === originalCourse
+        !reducedMotion &&
+        useDndCourseStore.getState().course?.id === originalCourse
       )
         void rf.setViewport(originalViewport);
     };

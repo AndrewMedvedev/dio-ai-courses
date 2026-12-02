@@ -659,8 +659,10 @@ export function ActionMenu({
 
 const toastTones = {
   success: 'tw:[--toast-ink:var(--dnd-ok)] tw:[--toast-tint:var(--dnd-ok-bg)]',
-  error: 'tw:[--toast-ink:var(--dnd-error)] tw:[--toast-tint:var(--dnd-error-bg)]',
-  warning: 'tw:[--toast-ink:var(--dnd-warn)] tw:[--toast-tint:var(--dnd-warn-bg)]',
+  error:
+    'tw:[--toast-ink:var(--dnd-error)] tw:[--toast-tint:var(--dnd-error-bg)]',
+  warning:
+    'tw:[--toast-ink:var(--dnd-warn)] tw:[--toast-tint:var(--dnd-warn-bg)]',
   info: 'tw:[--toast-ink:var(--dnd-info)] tw:[--toast-tint:var(--dnd-info-bg)]',
 };
 
