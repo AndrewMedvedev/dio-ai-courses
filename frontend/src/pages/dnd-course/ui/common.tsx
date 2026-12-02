@@ -657,55 +657,69 @@ export function ActionMenu({
   );
 }
 
+const toastTones = {
+  success: 'tw:[--toast-ink:var(--dnd-ok)] tw:[--toast-tint:var(--dnd-ok-bg)]',
+  error: 'tw:[--toast-ink:var(--dnd-error)] tw:[--toast-tint:var(--dnd-error-bg)]',
+  warning: 'tw:[--toast-ink:var(--dnd-warn)] tw:[--toast-tint:var(--dnd-warn-bg)]',
+  info: 'tw:[--toast-ink:var(--dnd-info)] tw:[--toast-tint:var(--dnd-info-bg)]',
+};
+
 export function Toasts() {
   const toasts = useDndCourseStore((state) => state.toasts);
   const dismiss = useDndCourseStore((state) => state.dismissToast);
   return (
     <div
-      className="dnd-toasts tw:fixed tw:right-[16px] tw:bottom-[16px] tw:z-[1100] tw:grid tw:gap-[8px] tw:w-[min(400px,_calc(100vw_-_32px))] tw:pointer-events-none tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]"
+      className="dnd-toasts tw:pointer-events-none tw:fixed tw:right-(--toast-edge) tw:bottom-(--toast-edge) tw:z-[1100] tw:grid tw:w-[min(500px,calc(100vw_-_2*var(--toast-edge)))] tw:gap-[10px] tw:[--toast-edge:24px] tw:max-640:[--toast-edge:12px]"
       aria-live="polite"
       aria-relevant="additions"
     >
       {toasts.map((toast) => (
         <div
           key={toast.id}
-          className={`dnd-toast tw:pointer-events-auto tw:flex tw:items-start tw:gap-[10px] tw:p-[12px_12px_12px_14px] tw:rounded-[14px] tw:border-solid tw:border-(--dnd-border) tw:[border-width:1px] tw:[border-left-width:4px] tw:[background:var(--dnd-panel)] tw:[box-shadow:var(--dnd-shadow-lg)] tw:animate-dnd-rise-toast tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&.dnd-toast--success]:[border-left-color:var(--dnd-ok)] tw:[&.dnd-toast--error]:[border-left-color:var(--dnd-error)] tw:[&.dnd-toast--warning]:[border-left-color:var(--dnd-warn)] tw:[&.dnd-toast--info]:[border-left-color:var(--dnd-info)] dnd-toast--${toast.type}`}
+          className={`dnd-toast dnd-toast--${toast.type} ${toastTones[toast.type]} tw:pointer-events-auto tw:grid tw:min-h-[82px] tw:grid-cols-[auto_minmax(0,1fr)_auto] tw:items-start tw:gap-[14px] tw:rounded-[18px] tw:border tw:border-solid tw:border-(--dnd-border) tw:[background:linear-gradient(var(--toast-tint),var(--toast-tint)),var(--dnd-node)] tw:[box-shadow:var(--dnd-shadow)] tw:p-[16px_14px_16px_18px] tw:animate-dnd-rise-toast tw:motion-reduce:animate-none tw:max-640:gap-[10px] tw:max-640:p-[12px_10px_12px_12px]`}
           role={toast.type === 'error' ? 'alert' : 'status'}
         >
-          <Icon
-            name={
-              toast.type === 'success'
-                ? 'check'
-                : toast.type === 'error' || toast.type === 'warning'
-                  ? 'alert'
-                  : 'info'
-            }
-            size={18}
-          />
-          <p className="tw:tracking-[0.012em] tw:flex-[1] tw:m-[0] tw:[&&&]:text-[0.86rem] tw:[&&&]:leading-[1.4] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.86rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:leading-[1.4] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]">
-            {toast.text}
-          </p>
-          {toast.retry ? (
-            <button
-              type="button"
-              className="dnd-toast-action tw:[.page_.dnd-builder_&]:inline-flex tw:[.page_.dnd-builder_&]:items-center tw:[.page_.dnd-builder_&]:gap-[4px] tw:[.page_.dnd-builder_&]:p-[4px_8px] tw:[.page_.dnd-builder_&]:rounded-[8px] tw:[.page_.dnd-builder_&]:text-(--dnd-text) tw:[.page_.dnd-builder_&]:font-[700] tw:[.page_.dnd-builder_&]:text-[0.78rem] tw:[.page_.dnd-builder_&]:cursor-pointer tw:[.page_.dnd-builder_&]:[border:1px_solid_var(--dnd-border)] tw:[.page_.dnd-builder_&]:[background:var(--dnd-node)]"
-              onClick={() => {
-                dismiss(toast.id);
-                toast.retry?.();
-              }}
-            >
-              <Icon name="retry" size={14} />
-              Повторить
-            </button>
-          ) : null}
+          <span
+            aria-hidden="true"
+            className="tw:grid tw:size-[44px] tw:place-items-center tw:rounded-[12px] tw:bg-(--toast-tint) tw:text-(--toast-ink)"
+          >
+            <Icon
+              name={
+                toast.type === 'success'
+                  ? 'check'
+                  : toast.type === 'error' || toast.type === 'warning'
+                    ? 'alert'
+                    : 'info'
+              }
+              size={23}
+            />
+          </span>
+          <div className="tw:grid tw:min-h-[44px] tw:content-center tw:justify-items-start tw:gap-[8px]">
+            <p className="tw:m-0 tw:text-[16px]! tw:leading-[1.45]! tw:font-semibold tw:wrap-anywhere tw:text-(--dnd-text)">
+              {toast.text}
+            </p>
+            {toast.retry ? (
+              <button
+                type="button"
+                className="dnd-toast-action tw:inline-flex tw:min-h-[34px] tw:cursor-pointer tw:items-center tw:gap-[6px] tw:rounded-[8px] tw:border tw:border-solid tw:border-(--dnd-border) tw:bg-(--dnd-node) tw:px-[10px] tw:text-[14px]! tw:font-bold tw:text-(--dnd-text) tw:hover:border-(--toast-ink)"
+                onClick={() => {
+                  dismiss(toast.id);
+                  toast.retry?.();
+                }}
+              >
+                <Icon name="retry" size={16} />
+                Повторить
+              </button>
+            ) : null}
+          </div>
           <button
             type="button"
-            className="dnd-icon-btn dnd-icon-btn--sm tw:text-[0.96rem] tw:leading-[1.45] tw:inline-grid tw:w-[30px] tw:h-[30px] tw:flex-[none] tw:rounded-[8px] tw:border-solid tw:border-[transparent] tw:text-(--dnd-text) tw:cursor-pointer tw:[place-items:center] tw:[border-width:1px] tw:[background:transparent] tw:disabled:cursor-not-allowed tw:[transition:background_0.15s,_border-color_0.15s,_color_0.15s] tw:disabled:opacity-[0.4] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:text-[length:inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit] tw:[&:hover:not(:disabled)]:border-(--dnd-border) tw:[&:hover:not(:disabled)]:[background:var(--dnd-panel-2)]"
+            className="dnd-icon-btn tw:mt-[4px] tw:text-(--dnd-muted)!"
             onClick={() => dismiss(toast.id)}
             aria-label="Скрыть уведомление"
             title="Скрыть"
           >
-            <Icon name="close" size={14} />
+            <Icon name="close" size={18} />
           </button>
         </div>
       ))}
