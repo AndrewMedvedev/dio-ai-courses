@@ -116,10 +116,8 @@ export interface DndDraft {
   activeNodeId: string | null;
   inspector: InspectorState;
   onboardingDismissed: boolean;
-  showUsedMaterials: boolean;
   celebrated: boolean;
   filter: string | null;
-  viewMode: string | null;
   forms: Record<string, EntityForm>;
   moduleDialog: ModuleDialogState | null;
 }
@@ -233,7 +231,7 @@ export interface DndActions {
   updateModuleDialog: (patch: Partial<ModuleDialogState>) => void;
   closeModuleDialog: () => void;
   submitModuleDialog: () => Promise<unknown>;
-  parkLesson: (lessonId: string) => boolean;
+  parkLesson: (lessonId: string, position?: XY) => boolean;
   moveLessonToModule: (
     lessonId: string,
     targetModuleId: string | null,
@@ -262,7 +260,6 @@ export interface DndActions {
   setPositions: (patch: Record<string, XY>) => void;
   setViewport: (viewport: Viewport) => void;
   setFilter: (filter: string | null) => void;
-  setViewMode: (viewMode: string | null) => void;
   setPaletteOpen: (paletteOpen: boolean) => void;
   setDropHint: (dropHint: DropHint | null) => void;
   setDragCard: (dragCard: AssemblyCard | null) => void;

@@ -98,13 +98,12 @@ function CreationPanel({
             maxLength={200}
           />
         </PanelField>
-        <PanelField label="Описание" required={module}>
+        <PanelField label="Описание">
           <textarea
             className="tw:resize-y"
             rows={2}
             value={description}
             onChange={(event) => onDescription(event.target.value)}
-            required={module}
             disabled={busy}
           />
         </PanelField>
@@ -113,7 +112,7 @@ function CreationPanel({
           <Icon name={kind} size={16} />
           {module
             ? 'Модуль появится на полотне с выбранными уроками.'
-            : 'Урок появится в панели «Уроки без модуля».'}
+            : 'Урок появится на полотне отдельной карточкой.'}
         </p>
         {error ? (
           <p role="alert" className="dnd-inline-error">
@@ -153,11 +152,7 @@ export function ModuleDialog() {
       onClose={close}
       onSubmit={() => void submit()}
       busy={busy}
-      ready={Boolean(
-        dialog.title.trim() &&
-        dialog.description.trim() &&
-        dialog.lessonIds.length,
-      )}
+      ready={Boolean(dialog.title.trim() && dialog.lessonIds.length)}
       error={dialog.error}
     >
       <h3 className="tw:m-0 tw:text-[14px]! tw:font-extrabold">

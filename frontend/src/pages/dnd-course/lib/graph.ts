@@ -1,7 +1,12 @@
 import type { Node } from '@xyflow/react';
 import { MODULE_LAYOUT, NODE_SIZE } from '../config/constants';
 import { nodeId } from './helpers';
-import { lessonOffsetInModule, moduleHeight, modulesColumn } from './layout';
+import {
+  lessonOffsetInModule,
+  moduleHeight,
+  modulesColumn,
+  resolveFreePositions,
+} from './layout';
 import type { DndDraft } from '../model/types';
 
 export interface NodeData extends Record<string, unknown> {
@@ -10,17 +15,23 @@ export interface NodeData extends Record<string, unknown> {
 
 export type FlowNode = Node<NodeData>;
 
-type GraphState = Pick<DndDraft, 'modules' | 'positions'>;
+type GraphState = Pick<
+  DndDraft,
+  'course' | 'materials' | 'lessons' | 'modules' | 'positions'
+>;
 
 export function structureSignature(state: GraphState): string {
   return JSON.stringify([
+    state.course?.id,
     state.modules.map(({ id, order, lessonIds }) => [id, order, lessonIds]),
+    state.materials.filter(({ lessonId }) => !lessonId).map(({ id }) => id),
+    state.lessons.map(({ id }) => id),
     state.positions,
   ]);
 }
 
 export function buildGraph(state: GraphState): FlowNode[] {
-  return modulesColumn(state.modules, state.positions).flatMap(
+  const modules = modulesColumn(state.modules, state.positions).flatMap(
     ({ id, x, y }) => {
       const module = state.modules.find((item) => item.id === id);
       if (!module) return [];
@@ -53,4 +64,27 @@ export function buildGraph(state: GraphState): FlowNode[] {
       ];
     },
   );
+  const positions = resolveFreePositions(state);
+  const loose = (
+    type: 'course' | 'lesson' | 'material',
+    id: string,
+    entityId: string,
+  ): FlowNode => ({
+    id,
+    type,
+    position: positions[id],
+    data: { entityId },
+    style: NODE_SIZE[type],
+    ...NODE_SIZE[type],
+  });
+  return [
+    ...(state.course ? [loose('course', 'course', state.course.id)] : []),
+    ...modules,
+    ...state.lessons
+      .filter(({ id }) => positions[nodeId.lesson(id)])
+      .map(({ id }) => loose('lesson', nodeId.lesson(id), id)),
+    ...state.materials
+      .filter(({ id }) => positions[nodeId.material(id)])
+      .map(({ id }) => loose('material', nodeId.material(id), id)),
+  ];
 }

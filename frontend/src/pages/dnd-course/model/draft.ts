@@ -35,10 +35,8 @@ export const EMPTY_DRAFT: DndDraft = {
   activeNodeId: null,
   inspector: { open: false, tab: null },
   onboardingDismissed: false,
-  showUsedMaterials: false,
   celebrated: false,
   filter: null,
-  viewMode: null,
   forms: {},
   moduleDialog: null,
 };

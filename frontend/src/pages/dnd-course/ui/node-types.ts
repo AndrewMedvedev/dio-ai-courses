@@ -1,3 +1,8 @@
-import { LessonNode, ModuleNode } from './nodes';
+import { CourseNode, LessonNode, MaterialNode, ModuleNode } from './nodes';
 
-export const nodeTypes = { lesson: LessonNode, module: ModuleNode };
+export const nodeTypes = {
+  course: CourseNode,
+  lesson: LessonNode,
+  material: MaterialNode,
+  module: ModuleNode,
+};

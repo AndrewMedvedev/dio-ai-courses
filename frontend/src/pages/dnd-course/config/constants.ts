@@ -33,8 +33,8 @@ export const NODE_SIZE: Record<
   'course' | 'material' | 'lesson' | 'upload',
   Size
 > = {
-  course: { width: 400, height: 330 },
-  material: { width: 350, height: 178 },
+  course: { width: 560, height: 152 },
+  material: { width: 350, height: 94 },
   lesson: { width: 400, height: 74 },
   upload: { width: 350, height: 134 },
 };
@@ -50,10 +50,10 @@ export const COLUMN_X: Record<
   'material' | 'lesson' | 'module' | 'course',
   number
 > = {
-  material: 0,
-  lesson: 460,
+  material: 26,
+  lesson: 486,
   module: 950,
-  course: 1500,
+  course: 26,
 };
 
 export const COLUMN_GAP = 18;
@@ -80,7 +80,3 @@ export const FILTERS = [
   { id: 'modules', label: 'Модули' },
   { id: 'incomplete', label: 'Незавершённые элементы' },
 ];
-
-export const DRAG_MIME = 'application/x-dnd-course';
-
-export const FREE_LESSONS_DROP_TARGET = 'free-lessons';

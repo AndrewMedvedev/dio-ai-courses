@@ -61,6 +61,7 @@ import {
 import {
   findFreeSlot,
   freeRects,
+  lessonOffsetInModule,
   modulesColumn,
   resolveFreePositions,
 } from '../lib/layout';
@@ -679,9 +680,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
               y: position.y + index * (NODE_SIZE.material.height + COLUMN_GAP),
             }
           : { x: COLUMN_X.material, y: 0 };
-        const slot = position
-          ? desired
-          : findFreeSlot(desired, NODE_SIZE.material, rects);
+        const slot = findFreeSlot(desired, NODE_SIZE.material, rects);
         rects.push({ ...slot, ...NODE_SIZE.material });
         positions[nodeId.material(id)] = slot;
         return {
@@ -1345,11 +1344,11 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         });
         return;
       }
-      if (!title || !description) {
+      if (!title) {
         set({
           moduleDialog: {
             ...moduleDialog,
-            error: 'Заполните название и описание модуля.',
+            error: 'Заполните название модуля.',
           },
         });
         return;
@@ -1500,7 +1499,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       );
     },
 
-    parkLesson: (lessonId) => {
+    parkLesson: (lessonId, position) => {
       const state = get();
       const lesson = state.lessons.find((item) => item.id === lessonId);
       const source = moduleOfLesson(lessonId, state.modules);
@@ -1514,6 +1513,9 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         state.pending[nodeId.module(source.id)]
       )
         return false;
+      const parkedPosition = position
+        ? findFreeSlot(position, NODE_SIZE.lesson, freeRects(state))
+        : state.positions[key];
       set((current) => ({
         modules: current.modules.map((item) =>
           item.id === source.id
@@ -1529,10 +1531,15 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
             ? { ...item, moduleId: item.isLocal ? null : source.id }
             : item,
         ),
-        focusRequest: { ids: [key], at: Date.now() },
+        positions: parkedPosition
+          ? { ...current.positions, [key]: parkedPosition }
+          : current.positions,
+        focusRequest: position
+          ? current.focusRequest
+          : { ids: [key], at: Date.now() },
       }));
       get().persistNow();
-      toast('success', 'Урок возвращён в «Уроки без модуля».');
+      toast('success', 'Урок размещён на полотне отдельно от модуля.');
       return true;
     },
 
@@ -1886,67 +1893,107 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
     },
 
     deleteModule: async (moduleId) => {
-      const { modules, lessons, course } = get();
+      const { modules, lessons, course, pending } = get();
       const module = modules.find((item) => item.id === moduleId);
       const key = nodeId.module(moduleId);
-      if (!module || get().pending[key]) return false;
+      const orderKey = `order:${moduleId}`;
+      if (!module || pending[key] || pending[orderKey]) return false;
+      const keptLessons = new Set(serverLessonIds(module, lessons));
+      if (
+        [...keptLessons].some(
+          (id) => pending[nodeId.lesson(id)] || contentSaves.has(id),
+        )
+      ) {
+        toast('warning', 'Дождитесь сохранения изменений в уроках модуля.');
+        return false;
+      }
+      const scope = activeScope;
+      const isCurrentDraft = () =>
+        activeScope === scope && get().course?.id === course?.id;
       setPending(key, true);
+      setPending(orderKey, true);
       try {
         await deleteModuleApi(moduleId);
-        // На сервере уроки удаляются вместе с модулем (каскад), поэтому убираем их и здесь.
-        const removedLessons = new Set(serverLessonIds(module, lessons));
-        const remaining = [...modules]
+        if (!isCurrentDraft()) return true;
+        // Сервер удаляет вложенные уроки каскадно. Их содержимое хранится в локальном черновике.
+        const remaining = [...get().modules]
           .filter((item) => item.id !== moduleId)
           .sort((a, b) => a.order - b.order)
           .map((item, index) => ({ ...item, order: index + 1 }));
         set((state) => {
           const positions = { ...state.positions };
           const forms = { ...state.forms };
+          const saveStatus = { ...state.saveStatus };
+          const saveErrors = { ...state.saveErrors };
+          const origin = modulesColumn(state.modules, state.positions).find(
+            (item) => item.id === moduleId,
+          );
           delete forms[key];
-          removedLessons.forEach((id) => {
-            delete positions[nodeId.lesson(id)];
-            delete forms[nodeId.lesson(id)];
-          });
-          const removedKeys = new Set([
-            key,
-            ...[...removedLessons].map(nodeId.lesson),
-          ]);
+          delete positions[key];
+          for (const id of keptLessons) {
+            const lessonKey = nodeId.lesson(id);
+            window.clearTimeout(contentTimers.get(id));
+            contentTimers.delete(id);
+            for (const statusKey of [lessonKey, `${lessonKey}:content`]) {
+              delete saveStatus[statusKey];
+              delete saveErrors[statusKey];
+            }
+          }
+          if (origin) {
+            module.lessonIds.forEach((id, index) => {
+              const offset = lessonOffsetInModule(index);
+              positions[nodeId.lesson(id)] = {
+                x: origin.x + offset.x,
+                y: origin.y + offset.y,
+              };
+            });
+          }
           return {
             modules: remaining,
-            lessons: state.lessons.filter(
-              (lesson) => !removedLessons.has(lesson.id),
-            ),
-            materials: state.materials.map((item) =>
-              item.lessonId !== null && removedLessons.has(item.lessonId)
-                ? { ...item, lessonId: null }
-                : item,
+            lessons: state.lessons.map((lesson) =>
+              keptLessons.has(lesson.id)
+                ? { ...lesson, moduleId: null, isLocal: true }
+                : lesson,
             ),
             positions,
             forms,
-            selectedIds: state.selectedIds.filter((id) => !removedKeys.has(id)),
+            saveStatus,
+            saveErrors,
+            selectedIds: state.selectedIds.filter((id) => id !== key),
             activeNodeId:
-              state.activeNodeId !== null && removedKeys.has(state.activeNodeId)
-                ? null
-                : state.activeNodeId,
+              state.activeNodeId === key ? null : state.activeNodeId,
             inspector:
-              state.activeNodeId !== null && removedKeys.has(state.activeNodeId)
+              state.activeNodeId === key
                 ? { open: false, tab: null }
                 : state.inspector,
           };
         });
+        get().persistNow();
         if (course?.id && remaining.length) {
           void sendOrderUpdates(remaining, (item) =>
             updateModuleApi(course.id, item.id, { order: item.order }),
           );
         }
-        toast('success', 'Модуль удалён');
+        toast(
+          'success',
+          keptLessons.size
+            ? 'Модуль удалён, уроки остались на полотне.'
+            : 'Модуль удалён',
+        );
         announce(`Модуль «${module.title}» удалён.`);
         return true;
       } catch (error) {
-        toast('error', getApiErrorMessage(error, 'Не удалось удалить модуль.'));
+        if (isCurrentDraft())
+          toast(
+            'error',
+            getApiErrorMessage(error, 'Не удалось удалить модуль.'),
+          );
         return false;
       } finally {
-        setPending(key, false);
+        if (isCurrentDraft()) {
+          setPending(key, false);
+          setPending(orderKey, false);
+        }
       }
     },
 
@@ -2017,7 +2064,6 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
     setViewport: (viewport) => set({ viewport }),
     setFilter: (filter) =>
       set((state) => ({ filter: state.filter === filter ? null : filter })),
-    setViewMode: (viewMode) => set({ viewMode }),
     setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
     setDropHint: (dropHint) => set({ dropHint }),
     setDragCard: (dragCard) => set({ dragCard }),
@@ -2128,7 +2174,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
 /** Временный холст обучения: исходный черновик не сохраняется и не меняется. */
 export const DND_TUTORIAL_COURSE_ID = 'tutorial-course';
 
-export function beginDndTutorial(viewMode: 'canvas' | 'list' = 'canvas') {
+export function beginDndTutorial() {
   const snapshot = useDndCourseStore.getState();
   const scope = activeScope;
   const unsavedLessonIds = [...contentTimers.keys()];
@@ -2142,7 +2188,6 @@ export function beginDndTutorial(viewMode: 'canvas' | 'list' = 'canvas') {
     ...TRANSIENT,
     hydrated: true,
     onboardingDismissed: true,
-    viewMode,
     course: {
       id: DND_TUTORIAL_COURSE_ID,
       title: 'Учебный курс',

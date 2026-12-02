@@ -39,7 +39,7 @@ import {
   requestLessonTransfer,
 } from '../ui/assembly-actions';
 import type { DndMaterial } from './types';
-import { buildGraph } from '../lib/graph';
+import { buildGraph, structureSignature } from '../lib/graph';
 import { lessonOffsetInModule, moduleHeight } from '../lib/layout';
 
 const values = new Map<string, string>();
@@ -110,9 +110,26 @@ void test('D&D ignores malformed JSON without clearing another draft', () => {
   assert.equal(loadDraft('owner-a').draft.courseForm.title, 'Local course');
 });
 
+void test('D&D opens drafts saved in list mode on the canvas', () => {
+  const scope = 'former-list-mode';
+  values.set(
+    `${DRAFT_KEY}:${scope}`,
+    JSON.stringify({
+      course: { id: 'list-course', title: 'Курс из черновика' },
+      viewMode: 'list',
+      positions: { 'module:m': { x: 25, y: 30 } },
+    }),
+  );
+  const { draft } = loadDraft(scope);
+  assert.equal(draft.course?.title, 'Курс из черновика');
+  assert.deepEqual(draft.positions, { 'module:m': { x: 25, y: 30 } });
+  assert.equal(Object.hasOwn(draft, 'viewMode'), false);
+});
+
 void test('D&D lays out every lesson inside its module on the canvas', () => {
   const lessonIds = ['first', 'second', 'third', 'fourth'];
   const graph = buildGraph({
+    ...EMPTY_DRAFT,
     modules: [normalizeModule({ id: 'm', title: 'Модуль', lessonIds })],
     positions: { 'module:m': { x: 25, y: 30 } },
   });
@@ -129,6 +146,46 @@ void test('D&D lays out every lesson inside its module on the canvas', () => {
       position: lessonOffsetInModule(index),
     })),
   );
+});
+
+void test('D&D shows free lessons and unused materials as standalone cards', () => {
+  const state = {
+    ...EMPTY_DRAFT,
+    course: normalizeCourse({ id: 'course-id', title: 'Курс' }),
+    modules: [normalizeModule({ id: 'm', lessonIds: ['inside'] })],
+    lessons: ['inside', 'loose'].map((id) =>
+      normalizeLesson({ id, moduleId: 'm' }),
+    ),
+    materials: [
+      { id: 'used', lessonId: 'inside' } as DndMaterial,
+      { id: 'uploading', status: 'uploading' } as DndMaterial,
+    ],
+    positions: { 'lesson:loose': { x: 800, y: 230 } },
+  };
+  const graph = buildGraph(state);
+  assert.deepEqual(
+    graph.map(({ id, type, parentId }) => [id, type, parentId]),
+    [
+      ['course', 'course', undefined],
+      ['module:m', 'module', undefined],
+      ['lesson:inside', 'lesson', 'module:m'],
+      ['lesson:loose', 'lesson', undefined],
+      ['material:uploading', 'material', undefined],
+    ],
+  );
+  assert.deepEqual(graph.find(({ id }) => id === 'lesson:loose')?.position, {
+    x: 800,
+    y: 230,
+  });
+  const released = {
+    ...state,
+    materials: state.materials.map((material) => ({
+      ...material,
+      lessonId: null,
+    })),
+  };
+  assert.notEqual(structureSignature(state), structureSignature(released));
+  assert.ok(buildGraph(released).some(({ id }) => id === 'material:used'));
 });
 
 void test('D&D switches between settings and composition panels without removing form drafts', () => {
@@ -256,11 +313,10 @@ void test('D&D tutorial restores the draft and never persists its example course
   const snapshot = useDndCourseStore.getState();
   snapshot.persistNow();
   const saved = values.get(`${DRAFT_KEY}:${scope}`);
-  const finish = beginDndTutorial('list');
+  const finish = beginDndTutorial();
   try {
     const example = useDndCourseStore.getState();
     assert.equal(example.course?.id, 'tutorial-course');
-    assert.equal(example.viewMode, 'list');
     assert.equal(example.modules.length, 2);
     const materialIds = example.materials.map(({ id }) => id);
     openLessonAssembly(materialIds);
@@ -448,7 +504,7 @@ void test('lesson and module assembly stage the two cards without consuming them
 
     requestLessonTransfer(id, 'target-module', 1);
     assert.deepEqual(state().confirm?.details, [
-      { label: 'Откуда', value: 'Уроки без модуля' },
+      { label: 'Откуда', value: 'Полотно · урок без модуля' },
       { label: 'Куда', value: 'Целевой модуль · позиция 2' },
     ]);
     state().confirm?.onCancel?.();
@@ -459,19 +515,27 @@ void test('lesson and module assembly stage the two cards without consuming them
   }
 });
 
-void test('D&D saves a module with one free lesson and retains its material', async () => {
+void test('D&D saves a module without a description and retains its lesson material', async () => {
   const before = useDndCourseStore.getState();
   const fetchBefore = globalThis.fetch;
   const sessionBefore = readStoredSession();
   const calls: string[] = [];
+  let moduleDescription: unknown;
   tokenStorage.setTokens('synthetic-test-token', null, Date.now() + 3600000);
   globalThis.fetch = (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     const path = new URL(url, 'http://localhost').pathname;
     const method = init?.method ?? 'GET';
     calls.push(method + ' ' + path);
-    if (method === 'POST' && path.endsWith('/modules/single-module-course'))
+    if (method === 'POST' && path.endsWith('/modules/single-module-course')) {
+      assert.ok(typeof init?.body === 'string');
+      const payload: unknown = JSON.parse(init.body);
+      assert.ok(
+        payload && typeof payload === 'object' && 'description' in payload,
+      );
+      moduleDescription = payload.description;
       return Promise.resolve(Response.json({ id: 'new-module' }));
+    }
     if (method === 'POST' && path.endsWith('/lessons/new-module'))
       return Promise.resolve(Response.json({ id: 'new-lesson' }));
     if (method === 'PATCH' && path.includes('/lessons/new-lesson'))
@@ -511,8 +575,9 @@ void test('D&D saves a module with one free lesson and retains its material', as
     assert.equal(state().moduleDialog, null);
     state().openModuleDialog(['solo-lesson']);
     assert.deepEqual(state().moduleDialog?.lessonIds, ['solo-lesson']);
-    state().updateModuleDialog({ title: 'Один урок', description: 'Теория' });
+    state().updateModuleDialog({ title: 'Один урок', description: '   ' });
     await state().submitModuleDialog();
+    assert.equal(moduleDescription, '');
     assert.equal(state().moduleDialog, null);
     assert.deepEqual(state().modules[0]?.lessonIds, ['new-lesson']);
     assert.equal(state().lessons[0]?.moduleId, 'new-module');
@@ -522,6 +587,88 @@ void test('D&D saves a module with one free lesson and retains its material', as
   } finally {
     globalThis.fetch = fetchBefore;
     saveStoredSession(sessionBefore);
+    useDndCourseStore.setState(before, true);
+  }
+});
+
+void test('D&D keeps module lessons and their materials as local drafts after deleting the module', async () => {
+  const before = useDndCourseStore.getState();
+  const fetchBefore = globalThis.fetch;
+  const sessionBefore = readStoredSession();
+  const scope = 'delete-module-keeps-lessons';
+  const module = normalizeModule({ id: 'to-delete', lessonIds: ['inside'] });
+  const lessons = ['inside', 'parked'].map((id) =>
+    normalizeLesson({
+      id,
+      moduleId: module.id,
+      materialIds: [`material-${id}`],
+      contentBlocks: [{ content_type: 'text', md_content: id }],
+    }),
+  );
+  tokenStorage.setTokens('synthetic-test-token', null, Date.now() + 3600000);
+  globalThis.fetch = (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    assert.ok(
+      new URL(url, 'http://localhost').pathname.endsWith('/modules/to-delete'),
+    );
+    assert.equal(init?.method, 'DELETE');
+    return Promise.resolve(new Response(null, { status: 204 }));
+  };
+  try {
+    useDndCourseStore.setState({
+      ...EMPTY_DRAFT,
+      hydrated: false,
+      course: normalizeCourse({ id: 'delete-module-course' }),
+      modules: [module],
+      lessons,
+      materials: lessons.map(
+        ({ id }) =>
+          ({
+            id: `material-${id}`,
+            fileName: `${id}.txt`,
+            status: 'ready',
+            lessonId: id,
+          }) as DndMaterial,
+      ),
+      positions: {
+        'module:to-delete': { x: 760, y: 120 },
+        'lesson:parked': { x: 1200, y: 420 },
+      },
+      pending: {},
+    });
+    assert.equal(
+      await useDndCourseStore.getState().deleteModule(module.id),
+      true,
+    );
+    assert.equal(saveDraft(useDndCourseStore.getState(), scope), true);
+    const { draft } = loadDraft(scope);
+    assert.deepEqual(draft.modules, []);
+    assert.deepEqual(
+      draft.lessons,
+      lessons.map((lesson) => ({ ...lesson, moduleId: null, isLocal: true })),
+    );
+    assert.deepEqual(
+      draft.materials.map(({ lessonId }) => lessonId),
+      ['inside', 'parked'],
+    );
+    assert.deepEqual(draft.positions['lesson:parked'], { x: 1200, y: 420 });
+    const offset = lessonOffsetInModule(0);
+    assert.deepEqual(draft.positions['lesson:inside'], {
+      x: 760 + offset.x,
+      y: 120 + offset.y,
+    });
+    assert.deepEqual(
+      buildGraph(draft).map(({ id, parentId }) => [id, parentId]),
+      [
+        ['course', undefined],
+        ['lesson:inside', undefined],
+        ['lesson:parked', undefined],
+      ],
+    );
+  } finally {
+    globalThis.fetch = fetchBefore;
+    saveStoredSession(sessionBefore);
+    clearDraft({ scope, includeLegacy: false });
     useDndCourseStore.setState(before, true);
   }
 });
@@ -555,11 +702,15 @@ void test('a parked saved lesson round-trips through the draft with its server p
       lessons: [lesson],
       pending: {},
     });
-    assert.equal(useDndCourseStore.getState().parkLesson('saved'), true);
+    assert.equal(
+      useDndCourseStore.getState().parkLesson('saved', { x: 900, y: 400 }),
+      true,
+    );
     assert.equal(saveDraft(useDndCourseStore.getState(), scope), true);
     const { draft } = loadDraft(scope);
     assert.deepEqual(draft.modules[0].lessonIds, []);
     assert.deepEqual(draft.lessons, [lesson]);
+    assert.deepEqual(draft.positions['lesson:saved'], { x: 900, y: 400 });
     assert.deepEqual(serverLessonIds(draft.modules[0], draft.lessons), [
       'saved',
     ]);

@@ -17,34 +17,48 @@ import {
   type FitViewOptions,
 } from '@xyflow/react';
 import './xyflow.css';
-import {
-  DRAG_MIME,
-  FREE_LESSONS_DROP_TARGET,
-  MODULE_LAYOUT,
-} from '../config/constants';
+import { MAX_FILE_SIZE_LABEL } from '../config/constants';
 import { lessonInsertion } from '../lib/assembly';
 import { buildGraph, structureSignature, type FlowNode } from '../lib/graph';
-import { countLabel, nodeId, WORDS } from '../lib/helpers';
+import { nodeId } from '../lib/helpers';
+import { findFreeSlot } from '../lib/layout';
 import { useDndCourseStore } from '../model/store';
 import type { AssemblyCard, DropHint, Rect, XY } from '../model/types';
 import {
-  openLessonAssembly,
+  openAssembly,
   requestLessonTransfer,
   requestMaterialAttach,
   requestLessonParking,
 } from './assembly-actions';
 import { Icon } from './icons';
 import { nodeTypes } from './node-types';
-import { FirstMaterial, WorkspaceTrays } from './WorkspaceTrays';
+import { useDndActions } from './dnd-actions';
 
-interface CanvasTarget {
-  moduleId: string;
-  lessonId?: string;
-  boundary: number;
+type CanvasTarget =
+  | { kind: 'module'; id: string; lessonId?: string; boundary: number }
+  | { kind: 'course' | 'lesson' | 'material'; id: string };
+
+interface CardDrop {
+  hint?: DropHint;
+  commit?: (position: XY) => void;
+}
+
+function cardFromNode(node: FlowNode): AssemblyCard | null {
+  return node.type === 'lesson' || node.type === 'material'
+    ? { kind: node.type, id: node.data.entityId }
+    : null;
+}
+
+function lessonAt(target: CanvasTarget | null) {
+  return target?.kind === 'lesson'
+    ? target.id
+    : target?.kind === 'module'
+      ? target.lessonId
+      : undefined;
 }
 
 const FIT_OPTIONS: FitViewOptions<FlowNode> = {
-  padding: { x: '24px', top: '100px', bottom: '18px' },
+  padding: { x: '24px', top: '68px', bottom: '20px' },
   maxZoom: 1,
 };
 const COMPACT_FIT_OPTIONS = { padding: 0.07, maxZoom: 1 };
@@ -80,7 +94,7 @@ function ZoomControls({
           className="dnd-minimap tw:right-[11px] tw:bottom-[58px] tw:m-0 tw:origin-bottom-right tw:overflow-hidden tw:rounded-[10px] tw:border tw:border-solid tw:border-(--dnd-border) tw:bg-(--dnd-panel) tw:max-700:scale-[0.8]"
           style={{ width: 148, height: 84 }}
           ariaLabel="Мини-карта полотна"
-          nodeClassName={(node) => `dnd-minimap-node is-${node.type}`}
+          nodeColor={(node) => `var(--dnd-${node.type}-card, var(--dnd-node))`}
           nodeBorderRadius={5}
           maskColor="color-mix(in srgb, var(--dnd-muted) 13%, transparent)"
           maskStrokeColor="var(--dnd-border-strong)"
@@ -157,18 +171,9 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
   const rf = useReactFlow<FlowNode>();
   const nodesInitialized = useNodesInitialized();
   const signature = useDndCourseStore(structureSignature);
-  const title = useDndCourseStore((state) => state.course?.title);
-  const materialCount = useDndCourseStore((state) => state.materials.length);
-  const hasReadyMaterial = useDndCourseStore((state) =>
-    state.materials.some((item) => item.status === 'ready' && !item.lessonId),
-  );
   const moduleCount = useDndCourseStore((state) => state.modules.length);
-  const lessonCount = useDndCourseStore((state) => state.lessons.length);
-  const assignedCount = useDndCourseStore((state) =>
-    state.modules.reduce((total, module) => total + module.lessonIds.length, 0),
-  );
-  const freeLessonCount = lessonCount - assignedCount;
-  const floatingHeader = moduleCount > 0 && !isMobile;
+  const { pickFiles } = useDndActions();
+  const floatingHeader = !isMobile;
   const fitOptions = floatingHeader ? FIT_OPTIONS : COMPACT_FIT_OPTIONS;
   const focusRequest = useDndCourseStore((state) => state.focusRequest);
   const hint = useDndCourseStore((state) => state.dropHint);
@@ -228,7 +233,6 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
     [],
   );
 
-  const available = Boolean(materialCount || lessonCount || moduleCount);
   const rectOf = (node: FlowNode): Rect => ({
     ...(rf.getInternalNode(node.id)?.internals.positionAbsolute ??
       node.position),
@@ -236,130 +240,134 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
     height: node.height ?? 0,
   });
 
-  function overLessonTray(point: XY) {
-    const tray = stage.current?.parentElement?.querySelector(
-      '[data-dnd-free-lessons]',
-    );
-    const rect = tray?.getBoundingClientRect();
-    return Boolean(rect && contains(rect, point));
-  }
-
-  function targetAt(screen: XY, excludeLesson?: string): CanvasTarget | null {
-    if (stage.current) {
-      const bounds = stage.current.getBoundingClientRect();
-      if (
-        !contains(
-          {
-            x: bounds.left,
-            y: bounds.top,
-            width: bounds.width,
-            height: bounds.height,
-          },
-          screen,
-        )
-      )
-        return null;
-    }
+  function targetAt(screen: XY, excludedId?: string): CanvasTarget | null {
     const point = rf.screenToFlowPosition(screen);
-    const all = rf.getNodes();
-    const area = [...all]
-      .reverse()
-      .find((node) => node.type === 'module' && contains(rectOf(node), point));
-    if (!area) return null;
-    const moduleId = area.data.entityId;
+    const all = rf.getNodes().filter((node) => node.id !== excludedId);
+    const root = all.find(
+      (node) => !node.parentId && contains(rectOf(node), point),
+    );
+    if (!root) return null;
+    const id = root.data.entityId;
+    if (root.type !== 'module') {
+      return root.type === 'course' ||
+        root.type === 'lesson' ||
+        root.type === 'material'
+        ? { kind: root.type, id }
+        : null;
+    }
     const module = useDndCourseStore
       .getState()
-      .modules.find((item) => item.id === moduleId);
+      .modules.find((item) => item.id === id);
     if (!module) return null;
-    const children = all.filter(
-      (node) =>
-        node.parentId === area.id && node.data.entityId !== excludeLesson,
-    );
+    const children = all.filter((node) => node.parentId === root.id);
     const lesson = children.find((node) => contains(rectOf(node), point));
     const next = children.find((node) => {
-      const b = rectOf(node);
-      return point.y < b.y + b.height / 2;
+      const bounds = rectOf(node);
+      return point.y < bounds.y + bounds.height / 2;
     });
-    const index = next
+    const boundary = next
       ? module.lessonIds.indexOf(next.data.entityId)
       : module.lessonIds.length;
-    return { moduleId, lessonId: lesson?.data.entityId, boundary: index };
+    return { kind: 'module', id, lessonId: lesson?.data.entityId, boundary };
   }
 
-  function showTarget(source: AssemblyCard, target: CanvasTarget | null) {
+  function planCardDrop(
+    source: AssemblyCard,
+    target: CanvasTarget | null,
+    assigned: boolean,
+  ): CardDrop | null {
     const state = useDndCourseStore.getState();
-    const module =
-      target && state.modules.find((item) => item.id === target.moduleId);
-    let next: DropHint | null = null;
-    if (target && module && source.kind === 'lesson') {
-      const { index, changed } = lessonInsertion(
-        module.lessonIds,
-        source.id,
-        target.boundary,
-      );
-      if (changed)
-        next = {
-          targetId: nodeId.module(module.id),
-          valid: true,
-          index,
-          boundary: target.boundary,
-          label: module.title + ' · позиция ' + (index + 1),
-        };
-    } else if (target && module) {
-      const check = target.lessonId
-        ? state.validateMaterialsForLesson([source.id], target.lessonId)
-        : null;
-      next = check?.ok
-        ? {
-            targetId: nodeId.lesson(target.lessonId ?? ''),
+    if (source.kind === 'lesson') {
+      if (!target && assigned) {
+        return {
+          hint: {
+            targetId: null,
             valid: true,
-            label: 'Отпустите, чтобы добавить материал к уроку',
+            label: 'Отпустите на свободном месте, чтобы вынести урок из модуля',
+          },
+          commit: (position) => requestLessonParking(source.id, position),
+        };
+      }
+      if (target?.kind === 'module') {
+        const module = state.modules.find((item) => item.id === target.id);
+        if (!module) return {};
+        const { index, changed } = lessonInsertion(
+          module.lessonIds,
+          source.id,
+          target.boundary,
+        );
+        if (!changed) return {};
+        return {
+          hint: {
+            targetId: nodeId.module(module.id),
+            valid: true,
+            index,
+            boundary: target.boundary,
+            label: module.title + ' · позиция ' + (index + 1),
+          },
+          commit: () => {
+            requestLessonTransfer(source.id, module.id, target.boundary);
+          },
+        };
+      }
+      if (target?.kind === 'lesson' && !assigned) {
+        const hint = {
+          targetId: nodeId.lesson(target.id),
+          valid: true,
+          label: 'Отпустите, чтобы собрать модуль',
+        };
+        return {
+          hint,
+          commit: () => openAssembly(source, { kind: 'lesson', id: target.id }),
+        };
+      }
+      return null;
+    }
+
+    const material = state.materials.find((item) => item.id === source.id);
+    if (!target || material?.status !== 'ready' || material.lessonId)
+      return null;
+    const lessonId = lessonAt(target);
+    if (lessonId) {
+      const check = state.validateMaterialsForLesson([source.id], lessonId);
+      return check.ok
+        ? {
+            hint: {
+              targetId: nodeId.lesson(lessonId),
+              valid: true,
+              label: 'Отпустите, чтобы добавить материал к уроку',
+            },
+            commit: () => requestMaterialAttach(source.id, lessonId),
           }
         : {
-            targetId: nodeId.module(module.id),
-            valid: false,
-            reason:
-              check?.reason ?? 'Перетащите материал на урок внутри модуля.',
+            hint: {
+              targetId: nodeId.lesson(lessonId),
+              valid: false,
+              reason: check.reason,
+            },
           };
     }
-    if (!target && source.kind === 'material')
-      next = {
-        valid: true,
-        targetId: null,
-        label: 'Отпустите материал на полотне, чтобы создать урок',
-      };
-    const current = state.dropHint;
-    if (JSON.stringify(current) !== JSON.stringify(next))
-      state.setDropHint(next);
-  }
-
-  function applyDrop(source: AssemblyCard, target: CanvasTarget | null) {
-    if (!target) {
-      if (source.kind === 'material') {
-        openLessonAssembly([source.id]);
-        return;
-      }
-      if (
-        source.kind === 'lesson' &&
-        useDndCourseStore
-          .getState()
-          .modules.some((item) => item.lessonIds.includes(source.id))
-      ) {
-        useDndCourseStore
-          .getState()
-          .toast('info', 'Урок остался в своём модуле.');
-      }
-      return;
+    if (target.kind === 'material') {
+      const check = state.validateMaterialsForLesson([target.id, source.id]);
+      return check.ok
+        ? {
+            hint: {
+              targetId: nodeId.material(target.id),
+              valid: true,
+              label: 'Отпустите, чтобы собрать урок',
+            },
+            commit: () =>
+              openAssembly(source, { kind: 'material', id: target.id }),
+          }
+        : {
+            hint: {
+              targetId: nodeId.material(target.id),
+              valid: false,
+              reason: check.reason,
+            },
+          };
     }
-    if (source.kind === 'lesson') {
-      if (requestLessonTransfer(source.id, target.moduleId, target.boundary))
-        showTarget(source, target);
-    } else if (target.lessonId)
-      requestMaterialAttach(source.id, target.lessonId);
-    else
-      useDndCourseStore
-        .getState()
-        .toast('warning', 'Перетащите материал на урок внутри модуля.');
+    return null;
   }
 
   function stopNodeDrag(event: MouseEvent | TouchEvent, node: FlowNode) {
@@ -380,25 +388,13 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
         ),
       );
     const client = pointerPosition(event);
-    if (!client || state.confirm || state.moduleDialog || state.materialPicker)
-      return restore();
-    if (node.type === 'lesson') {
-      restore();
-      if (overLessonTray(client)) {
-        requestLessonParking(node.data.entityId);
-        return;
-      }
-      applyDrop(
-        { kind: 'lesson', id: node.data.entityId },
-        targetAt(client, node.data.entityId),
-      );
-      return;
-    }
-    const origin = graph.find((item) => item.id === node.id);
-    if (!origin || node.type !== 'module') return restore();
     const bounds = stage.current?.getBoundingClientRect();
     if (
+      !client ||
       !bounds ||
+      state.confirm ||
+      state.moduleDialog ||
+      state.materialPicker ||
       !contains(
         {
           x: bounds.left,
@@ -410,265 +406,199 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
       )
     )
       return restore();
-    const visibleTop = rf.screenToFlowPosition({
-      x: bounds.left,
+
+    const visibleOrigin = rf.screenToFlowPosition({
+      x: bounds.left + 10,
       y: bounds.top + 10,
-    }).y;
-    const x = node.position.x;
-    const y = Math.max(node.position.y, visibleTop);
-    if (Math.hypot(x - origin.position.x, y - origin.position.y) < 3)
-      return restore();
-    const moved = {
-      x,
-      y,
-      width: node.width ?? MODULE_LAYOUT.width,
-      height: node.height ?? 0,
+    });
+    const moved = rectOf(node);
+    const position = {
+      x: Math.round(Math.max(moved.x, visibleOrigin.x)),
+      y: Math.round(Math.max(moved.y, visibleOrigin.y)),
     };
-    const areas = graph.filter((item) => item.type === 'module');
-    if (
-      areas.some((item) => {
-        if (item.id === node.id) return false;
-        const rect = rectOf(item);
-        return (
-          moved.x < rect.x + rect.width &&
-          moved.x + moved.width > rect.x &&
-          moved.y < rect.y + rect.height &&
-          moved.y + moved.height > rect.y
-        );
-      })
-    ) {
-      state.toast('info', 'Отпустите модуль на свободном месте полотна.');
+    const source = cardFromNode(node);
+    const plan =
+      source &&
+      planCardDrop(source, targetAt(client, node.id), Boolean(node.parentId));
+    if (plan) {
+      restore();
+      if (plan.commit) {
+        plan.commit(position);
+        if (plan.hint?.targetId && useDndCourseStore.getState().confirm)
+          state.setDropHint(plan.hint);
+      } else if (plan.hint?.reason) {
+        state.toast('warning', plan.hint.reason);
+      }
+      return;
+    }
+    if (node.parentId) {
+      state.toast(
+        'info',
+        'Отпустите урок на свободном месте полотна или внутри модуля.',
+      );
+      return restore();
+    }
+
+    const roots = graph.filter((item) => !item.parentId);
+    const origin = roots.find((item) => item.id === node.id)?.position;
+    if (origin?.x === position.x && origin.y === position.y) return restore();
+    const free = findFreeSlot(
+      position,
+      { width: moved.width, height: moved.height },
+      roots
+        .filter((item) => item.id !== node.id)
+        .map((item) => ({
+          ...item.position,
+          width: item.width ?? 0,
+          height: item.height ?? 0,
+        })),
+    );
+    if (free.y !== position.y) {
+      state.toast('info', 'Отпустите карточку на свободном месте полотна.');
       return restore();
     }
     const positions = Object.fromEntries(
-      areas.map((item) => [item.id, item.position]),
+      roots.map((item) => [item.id, item.position]),
     );
-    positions[node.id] = { x: Math.round(x), y: Math.round(y) };
+    positions[node.id] = position;
     state.setPositions(positions);
-    state.announce('Модуль перемещён. Порядок курса сохранён.');
+    state.announce(
+      node.type === 'module'
+        ? 'Модуль перемещён. Порядок курса сохранён.'
+        : 'Карточка перемещена.',
+    );
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>) {
     if (
-      event.target instanceof Element &&
-      event.target.closest('.dnd-modal-backdrop')
+      !event.dataTransfer.types.includes('Files') ||
+      (event.target instanceof Element &&
+        event.target.closest('.dnd-modal-backdrop'))
     )
       return;
-    const hasFiles = event.dataTransfer.types.includes('Files');
-    const card = useDndCourseStore.getState().dragCard;
-    if (!hasFiles && (!card || !event.dataTransfer.types.includes(DRAG_MIME)))
-      return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = hasFiles ? 'copy' : 'move';
-    if (hasFiles) setFileOver(true);
-    else if (card)
-      showTarget(
-        card,
-        targetAt(
-          { x: event.clientX, y: event.clientY },
-          card.kind === 'lesson' ? card.id : undefined,
-        ),
-      );
+    event.dataTransfer.dropEffect = 'copy';
+    setFileOver(true);
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
     if (
-      event.target instanceof Element &&
-      event.target.closest('.dnd-modal-backdrop')
-    )
-      return;
-    const state = useDndCourseStore.getState();
-    const card = state.dragCard;
-    if (
-      !event.dataTransfer.files.length &&
-      (!card || !event.dataTransfer.types.includes(DRAG_MIME))
+      !event.dataTransfer.files.length ||
+      (event.target instanceof Element &&
+        event.target.closest('.dnd-modal-backdrop'))
     )
       return;
     event.preventDefault();
     setFileOver(false);
-    state.setDropHint(null);
-    const target = targetAt(
-      { x: event.clientX, y: event.clientY },
-      card?.kind === 'lesson' ? card.id : undefined,
-    );
-    if (event.dataTransfer.files.length) {
-      state.addFiles(event.dataTransfer.files, {
-        attachToLessonId: target?.lessonId,
-      });
-    } else if (card) {
-      state.setDragCard(null);
-      applyDrop(card, target);
-    }
+    const point = { x: event.clientX, y: event.clientY };
+    const target = targetAt(point);
+    useDndCourseStore.getState().addFiles(event.dataTransfer.files, {
+      position: target ? null : rf.screenToFlowPosition(point),
+      attachToLessonId: lessonAt(target),
+    });
   }
 
   return (
-    <div className="tw:relative tw:flex tw:h-full tw:min-h-0 tw:flex-col tw:gap-[10px] tw:[--canvas-gutter:clamp(12px,2vw,30px)] tw:px-(--canvas-gutter) tw:pb-[16px] tw:max-767:h-auto tw:max-767:min-h-full tw:max-700:[--canvas-gutter:4px] tw:max-700:pb-[6px]">
+    <div className="tw:relative tw:flex tw:h-full tw:min-h-0 tw:flex-col tw:[--canvas-gutter:clamp(12px,2vw,30px)] tw:pr-(--canvas-gutter) tw:pb-[12px] tw:max-700:[--canvas-gutter:8px]">
       <div
         className={
-          'tw:flex tw:min-w-0 tw:flex-wrap tw:items-center tw:justify-between tw:gap-[8px_16px] tw:pt-[clamp(14px,1.8vw,26px)] ' +
+          'tw:pointer-events-none tw:flex tw:flex-wrap tw:items-center tw:justify-end tw:gap-[6px] tw:py-[10px] tw:pl-(--canvas-gutter) ' +
           (floatingHeader
-            ? 'tw:pointer-events-none tw:absolute tw:inset-x-(--canvas-gutter) tw:top-0'
+            ? 'tw:absolute tw:inset-x-0 tw:top-0 tw:z-10 tw:pr-(--canvas-gutter)'
             : '')
         }
       >
-        <div className="tw:relative tw:z-1 tw:min-w-0">
-          <h2
-            className="tw:m-0 tw:truncate tw:text-[clamp(21px,2.4vw,32px)]! tw:leading-[1.25]! tw:font-bold tw:tracking-[-0.035em]! tw:text-(--dnd-heading) tw:[font-family:Unbounded,Manrope,sans-serif]! tw:max-700:whitespace-normal tw:max-700:wrap-anywhere"
-            title={title}
-          >
-            {title}
-          </h2>
-          <p className="tw:mt-[7px] tw:mb-0 tw:text-[14px]! tw:leading-snug! tw:text-(--dnd-muted)">
-            {moduleCount > 0
-              ? [
-                  countLabel(moduleCount, WORDS.module),
-                  countLabel(assignedCount, WORDS.lesson) + ' в курсе',
-                  freeLessonCount > 0 ? freeLessonCount + ' без модуля' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
-              : freeLessonCount > 0
-                ? countLabel(freeLessonCount, WORDS.lesson) + ' без модуля'
-                : available
-                  ? 'Материалы курса'
-                  : 'Курс создан'}
-          </p>
-        </div>
+        <button
+          type="button"
+          data-help="dnd-upload-material"
+          className="dnd-btn dnd-btn--ghost dnd-btn--sm tw:pointer-events-auto tw:bg-(--dnd-panel)!"
+          data-tip={'Документы до ' + MAX_FILE_SIZE_LABEL + ' на файл'}
+          onClick={() => pickFiles()}
+        >
+          <Icon name="upload" size={16} /> Загрузить материал
+        </button>
         {moduleCount > 0 ? (
           <button
             type="button"
-            className="dnd-btn dnd-btn--ghost dnd-btn--sm tw:pointer-events-auto tw:relative tw:z-10 tw:min-h-[38px]! tw:shrink-0 tw:bg-(--dnd-panel)!"
+            className="dnd-btn dnd-btn--ghost dnd-btn--sm tw:pointer-events-auto tw:bg-(--dnd-panel)!"
             onClick={onOpenOrder}
           >
-            <Icon name="list" size={16} />
-            Порядок курса
+            <Icon name="list" size={16} /> Порядок курса
           </button>
         ) : null}
       </div>
       <div
         ref={stage}
-        className="dnd-canvas tw:relative tw:min-h-0 tw:flex-1 tw:ml-[calc(-1*var(--canvas-gutter))] tw:overflow-clip tw:[&_.react-flow]:overflow-clip! tw:[&_.react-flow__pane]:cursor-grab tw:[&_.react-flow__pane.dragging]:cursor-grabbing tw:[&_.react-flow__node-lesson.dragging]:z-[1100]! tw:max-767:min-h-[240px]"
+        className="dnd-canvas tw:relative tw:min-h-0 tw:flex-1 tw:overflow-clip tw:[&_.react-flow]:overflow-clip! tw:[&_.react-flow__pane]:cursor-grab tw:[&_.react-flow__pane.dragging]:cursor-grabbing tw:[&_.react-flow__node.dragging]:z-[1100]! tw:max-767:min-h-[240px]"
         onDragEnter={onDragOver}
         onDragOver={onDragOver}
         onDragLeave={(event) => {
-          if (
-            !event.currentTarget.contains(event.relatedTarget as Node | null)
-          ) {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
             setFileOver(false);
-            useDndCourseStore.getState().setDropHint(null);
-          }
         }}
         onDrop={onDrop}
       >
-        {moduleCount > 0 ? (
-          <ReactFlow
-            nodes={nodes}
-            nodeTypes={nodeTypes}
-            nodesConnectable={false}
-            panOnDrag={[0, 1, 2]}
-            selectNodesOnDrag={false}
-            onNodesChange={(changes) =>
-              setNodes((current) =>
-                applyNodeChanges(
-                  changes.filter((change) => change.type !== 'remove'),
-                  current,
-                ),
-              )
-            }
-            onNodeDragStart={(_, node) => {
-              dragging.current = true;
-              hasInitialFit.current = true;
-              if (node.type === 'lesson')
-                useDndCourseStore
-                  .getState()
-                  .setDragCard({ kind: 'lesson', id: node.data.entityId });
-            }}
-            onNodeDrag={(event, node) => {
-              const point = pointerPosition(event);
-              if (!point || node.type !== 'lesson') return;
-              if (overLessonTray(point)) {
-                if (
-                  useDndCourseStore.getState().dropHint?.targetId !==
-                  FREE_LESSONS_DROP_TARGET
-                )
-                  useDndCourseStore.getState().setDropHint({
-                    targetId: FREE_LESSONS_DROP_TARGET,
-                    valid: true,
-                  });
-              } else
-                showTarget(
-                  { kind: 'lesson', id: node.data.entityId },
-                  targetAt(point, node.data.entityId),
-                );
-            }}
-            onNodeDragStop={stopNodeDrag}
-            onMoveStart={(event) => {
-              if (event) hasInitialFit.current = true;
-            }}
-            onMoveEnd={(_, viewport) =>
-              useDndCourseStore.getState().setViewport(viewport)
-            }
-            fitView
-            fitViewOptions={fitOptions}
-            aria-label="Холст конструктора курса"
-            minZoom={0.25}
-            maxZoom={2}
-            panOnScroll
-            autoPanOnNodeDrag={false}
-            zoomOnPinch
-            zoomOnDoubleClick={false}
-            deleteKeyCode={null}
-            nodeDragThreshold={5}
-            elevateNodesOnSelect={false}
-            multiSelectionKeyCode={null}
-            selectionKeyCode={null}
-            proOptions={{ hideAttribution: true }}
-          >
-            <ZoomControls fitOptions={fitOptions} />
-          </ReactFlow>
-        ) : (
-          <div className="tw:grid tw:h-full tw:place-items-center tw:overflow-y-auto tw:p-[10px]">
-            {!available ? (
-              <FirstMaterial />
-            ) : (
-              <div className="tw:grid tw:max-w-[460px] tw:justify-items-center tw:gap-[10px] tw:text-center">
-                <span className="tw:mb-[6px] tw:grid tw:size-[58px] tw:place-items-center tw:rounded-[15px] tw:bg-(--dnd-accent-soft) tw:text-(--dnd-accent-ink) tw:max-700:size-[44px]">
-                  <Icon
-                    name={
-                      lessonCount
-                        ? 'lesson'
-                        : hasReadyMaterial
-                          ? 'check'
-                          : 'file'
-                    }
-                    size={28}
-                  />
-                </span>
-                <h3 className="tw:m-0 tw:text-[clamp(18px,2vw,25px)]! tw:leading-snug! tw:font-extrabold tw:text-(--dnd-heading)">
-                  {freeLessonCount > 1
-                    ? 'Соберите первый модуль'
-                    : freeLessonCount === 1
-                      ? 'Из урока уже можно создать модуль'
-                      : hasReadyMaterial
-                        ? materialCount === 1
-                          ? 'Первый материал загружен'
-                          : 'Материалы готовы'
-                        : 'Материалы курса'}
-                </h3>
-                <p className="tw:m-0 tw:text-[14px]! tw:leading-relaxed! tw:text-(--dnd-muted)">
-                  {freeLessonCount > 1
-                    ? 'Перетащите один свободный урок на другой или нажмите «Создать модуль».'
-                    : freeLessonCount === 1
-                      ? 'Нажмите «Создать модуль» в панели «Уроки без модуля».'
-                      : hasReadyMaterial
-                        ? 'В панели «Неиспользованные материалы» нажмите «Создать урок» или перетащите материал на полотно.'
-                        : 'Готовые материалы появятся в нижней панели после обработки.'}
-                </p>
-              </div>
-            )}
-          </div>
-        )}
-        {hint?.label || (hint?.reason && !hint.targetId) ? (
+        <ReactFlow
+          nodes={nodes}
+          nodeTypes={nodeTypes}
+          nodesConnectable={false}
+          panOnDrag={[0, 1, 2]}
+          elementsSelectable={false}
+          onNodesChange={(changes) =>
+            setNodes((current) =>
+              applyNodeChanges(
+                changes.filter((change) => change.type !== 'remove'),
+                current,
+              ),
+            )
+          }
+          onNodeDragStart={(_, node) => {
+            dragging.current = true;
+            hasInitialFit.current = true;
+            const state = useDndCourseStore.getState();
+            state.setDropHint(null);
+            state.setDragCard(cardFromNode(node));
+          }}
+          onNodeDrag={(event, node) => {
+            const point = pointerPosition(event);
+            const source = cardFromNode(node);
+            if (!point || !source) return;
+            const state = useDndCourseStore.getState();
+            const plan = planCardDrop(
+              source,
+              targetAt(point, node.id),
+              Boolean(node.parentId),
+            );
+            const next = plan?.hint ?? null;
+            if (JSON.stringify(state.dropHint) !== JSON.stringify(next))
+              state.setDropHint(next);
+          }}
+          onNodeDragStop={stopNodeDrag}
+          onMoveStart={(event) => {
+            if (event) hasInitialFit.current = true;
+          }}
+          onMoveEnd={(_, viewport) =>
+            useDndCourseStore.getState().setViewport(viewport)
+          }
+          fitView
+          fitViewOptions={fitOptions}
+          aria-label="Холст конструктора курса"
+          minZoom={0.25}
+          maxZoom={2}
+          panOnScroll
+          autoPanOnNodeDrag={false}
+          zoomOnPinch
+          zoomOnDoubleClick={false}
+          deleteKeyCode={null}
+          nodeDragThreshold={5}
+          elevateNodesOnSelect={false}
+          multiSelectionKeyCode={null}
+          selectionKeyCode={null}
+          proOptions={{ hideAttribution: true }}
+        >
+          <ZoomControls fitOptions={fitOptions} />
+        </ReactFlow>
+        {hint?.label || hint?.reason ? (
           <div
             role="status"
             className={
@@ -691,11 +621,6 @@ function CanvasInner({ isMobile, onOpenOrder, workspacePanel }: CanvasProps) {
         ) : null}
         {workspacePanel}
       </div>
-      {available ? (
-        <div className="tw:shrink-0 tw:min-1180:ml-[58px]">
-          <WorkspaceTrays />
-        </div>
-      ) : null}
     </div>
   );
 }

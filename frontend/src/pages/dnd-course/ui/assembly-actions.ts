@@ -1,7 +1,7 @@
 import { lessonInsertion, pairCards } from '../lib/assembly';
 import { nodeId } from '../lib/helpers';
 import { useDndCourseStore } from '../model/store';
-import type { AssemblyCard } from '../model/types';
+import type { AssemblyCard, XY } from '../model/types';
 
 export function openAssembly(source: AssemblyCard, target: AssemblyCard) {
   if (source.kind !== target.kind) return;
@@ -55,7 +55,7 @@ export function requestLessonTransfer(
         label: 'Откуда',
         value: source
           ? `${source.title} · позиция ${source.lessonIds.indexOf(lessonId) + 1}`
-          : 'Уроки без модуля',
+          : 'Полотно · урок без модуля',
       },
       { label: 'Куда', value: `${target.title} · позиция ${index + 1}` },
     ],
@@ -107,7 +107,7 @@ export function openLessonAssembly(materialIds: string[]) {
   state.openMaterialPicker(materialIds);
 }
 
-export function requestLessonParking(lessonId: string) {
+export function requestLessonParking(lessonId: string, position?: XY) {
   const state = useDndCourseStore.getState();
   const lesson = state.lessons.find((item) => item.id === lessonId);
   const source = state.modules.find((item) =>
@@ -125,12 +125,12 @@ export function requestLessonParking(lessonId: string) {
     return;
   const courseId = state.course?.id;
   state.openConfirm({
-    title: 'Вернуть урок в «Уроки без модуля»?',
+    title: 'Вынести урок из модуля?',
     message:
-      'Урок «' + lesson.title + '» появится в нижней панели конструктора.',
+      'Урок «' + lesson.title + '» останется на полотне отдельной карточкой.',
     details: [
       { label: 'Откуда', value: source.title },
-      { label: 'Куда', value: 'Уроки без модуля' },
+      { label: 'Куда', value: 'Полотно · урок без модуля' },
     ],
     consequences: lesson.isLocal
       ? undefined
@@ -140,7 +140,7 @@ export function requestLessonParking(lessonId: string) {
             '».',
         ],
     tone: 'accent',
-    confirmLabel: 'Да, вернуть',
+    confirmLabel: 'Да, вынести',
     onCancel: () => {
       state.setDropHint(null);
       state.toast('info', 'Перенос отменён.');
@@ -154,7 +154,7 @@ export function requestLessonParking(lessonId: string) {
           (item) => item.id === source.id && item.lessonIds.includes(lessonId),
         )
       )
-        current.parkLesson(lessonId);
+        current.parkLesson(lessonId, position);
     },
   });
 }

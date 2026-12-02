@@ -3,7 +3,6 @@ import {
   useMemo,
   useState,
   type ChangeEvent,
-  type DragEvent as ReactDragEvent,
   type ReactNode,
 } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -25,11 +24,7 @@ import {
   createAgentConversationKey,
   useAgentStore,
 } from '@/entities/agent-chat';
-import {
-  DIFFICULTY_OPTIONS,
-  DRAG_MIME,
-  MATERIAL_STATUS,
-} from '../config/constants';
+import { DIFFICULTY_OPTIONS, MATERIAL_STATUS } from '../config/constants';
 import {
   countLabel,
   formatBytes,
@@ -316,8 +311,8 @@ function MaterialInspector({
         {isReady && !material.lessonId ? (
           <div className="dnd-stack dnd-stack--tight tw:grid tw:min-w-[0] tw:[&&&&]:gap-[8px] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
             <p className="dnd-muted">
-              Нажмите «Создать урок» в нижней панели или перетащите материал на
-              полотно.
+              Выберите «Создать урок» в меню карточки материала или перетащите
+              материал на другой материал.
             </p>
             {lessons.length ? (
               <div className="dnd-inline-form tw:flex tw:gap-[8px] tw:flex-wrap tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
@@ -684,10 +679,6 @@ function LessonMaterials({ lesson }: { lesson: DndLesson }) {
   const available = materials.filter(
     (item) => !item.lessonId && item.status === 'ready',
   );
-  const accepts = (event: ReactDragEvent) =>
-    !pending &&
-    event.dataTransfer.types.includes(DRAG_MIME) &&
-    useDndCourseStore.getState().dragCard?.kind === 'material';
 
   return (
     <section className="tw:grid tw:gap-[8px]" aria-label="Материалы урока">
@@ -713,27 +704,10 @@ function LessonMaterials({ lesson }: { lesson: DndLesson }) {
           К уроку пока не прикреплены материалы.
         </p>
       )}
-      <div
-        className="tw:grid tw:gap-[8px] tw:rounded-[8px] tw:border tw:border-dashed tw:border-(--dnd-border-strong) tw:p-[10px]"
-        onDragOver={(event) => {
-          if (!accepts(event)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          event.dataTransfer.dropEffect = 'move';
-        }}
-        onDrop={(event) => {
-          if (!accepts(event)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const state = useDndCourseStore.getState();
-          const id = state.dragCard?.id;
-          state.setDragCard(null);
-          state.setDropHint(null);
-          if (id) requestMaterialAttach(id, lesson.id);
-        }}
-      >
+      <div className="tw:grid tw:gap-[8px] tw:rounded-[8px] tw:border tw:border-dashed tw:border-(--dnd-border-strong) tw:p-[10px]">
         <p className="tw:m-0 tw:text-[13px]! tw:text-(--dnd-muted)">
-          Перетащите сюда материал из нижней панели.
+          Выберите материал здесь или перетащите его на карточку урока на
+          полотне.
         </p>
         {available.length ? (
           <div className="tw:flex tw:items-center tw:gap-[8px]">

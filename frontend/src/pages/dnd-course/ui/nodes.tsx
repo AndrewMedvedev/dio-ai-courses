@@ -1,14 +1,162 @@
 import { memo } from 'react';
 import { type NodeProps } from '@xyflow/react';
 import type { CSSProperties } from 'react';
-import { MODULE_LAYOUT, NODE_SIZE } from '../config/constants';
-import { countLabel, getLessonBlocks, WORDS } from '../lib/helpers';
+import { MATERIAL_STATUS, MODULE_LAYOUT, NODE_SIZE } from '../config/constants';
+import {
+  countLabel,
+  formatBytes,
+  getFileKind,
+  getLessonBlocks,
+  WORDS,
+} from '../lib/helpers';
 import { lessonOffsetInModule } from '../lib/layout';
 import { useDndCourseStore } from '../model/store';
 import type { FlowNode } from '../lib/graph';
 import { ActionMenu } from './common';
+import { openLessonAssembly } from './assembly-actions';
 import { useDndActions } from './dnd-actions';
 import { Icon, Spinner } from './icons';
+
+const standaloneCard =
+  'dnd-node tw:flex tw:h-full tw:w-full tw:cursor-grab tw:items-center tw:rounded-[14px] tw:border tw:border-solid tw:border-(--dnd-border) tw:select-none tw:active:cursor-grabbing';
+const cardBadge =
+  'tw:grid tw:shrink-0 tw:place-items-center tw:rounded-[10px] tw:bg-(--dnd-node) tw:text-(--dnd-heading)';
+
+export const CourseNode = memo(function CourseNode() {
+  const course = useDndCourseStore((state) => state.course);
+  const moduleCount = useDndCourseStore((state) => state.modules.length);
+  const lessonCount = useDndCourseStore((state) => state.lessons.length);
+  const materialCount = useDndCourseStore((state) => state.materials.length);
+  const open = useDndCourseStore((state) => state.openInspector);
+  if (!course) return null;
+  return (
+    <section
+      aria-label="Карточка курса"
+      className={`${standaloneCard} dnd-node--course tw:gap-[16px] tw:bg-(--dnd-course-card) tw:px-[20px] tw:[box-shadow:var(--dnd-shadow)]`}
+    >
+      <span className={`${cardBadge} tw:size-[52px]`}>
+        <Icon name="course" size={26} />
+      </span>
+      <div className="tw:grid tw:min-w-0 tw:flex-1 tw:gap-[5px]">
+        <span className="tw:text-[13px] tw:font-semibold tw:text-(--dnd-muted)">
+          Курс
+        </span>
+        <h2
+          className="tw:m-0 tw:line-clamp-2 tw:wrap-anywhere tw:text-[25px]! tw:leading-[1.2]! tw:font-extrabold tw:text-(--dnd-heading)"
+          title={course.title}
+        >
+          {course.title}
+        </h2>
+        <small className="tw:truncate tw:text-[14px]! tw:text-(--dnd-muted)">
+          {[
+            countLabel(moduleCount, WORDS.module),
+            countLabel(lessonCount, WORDS.lesson),
+            countLabel(materialCount, WORDS.material),
+          ].join(' · ')}
+        </small>
+      </div>
+      <button
+        type="button"
+        className="nodrag dnd-icon-btn"
+        aria-label="Открыть настройки с карточки курса"
+        data-tip="Настройки курса"
+        onClick={() => open('course', 'main')}
+      >
+        <Icon name="settings" size={18} />
+      </button>
+    </section>
+  );
+});
+
+export const MaterialNode = memo(function MaterialNode({
+  id,
+  data,
+  selected,
+}: NodeProps<FlowNode>) {
+  const material = useDndCourseStore((state) =>
+    state.materials.find((item) => item.id === data.entityId),
+  );
+  const hint = useDndCourseStore((state) =>
+    state.dropHint?.targetId === id ? state.dropHint : null,
+  );
+  const editing = useDndCourseStore(
+    (state) => state.inspector.open && state.activeNodeId === id,
+  );
+  const pending = useDndCourseStore((state) => Boolean(state.pending[id]));
+  const open = useDndCourseStore((state) => state.openInspector);
+  const { requestDelete } = useDndActions();
+  if (!material || material.lessonId) return null;
+  const available = material.status === 'ready';
+  const status = MATERIAL_STATUS[material.status];
+  return (
+    <article
+      aria-label={'Материал «' + material.fileName + '»'}
+      className={`${standaloneCard} dnd-node--material tw:gap-[12px] tw:bg-(--dnd-material-card) tw:px-[14px] ${hint && !hint.valid ? 'tw:border-(--dnd-error)!' : hint || selected || editing ? 'tw:border-(--dnd-accent-ink)!' : ''}`}
+    >
+      <span className={`${cardBadge} tw:size-[38px]`}>
+        {material.status === 'uploading' ? (
+          <Spinner size={18} label="Обрабатываем материал" />
+        ) : (
+          <Icon name="file" size={19} />
+        )}
+      </span>
+      <div
+        className="tw:grid tw:min-w-0 tw:flex-1 tw:gap-[3px]"
+        data-tip={available ? 'Перетащите на материал или урок' : status?.label}
+      >
+        <span className="tw:truncate tw:text-[12px] tw:text-(--dnd-muted)">
+          Материал · {status?.short}
+        </span>
+        <strong
+          className="tw:truncate tw:text-[15px]!"
+          title={material.fileName}
+        >
+          {material.fileName}
+        </strong>
+        <small className="tw:truncate tw:text-[12px]! tw:text-(--dnd-muted)">
+          {[
+            material.fileKind || getFileKind(material.fileName),
+            formatBytes(material.size),
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </small>
+      </div>
+      <ActionMenu
+        label={'Действия с материалом «' + material.fileName + '»'}
+        items={[
+          {
+            key: 'material',
+            icon: 'file',
+            label: 'Открыть материал',
+            onSelect: () => open(id, 'main'),
+          },
+          ...(available
+            ? [
+                {
+                  key: 'lesson',
+                  icon: 'plus',
+                  label: 'Создать урок',
+                  onSelect: () => openLessonAssembly([material.id]),
+                },
+              ]
+            : []),
+          {
+            key: 'delete',
+            icon: 'trash',
+            label: 'Удалить материал',
+            danger: true,
+            disabled: pending,
+            onSelect: () => requestDelete(id),
+          },
+        ]}
+        buttonClassName="dnd-icon-btn tw:size-[42px]! tw:[&_svg]:[stroke-width:2.8]"
+        iconSize={26}
+        align="end"
+      />
+    </article>
+  );
+});
 
 export const LessonNode = memo(function LessonNode({
   id,
@@ -32,14 +180,15 @@ export const LessonNode = memo(function LessonNode({
     (state) => state.inspector.open && state.activeNodeId === id,
   );
   const open = useDndCourseStore((state) => state.openInspector);
+  const openModule = useDndCourseStore((state) => state.openModuleDialog);
   const { requestDelete, previewLesson } = useDndActions();
-  if (!lesson || !owner) return null;
-  const index = owner.lessonIds.indexOf(lesson.id);
+  if (!lesson) return null;
+  const index = owner?.lessonIds.indexOf(lesson.id) ?? -1;
 
   return (
     <div
       className={
-        'dnd-node dnd-node--lesson tw:animate-dnd-fade tw:cursor-grab tw:active:cursor-grabbing tw:select-none tw:flex tw:h-full tw:w-full tw:items-center tw:gap-[12px] tw:rounded-[12px] tw:border tw:border-solid tw:bg-(--dnd-node) tw:px-[12px] ' +
+        'dnd-node dnd-node--lesson tw:animate-dnd-fade tw:cursor-grab tw:active:cursor-grabbing tw:select-none tw:flex tw:h-full tw:w-full tw:items-center tw:gap-[12px] tw:rounded-[12px] tw:border tw:border-solid tw:bg-(--dnd-lesson-card) tw:px-[12px] ' +
         (hint?.valid || selected || editing
           ? 'tw:border-(--dnd-accent-ink) tw:bg-(--dnd-accent-soft)'
           : hint
@@ -47,15 +196,22 @@ export const LessonNode = memo(function LessonNode({
             : 'tw:border-(--dnd-border)')
       }
     >
-      <span className="dnd-order-num">
-        {String(index + 1).padStart(2, '0')}
-      </span>
+      {owner ? (
+        <span className="dnd-order-num">
+          {String(index + 1).padStart(2, '0')}
+        </span>
+      ) : (
+        <span className={`${cardBadge} tw:size-[38px]`}>
+          <Icon name="lesson" size={19} />
+        </span>
+      )}
       <div
         className="tw:grid tw:min-w-0 tw:flex-1 tw:gap-[3px]"
         data-tip={`«${lesson.title}». Перетащите урок, чтобы изменить его место в курсе.`}
       >
         <strong className="tw:truncate tw:text-[16px]!">{lesson.title}</strong>
         <small className="tw:truncate tw:text-[13px]! tw:text-(--dnd-muted)">
+          {owner ? '' : 'Урок без модуля · '}
           {countLabel(getLessonBlocks(lesson).length, WORDS.block)}
           {lesson.estimatedTimeMinutes
             ? ' · ' + lesson.estimatedTimeMinutes + ' мин'
@@ -79,6 +235,17 @@ export const LessonNode = memo(function LessonNode({
             disabled: lesson.isLocal,
             onSelect: () => previewLesson?.(lesson.id),
           },
+          ...(!owner
+            ? [
+                {
+                  key: 'module',
+                  icon: 'module',
+                  label: 'Создать модуль из урока',
+                  disabled: pending,
+                  onSelect: () => openModule([lesson.id]),
+                },
+              ]
+            : []),
           {
             key: 'delete',
             icon: 'trash',
@@ -95,12 +262,6 @@ export const LessonNode = memo(function LessonNode({
     </div>
   );
 });
-
-const moduleColors = [
-  'tw:bg-[color-mix(in_srgb,var(--dnd-panel)_84%,var(--dnd-border-strong))]',
-  'tw:bg-[color-mix(in_srgb,var(--dnd-panel)_77%,var(--dnd-accent))]',
-  'tw:bg-[color-mix(in_srgb,var(--dnd-panel)_91%,var(--dnd-ok))]',
-];
 
 export const ModuleNode = memo(function ModuleNode({
   id,
@@ -150,9 +311,7 @@ export const ModuleNode = memo(function ModuleNode({
     <section
       aria-label={'Модуль «' + module.title + '»'}
       className={
-        'dnd-node dnd-node--module tw:relative tw:h-full tw:w-full tw:rounded-[16px] tw:border tw:border-solid tw:[box-shadow:var(--dnd-shadow)] ' +
-        moduleColors[Math.max(0, index) % moduleColors.length] +
-        ' ' +
+        'dnd-node dnd-node--module tw:relative tw:h-full tw:w-full tw:rounded-[16px] tw:border tw:border-solid tw:bg-(--dnd-module-card) tw:[box-shadow:var(--dnd-shadow)] ' +
         border
       }
     >
@@ -169,7 +328,7 @@ export const ModuleNode = memo(function ModuleNode({
             {module.title}
           </h3>
           <span className="tw:text-[14px] tw:text-(--dnd-muted)">
-            {countLabel(count, WORDS.lesson)}
+            Модуль · {countLabel(count, WORDS.lesson)}
           </span>
         </div>
         {pending ? <Spinner size={13} label="Сохраняем модуль" /> : null}
