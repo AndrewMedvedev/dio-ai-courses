@@ -1,4 +1,4 @@
-import type { SetStateAction } from 'react';
+import { useState, type SetStateAction } from 'react';
 import { usePersistenceScope } from '@/entities/session';
 import { useLocalState } from '@/shared/lib/storage';
 import {
@@ -32,6 +32,13 @@ interface AiEditorDraft {
   } | null;
 }
 
+const emptyDraft: AiEditorDraft = {
+  target: null,
+  input: '',
+  open: false,
+  proposal: null,
+};
+
 function resolveBlock(
   blocks: EditorBlockWithId[],
   reference: BlockReference | null,
@@ -50,15 +57,29 @@ export function useAiEditorDraft(
   courseId: string,
   lessonId: string,
   blocks: EditorBlockWithId[],
+  tutorialAiOpen?: boolean,
 ) {
   const scope = usePersistenceScope();
   const key = `ai-editor-draft:${scope}:${courseId}:${lessonId}`;
-  const [draft, setDraft] = useLocalState<AiEditorDraft>(key, {
-    target: null,
-    input: '',
-    open: false,
-    proposal: null,
+  const savedDraft = useLocalState(key, emptyDraft);
+  const tutorialDraft = useState<AiEditorDraft>(() => {
+    if (!tutorialAiOpen) return emptyDraft;
+    const index = blocks.findIndex((block) => block.content_type !== 'video');
+    if (index < 0) return emptyDraft;
+    const block = blocks[index];
+    return {
+      ...emptyDraft,
+      open: true,
+      target: {
+        key: 'tutorial',
+        blockId: block.id,
+        index,
+        content: stripUiFields(block),
+      },
+    };
   });
+  const [draft, setDraft] =
+    tutorialAiOpen === undefined ? savedDraft : tutorialDraft;
   const activeBlock = resolveBlock(blocks, draft.target);
   const proposalBlock = resolveBlock(blocks, draft.proposal?.target ?? null);
 

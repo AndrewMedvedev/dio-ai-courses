@@ -4,6 +4,7 @@
  */
 :root {
   color-scheme: light;
+  --app-header-height: 66px;
   --scrollbar-thumb: #b9ab97;
   --scrollbar-track: #e4dccf;
   --tooltip-bg: #2b2724;
