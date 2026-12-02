@@ -32,8 +32,15 @@ import {
   pairCards,
   serverLessonIds,
 } from '../lib/assembly';
-import { openAssembly, requestLessonTransfer } from '../ui/assembly-actions';
+import {
+  openAssembly,
+  openLessonAssembly,
+  requestLessonParking,
+  requestLessonTransfer,
+} from '../ui/assembly-actions';
 import type { DndMaterial } from './types';
+import { buildGraph } from '../lib/graph';
+import { lessonOffsetInModule, moduleHeight } from '../lib/layout';
 
 const values = new Map<string, string>();
 Object.assign(globalThis, {
@@ -57,11 +64,13 @@ void test('D&D draft keeps forms and viewport, and does not cross account bounda
   const draft = {
     ...EMPTY_DRAFT,
     courseForm: { ...EMPTY_DRAFT.courseForm, title: 'Local course' },
+    inspector: { open: true, tab: 'main' },
     viewport: { x: 10, y: 20, zoom: 1.5 },
   };
   assert.equal(saveDraft(draft, 'owner-a'), true);
   assert.equal(loadDraft('owner-a').draft.courseForm.title, 'Local course');
   assert.deepEqual(loadDraft('owner-a').draft.viewport, draft.viewport);
+  assert.equal(loadDraft('owner-a').draft.inspector.open, false);
   assert.equal(loadDraft('owner-b').draft.courseForm.title, '');
   clearDraft({ scope: 'owner-b' });
   assert.equal(loadDraft('owner-a').draft.courseForm.title, 'Local course');
@@ -99,6 +108,94 @@ void test('D&D ignores malformed JSON without clearing another draft', () => {
   values.set(`${DRAFT_KEY}:broken`, '{');
   assert.equal(loadDraft('broken').draft.materials.length, 0);
   assert.equal(loadDraft('owner-a').draft.courseForm.title, 'Local course');
+});
+
+void test('D&D lays out every lesson inside its module on the canvas', () => {
+  const lessonIds = ['first', 'second', 'third', 'fourth'];
+  const graph = buildGraph({
+    modules: [normalizeModule({ id: 'm', title: 'Модуль', lessonIds })],
+    positions: { 'module:m': { x: 25, y: 30 } },
+  });
+
+  assert.equal(graph[0].height, moduleHeight(lessonIds.length));
+  assert.deepEqual(graph[0].position, { x: 25, y: 30 });
+  assert.deepEqual(
+    graph
+      .slice(1)
+      .map(({ id, parentId, position }) => ({ id, parentId, position })),
+    lessonIds.map((id, index) => ({
+      id: 'lesson:' + id,
+      parentId: 'module:m',
+      position: lessonOffsetInModule(index),
+    })),
+  );
+});
+
+void test('D&D switches between settings and composition panels without removing form drafts', () => {
+  const before = useDndCourseStore.getState();
+  const course = normalizeCourse({ id: 'panel-course', title: 'Курс' });
+  const lesson = normalizeLesson({
+    id: 'panel-lesson',
+    title: 'Урок',
+    isLocal: true,
+  });
+  try {
+    useDndCourseStore.setState({
+      ...EMPTY_DRAFT,
+      course,
+      lessons: [lesson],
+      paletteOpen: true,
+      materialPicker: null,
+      confirm: null,
+      pending: {},
+    });
+    const state = useDndCourseStore.getState;
+    state().openInspector('lesson:panel-lesson', 'main');
+    assert.equal(state().paletteOpen, false);
+    state().updateForm('lesson:panel-lesson', 'lesson', lesson, {
+      title: 'Правка',
+    });
+    state().openMaterialPicker([]);
+    assert.equal(state().inspector.open, false);
+    assert.equal(state().forms['lesson:panel-lesson']?.title, 'Правка');
+    state().closeMaterialPicker();
+    state().openInspector('lesson:panel-lesson', 'content');
+    state().openModuleDialog([lesson.id]);
+    assert.equal(state().inspector.open, false);
+    assert.deepEqual(state().moduleDialog?.lessonIds, [lesson.id]);
+    assert.equal(state().forms['lesson:panel-lesson']?.title, 'Правка');
+  } finally {
+    useDndCourseStore.setState(before, true);
+  }
+});
+
+void test('D&D adapts saved module spacing once for larger canvas cards', () => {
+  const scope = 'larger-card-layout';
+  const key = `${DRAFT_KEY}:${scope}`;
+  values.set(
+    key,
+    JSON.stringify({
+      ...EMPTY_DRAFT,
+      version: 2,
+      positions: {
+        'module:first': { x: 0, y: 0 },
+        'module:second': { x: 400, y: 140 },
+        'lesson:free': { x: 16, y: 24 },
+      },
+    }),
+  );
+  try {
+    const { draft } = loadDraft(scope);
+    assert.deepEqual(draft.positions, {
+      'module:first': { x: 0, y: 0 },
+      'module:second': { x: 470, y: 168 },
+      'lesson:free': { x: 16, y: 24 },
+    });
+    assert.equal(saveDraft(draft, scope), true);
+    assert.deepEqual(loadDraft(scope).draft.positions, draft.positions);
+  } finally {
+    clearDraft({ scope, includeLegacy: false });
+  }
 });
 
 void test('D&D file registry restores from IndexedDB when switching back to an account', async () => {
@@ -159,10 +256,32 @@ void test('D&D tutorial restores the draft and never persists its example course
   const snapshot = useDndCourseStore.getState();
   snapshot.persistNow();
   const saved = values.get(`${DRAFT_KEY}:${scope}`);
-  const finish = beginDndTutorial();
+  const finish = beginDndTutorial('list');
   try {
-    assert.equal(useDndCourseStore.getState().course?.id, 'tutorial-course');
-    useDndCourseStore.getState().openInspector('course', 'main');
+    const example = useDndCourseStore.getState();
+    assert.equal(example.course?.id, 'tutorial-course');
+    assert.equal(example.viewMode, 'list');
+    assert.equal(example.modules.length, 2);
+    const materialIds = example.materials.map(({ id }) => id);
+    openLessonAssembly(materialIds);
+    assert.equal(
+      useDndCourseStore.getState().materialPicker?.selected.length,
+      2,
+    );
+    example.closeMaterialPicker();
+    const freeIds = example.lessons
+      .filter((lesson) => !lesson.moduleId)
+      .map(({ id }) => id);
+    example.openModuleDialog(freeIds);
+    assert.equal(
+      useDndCourseStore.getState().moduleDialog?.lessonIds.length,
+      2,
+    );
+    example.closeModuleDialog();
+    const lesson = example.lessons.find((item) => item.moduleId);
+    assert.ok(lesson?.contentBlocks.length && lesson.id);
+    requestLessonParking(lesson.id);
+    assert.equal(useDndCourseStore.getState().confirm?.tone, 'accent');
     useDndCourseStore.getState().persistNow();
     assert.equal(values.get(`${DRAFT_KEY}:${scope}`), saved);
   } finally {
@@ -303,6 +422,7 @@ void test('lesson and module assembly stage the two cards without consuming them
       description: 'Порядок состава',
     });
     assert.ok(id);
+    assert.equal(state().inspector.open, false);
     const lesson = state().lessons.find((item) => item.id === id);
     assert.equal(lesson?.title, 'Собранный урок');
     assert.equal(lesson?.description, 'Порядок состава');
@@ -336,6 +456,73 @@ void test('lesson and module assembly stage the two cards without consuming them
     assert.deepEqual(state().modules[0].lessonIds, ['assigned']);
   } finally {
     useDndCourseStore.setState(previous, true);
+  }
+});
+
+void test('D&D saves a module with one free lesson and retains its material', async () => {
+  const before = useDndCourseStore.getState();
+  const fetchBefore = globalThis.fetch;
+  const sessionBefore = readStoredSession();
+  const calls: string[] = [];
+  tokenStorage.setTokens('synthetic-test-token', null, Date.now() + 3600000);
+  globalThis.fetch = (input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const path = new URL(url, 'http://localhost').pathname;
+    const method = init?.method ?? 'GET';
+    calls.push(method + ' ' + path);
+    if (method === 'POST' && path.endsWith('/modules/single-module-course'))
+      return Promise.resolve(Response.json({ id: 'new-module' }));
+    if (method === 'POST' && path.endsWith('/lessons/new-module'))
+      return Promise.resolve(Response.json({ id: 'new-lesson' }));
+    if (method === 'PATCH' && path.includes('/lessons/new-lesson'))
+      return Promise.resolve(Response.json({ id: 'new-lesson' }));
+    return Promise.resolve(Response.json({ modules: [], lessons: [] }));
+  };
+  try {
+    useDndCourseStore.setState({
+      ...EMPTY_DRAFT,
+      hydrated: false,
+      course: normalizeCourse({ id: 'single-module-course', title: 'Курс' }),
+      lessons: [
+        normalizeLesson({
+          id: 'solo-lesson',
+          title: 'Единственный урок',
+          isLocal: true,
+          materialIds: ['source-file'],
+          contentBlocks: [{ content_type: 'text', md_content: 'Теория' }],
+        }),
+      ],
+      materials: [
+        {
+          id: 'source-file',
+          fileName: 'theory.txt',
+          markdown: 'Теория',
+          status: 'ready',
+          lessonId: 'solo-lesson',
+        } as DndMaterial,
+      ],
+      moduleDialog: null,
+      materialPicker: null,
+      confirm: null,
+      pending: {},
+    });
+    const state = useDndCourseStore.getState;
+    state().openModuleDialog(['missing', 'solo-lesson']);
+    assert.equal(state().moduleDialog, null);
+    state().openModuleDialog(['solo-lesson']);
+    assert.deepEqual(state().moduleDialog?.lessonIds, ['solo-lesson']);
+    state().updateModuleDialog({ title: 'Один урок', description: 'Теория' });
+    await state().submitModuleDialog();
+    assert.equal(state().moduleDialog, null);
+    assert.deepEqual(state().modules[0]?.lessonIds, ['new-lesson']);
+    assert.equal(state().lessons[0]?.moduleId, 'new-module');
+    assert.equal(state().materials[0]?.lessonId, 'new-lesson');
+    assert.equal(state().inspector.open, false);
+    assert.equal(calls.filter((call) => call.startsWith('POST ')).length, 2);
+  } finally {
+    globalThis.fetch = fetchBefore;
+    saveStoredSession(sessionBefore);
+    useDndCourseStore.setState(before, true);
   }
 });
 
