@@ -71,11 +71,12 @@ export function ContextualHelp() {
     : null;
   const inChat = Boolean(inlineHost?.closest('.ai-chat-thread'));
   const preferredWidth =
-    tour?.id === 'creatorTraining' || tour?.id === 'dnd'
+    step?.preferredWidth ??
+    (tour?.id === 'creatorTraining' || tour?.id === 'dnd'
       ? 560
       : tour?.id === 'profile'
         ? 340
-        : 420;
+        : 420);
   const close = useCallback(() => {
     if (tour) rememberGuide(tour.owner, tour.id);
     dismissedPathRef.current = location.pathname;
@@ -86,7 +87,7 @@ export function ContextualHelp() {
     if (tour?.id !== 'dnd') return;
     return () =>
       document.querySelector<HTMLElement>('[data-help-dnd-end]')?.click();
-  }, [tour?.id]);
+  }, [tour?.id, tour?.owner]);
 
   // Действия шага запускаются кнопкой «Дальше», остальные элементы недоступны.
   useEffect(() => {
@@ -97,7 +98,11 @@ export function ContextualHelp() {
       Boolean(
         panelRef.current?.contains(element) ||
         element.closest('[data-help-exit]') ||
-        (step.interactive && element.closest(step.interactive)) ||
+        (step.interactive &&
+          element.closest(step.interactive) &&
+          !(
+            tour?.id === 'dnd' && element.closest('.dnd-module-head button')
+          )) ||
         (tour?.id === 'creatorTraining' &&
           element.closest(
             '.creator-training [data-training-input], .creator-training [data-training-next], .app-modal',
@@ -113,7 +118,11 @@ export function ContextualHelp() {
         close();
         return;
       }
-      if (!event.isTrusted || allowed(event.target)) return;
+      const fileDrag =
+        tour?.id === 'dnd' &&
+        event instanceof DragEvent &&
+        event.dataTransfer?.types.includes('Files');
+      if (!event.isTrusted || (!fileDrag && allowed(event.target))) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     };
@@ -168,6 +177,7 @@ export function ContextualHelp() {
       'drop',
       'paste',
     ];
+    if (tour?.id === 'dnd') events.push('dragenter', 'dragover');
     events.forEach((name) =>
       window.addEventListener(name, block, { capture: true, passive: false }),
     );
@@ -323,6 +333,15 @@ export function ContextualHelp() {
     }
     if (panelRef.current) panelRef.current.scrollTop = 0;
     const revealed = new Set<string>();
+    const outline = [
+      'tw:outline-1!',
+      'tw:outline-solid!',
+      'tw:outline-(--ink-info)!',
+      'tw:outline-offset-[-1px]!',
+    ];
+    const isDndGuide = tour?.id === 'dnd';
+    let highlighted: HTMLElement | null = null;
+    let scrolled = false;
     const measure = () => {
       if (
         step.reveal &&
@@ -357,6 +376,17 @@ export function ContextualHelp() {
       const margin = 16;
       const element = document.querySelector<HTMLElement>(step.target);
       const bounds = element?.getBoundingClientRect();
+      if (step.scrollTarget && element && bounds?.height && !scrolled) {
+        scrolled = true;
+        if (
+          bounds.top < viewportTop + margin ||
+          bounds.bottom > bottom - margin
+        ) {
+          element.scrollIntoView({ block: 'center', inline: 'nearest' });
+          scheduleMeasure();
+          return;
+        }
+      }
       const visible = bounds && bounds.width > 0 && bounds.height > 0;
       const rect = visible
         ? {
@@ -376,12 +406,25 @@ export function ContextualHelp() {
         : null;
       const visibleRect =
         rect && rect.width > 0 && rect.height > 0 ? rect : null;
+      if (isDndGuide) {
+        const next = visibleRect ? element : null;
+        if (highlighted !== next) {
+          if (highlighted) {
+            resize.unobserve(highlighted);
+            highlighted.classList.remove(...outline);
+          }
+          highlighted = next;
+          if (highlighted) resize.observe(highlighted);
+        }
+        highlighted?.classList.add(...outline);
+      }
       setTarget((previous) =>
         JSON.stringify(previous) === JSON.stringify(visibleRect)
           ? previous
           : visibleRect,
       );
       if (inlineHost) return;
+      if (isDndGuide && step.action && !visibleRect) return;
       const navigation = document
         .querySelector('.main-navigation')
         ?.getBoundingClientRect();
@@ -416,7 +459,18 @@ export function ContextualHelp() {
       if (anchor?.width && anchor.height)
         positions.unshift({ left: anchor.left, top: anchor.bottom + 16 });
       const reference = anchor?.width && anchor.height ? anchor : bounds;
-      if (reference && step.placement) {
+      if (reference && step.placement === 'inside-bottom-end') {
+        const candidate = {
+          left: reference.right - width - 12,
+          top: reference.bottom - height - 12,
+        };
+        if (
+          !visibleRect ||
+          candidate.left >= visibleRect.left + visibleRect.width ||
+          candidate.top + height <= visibleRect.top
+        )
+          positions.unshift(candidate);
+      } else if (reference && step.placement) {
         positions.unshift(
           step.placement === 'below-end'
             ? { left: reference.right - width, top: reference.bottom + 12 }
@@ -532,7 +586,6 @@ export function ContextualHelp() {
         measure();
       });
     };
-    measure();
     const observer = new MutationObserver(scheduleMeasure);
     observer.observe(document.querySelector('main') || document.body, {
       childList: true,
@@ -542,6 +595,11 @@ export function ContextualHelp() {
     if (panelRef.current) resize.observe(panelRef.current);
     const main = document.querySelector('main');
     if (main) resize.observe(main);
+    if (isDndGuide) {
+      window.addEventListener('animationend', scheduleMeasure, true);
+      window.addEventListener('transitionend', scheduleMeasure, true);
+    }
+    measure();
     window.addEventListener('resize', scheduleMeasure);
     window.addEventListener('scroll', scheduleMeasure, true);
     window.visualViewport?.addEventListener('resize', scheduleMeasure);
@@ -549,6 +607,9 @@ export function ContextualHelp() {
     return () => {
       observer.disconnect();
       resize.disconnect();
+      highlighted?.classList.remove(...outline);
+      window.removeEventListener('animationend', scheduleMeasure, true);
+      window.removeEventListener('transitionend', scheduleMeasure, true);
       if (frame !== null) window.cancelAnimationFrame(frame);
       window.removeEventListener('resize', scheduleMeasure);
       window.removeEventListener('scroll', scheduleMeasure, true);
@@ -579,7 +640,7 @@ export function ContextualHelp() {
   const isCreatorResult = isCreatorTraining && tour.step >= 7;
   return createPortal(
     <>
-      {target && (
+      {target && tour.id !== 'dnd' && (
         <div
           aria-hidden="true"
           className="contextual-help-target tw:pointer-events-none tw:fixed tw:z-[1300] tw:rounded-[16px] tw:border-2 tw:border-solid tw:border-(--eyebrow) tw:transition-none"
@@ -653,7 +714,14 @@ export function ContextualHelp() {
                 <button
                   type="button"
                   className={button}
-                  onClick={() => setTour({ ...tour, step: tour.step - 1 })}
+                  onClick={() => {
+                    const previous = guide.steps[tour.step - 1] as HelpStep;
+                    if (tour.id === 'dnd' && previous.action)
+                      document
+                        .querySelector<HTMLElement>(previous.action)
+                        ?.click();
+                    setTour({ ...tour, step: tour.step - 1 });
+                  }}
                 >
                   Назад
                 </button>

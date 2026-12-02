@@ -95,7 +95,7 @@ export function ChatComposer({
     <div
       className={`ai-chat-composer tw:shrink-0 tw:flex tw:flex-col tw:gap-[6px] tw:px-[16px] tw:pt-[8px] tw:pb-[12px] ${className}`}
     >
-      <div className="tw:flex tw:flex-col tw:gap-[8px] tw:rounded-[18px] tw:[border:1px_solid_var(--line)] tw:bg-[#fbf9f5] tw:dark:bg-[#2b2b2b] tw:pt-[10px] tw:pr-[10px] tw:pb-[8px] tw:pl-[14px] tw:transition-[border-color,box-shadow] tw:duration-150 tw:focus-within:[border-color:var(--cta)] tw:focus-within:shadow-[0_0_0_3px_rgba(203,170,203,0.25)]">
+      <div className="ai-chat-composer-field tw:flex tw:flex-col tw:gap-[8px] tw:rounded-[18px] tw:[border:1px_solid_var(--line)] tw:bg-[#fbf9f5] tw:dark:bg-[#2b2b2b] tw:pt-[10px] tw:pr-[10px] tw:pb-[8px] tw:pl-[14px] tw:transition-[border-color,box-shadow] tw:duration-150 tw:focus-within:[border-color:var(--cta)] tw:focus-within:shadow-[0_0_0_3px_rgba(203,170,203,0.25)]">
         {files.length > 0 ? (
           <ul className="ai-chat-files tw:m-0 tw:p-0 tw:list-none tw:flex tw:flex-wrap tw:gap-[6px]">
             {files.map((file) => (

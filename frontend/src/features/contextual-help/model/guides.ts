@@ -7,8 +7,10 @@ export interface HelpStep {
   reveal?: string | string[];
   revealAlways?: boolean;
   anchor?: string;
-  placement?: 'below-end' | 'right-start';
+  placement?: 'below-end' | 'right-start' | 'inside-bottom-end';
+  preferredWidth?: number;
   optional?: boolean;
+  scrollTarget?: boolean;
   /** Только эти элементы доступны для действий пользователя во время шага. */
   interactive?: string;
 }
@@ -255,39 +257,75 @@ export const helpGuides = {
     ],
   },
   dnd: {
-    label: 'Drag & Drop',
+    label: 'Конструктор курса',
     steps: [
       {
         title: 'Подготовьте курс',
-        text: 'Здесь задаются название, описание и сложность курса. Нажмите «Дальше» — мы откроем учебный холст. Заполнять форму и создавать курс для знакомства не нужно.',
+        text: 'Сначала задайте название, описание и сложность курса. На пустом полотне нажмите «Загрузить материал» или перетащите документ. Дальше мы покажем работу с курсом на учебном примере. Когда вы закроете обучение, вернётся ваш черновик.',
         target: '.dnd-start-form, .dnd-topbar',
+        action: '[data-help-dnd-end]',
         waitForTarget: true,
       },
       {
-        title: 'Загрузите материалы',
-        text: 'Это учебный холст с примерами. В рабочем конструкторе документы можно загрузить через «Материалы» или перетащить на полотно. Ваш черновик останется без изменений.',
-        target: '.dnd-palette',
-        action: '[data-help-dnd-start]',
-        reveal: [
-          '.dnd-topbar [data-help="canvas-mode"][aria-pressed="false"]',
-          '.dnd-topbar-palette[aria-pressed="false"]',
-        ],
-        waitForTarget: true,
+        title: 'Где найти загруженные документы',
+        text: 'Готовые документы появляются в «Неиспользованных материалах». Ход обработки можно посмотреть в разделе «Материалы» в верхней панели.',
+        target:
+          '.dnd-workspace-trays [aria-label="Неиспользованные материалы"]',
+        action: '[data-help-dnd-action="materials"]',
+        scrollTarget: true,
       },
       {
-        title: 'Соберите первый урок',
-        text: 'Нажмите «Создать урок» в панели материалов или перетащите карточку на полотно. Из двух свободных уроков можно собрать модуль, перетащив один урок на другой. Нажатие на название карточки открывает инспектор.',
-        target: '.dnd-workspace-trays',
+        title: 'Соберите урок',
+        text: 'Нажмите «Создать урок» и выберите один или несколько материалов. На полотне можно также перетащить один материал на другой. В форме задайте название, описание и порядок материалов. Готовый урок появится в панели «Уроки без модуля».',
+        target: '.dnd-create-lesson',
+        action: '[data-help-dnd-action="lesson"]',
+        interactive: '.dnd-create-lesson li[draggable="true"]',
       },
       {
-        title: 'Проверьте структуру',
-        text: 'Откройте настройки узла, проверьте названия и связи. Кнопка «Завершить» помогает найти незавершённые части перед сборкой курса.',
-        target: '.dnd-inspector',
-        reveal: [
-          '.dnd-topbar [aria-label="Настройки курса"]',
-          '.dnd-mobile-menu-trigger[aria-expanded="false"]',
-          '[role="menu"] button',
-        ],
+        title: 'Соберите модуль',
+        text: 'Перетащите один свободный урок на другой или нажмите «Создать модуль». Кнопка подходит и для одного урока. Назовите модуль и проверьте состав и порядок уроков в форме.',
+        target: '.dnd-create-module',
+        action: '[data-help-dnd-action="module"]',
+      },
+      {
+        title: 'Перемещайтесь по полотну',
+        text: 'Попробуйте сдвинуть полотно за пустое место и переставить модуль за шапку. Порядок курса при этом сохраняется. Если открыт список, переключитесь на полотно в верхней панели. Масштаб и мини-карта доступны справа внизу.',
+        target:
+          '.is-mode-canvas [data-help="dnd-zoom"], .is-mode-list .dnd-main',
+        action: '[data-help-dnd-action="workspace"]',
+        interactive:
+          '.dnd-canvas .react-flow__pane, .dnd-canvas .dnd-module-head, [data-help="dnd-zoom"], .dnd-minimap, .dnd-topbar [data-help="canvas-mode"]',
+      },
+      {
+        title: 'Перенесите урок',
+        text: 'Возьмите карточку урока и перенесите её в модуль, между уроками или в «Уроки без модуля». Проверьте место назначения и подтвердите перенос. «Отмена» вернёт карточку на прежнее место. В списке можно выбрать урок кнопкой и указать место назначения.',
+        target: '.dnd-confirm-dialog',
+        action: '[data-help-dnd-action="move"]',
+      },
+      {
+        title: 'Откройте редактор урока',
+        text: 'В меню карточки выберите «Редактировать контент». Здесь можно изменить описание, посмотреть материалы и отредактировать блоки. Панель растягивается за верхний или левый край и за верхний левый угол.',
+        target: '.dnd-lesson-editor',
+        action: '[data-help-dnd-action="editor"]',
+        interactive:
+          '.dnd-lesson-editor [data-help="dnd-editor-resize"], .dnd-lesson-editor .lesson-editor-block-select',
+      },
+      {
+        title: 'Посмотрите ИИ-редактор блока',
+        text: 'На примере открыт чат для выбранного блока. В рабочем курсе откройте нужный блок, нажмите «ИИ-редактор» и опишите правку. Предложение можно применить или отклонить.',
+        target:
+          '.dnd-lesson-editor .lesson-ai-composer .ai-chat-composer-field',
+        anchor: '.dnd-lesson-editor',
+        placement: 'inside-bottom-end',
+        preferredWidth: 380,
+        action: '[data-help-dnd-action="ai"]',
+      },
+      {
+        title: 'Проверьте порядок курса',
+        text: 'В «Порядке курса» переставляйте модули в той последовательности, которую увидят учащиеся. Затем воспользуйтесь просмотром курса и кнопкой «Завершить» в верхней панели. Нажмите «Готово», чтобы вернуться к своему черновику.',
+        target: '.dnd-course-order',
+        preferredWidth: 380,
+        action: '[data-help-dnd-action="order"]',
       },
     ],
   },
