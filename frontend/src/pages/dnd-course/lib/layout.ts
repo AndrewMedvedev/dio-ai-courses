@@ -33,12 +33,6 @@ export function moduleHeight(lessonCount: number): number {
   return MODULE_LAYOUT.header + lessonsHeight + MODULE_LAYOUT.footer;
 }
 
-export function collapsedModuleHeight(lessonCount: number): number {
-  return (
-    MODULE_LAYOUT.header + Math.min(lessonCount, 3) * 30 + MODULE_LAYOUT.footer
-  );
-}
-
 export function lessonOffsetInModule(index: number): XY {
   return {
     x: (MODULE_LAYOUT.width - NODE_SIZE.lesson.width) / 2,

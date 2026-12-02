@@ -35,16 +35,15 @@ export const NODE_SIZE: Record<
 > = {
   course: { width: 400, height: 330 },
   material: { width: 350, height: 178 },
-  lesson: { width: 344, height: 62 },
+  lesson: { width: 400, height: 74 },
   upload: { width: 350, height: 134 },
 };
 
 export const MODULE_LAYOUT = {
-  width: 368,
-  header: 78,
-  lessonGap: 8,
-  padding: 12,
-  footer: 52,
+  width: 432,
+  header: 88,
+  lessonGap: 10,
+  footer: 58,
 };
 
 export const COLUMN_X: Record<

@@ -7,6 +7,8 @@ import {
   EMPTY_COURSE_FORM,
   INTERRUPTED_UPLOAD_MESSAGE,
   LEGACY_DRAFT_KEY,
+  MODULE_LAYOUT,
+  NODE_SIZE,
 } from '../config/constants';
 import {
   getFileKind,
@@ -19,6 +21,7 @@ import type { RawApiRecord } from '@/shared/api';
 import type { DndDraft, DndMaterial, DndModule, Viewport } from './types';
 
 const DEFAULT_VIEWPORT: Viewport = { x: 40, y: 40, zoom: 1 };
+const DRAFT_VERSION = 3;
 
 export const EMPTY_DRAFT: DndDraft = {
   course: null,
@@ -33,7 +36,6 @@ export const EMPTY_DRAFT: DndDraft = {
   inspector: { open: false, tab: null },
   onboardingDismissed: false,
   showUsedMaterials: false,
-  inspectorWidths: { normal: 440, wide: 660 },
   celebrated: false,
   filter: null,
   viewMode: null,
@@ -97,15 +99,41 @@ function sanitizeDraft(raw: RawApiRecord): DndDraft {
     .filter((module: RawApiRecord | null) => module?.id)
     .map((module: RawApiRecord) => normalizeModule(module))
     .sort((a: DndModule, b: DndModule) => a.order - b.order);
-  draft.positions =
+  const positions =
     raw.positions && typeof raw.positions === 'object' ? raw.positions : {};
+  draft.positions = positions;
+  if (raw.version === 2) {
+    // Увеличиваем расстояния между модулями вместе с самими карточками.
+    draft.positions = Object.fromEntries(
+      Object.entries(positions).map(([id, value]) => {
+        const { x, y } = asRecord(value);
+        if (
+          !id.startsWith('module:') ||
+          typeof x !== 'number' ||
+          typeof y !== 'number' ||
+          !Number.isFinite(x) ||
+          !Number.isFinite(y)
+        )
+          return [id, value];
+        return [
+          id,
+          {
+            x: Math.round((x * MODULE_LAYOUT.width) / 368),
+            y: Math.round(
+              (y * (NODE_SIZE.lesson.height + MODULE_LAYOUT.lessonGap)) / 70,
+            ),
+          },
+        ];
+      }),
+    );
+  }
   draft.viewport =
     raw.viewport && Number.isFinite(asRecord(raw.viewport).zoom)
       ? raw.viewport
       : DEFAULT_VIEWPORT;
   draft.selectedIds = Array.isArray(raw.selectedIds) ? raw.selectedIds : [];
   draft.inspector = {
-    open: Boolean(asRecord(raw.inspector)?.open),
+    open: false,
     tab: asRecord(raw.inspector)?.tab || null,
   };
   draft.forms = raw.forms && typeof raw.forms === 'object' ? raw.forms : {};
@@ -172,7 +200,7 @@ export function migrateLegacyDraft(legacy: RawApiRecord): DndDraft {
     positions: {},
     activeNodeId,
     inspector: {
-      open: Boolean(activeNodeId),
+      open: false,
       tab: legacy.chatBlockId ? 'ai' : null,
     },
     onboardingDismissed: Boolean(asRecord(legacy.createdCourse)?.id),
@@ -236,7 +264,7 @@ export function saveDraft(
   try {
     storage.setItem(
       `${DRAFT_KEY}:${scope}`,
-      JSON.stringify({ version: 2, ...pickDraft(state) }),
+      JSON.stringify({ version: DRAFT_VERSION, ...pickDraft(state) }),
     );
     return true;
   } catch {

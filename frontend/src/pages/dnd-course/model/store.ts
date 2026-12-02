@@ -58,7 +58,13 @@ import {
   tagsToText,
   WORDS,
 } from '../lib/helpers';
-import { findFreeSlot, freeRects, resolveFreePositions } from '../lib/layout';
+import {
+  findFreeSlot,
+  freeRects,
+  modulesColumn,
+  resolveFreePositions,
+} from '../lib/layout';
+import { freeLessons, serverLessonIds } from '../lib/assembly';
 import { fetchCourseStructure, fetchLessonBlocks } from '../api/server-course';
 import type { RawApiRecord } from '@/shared/api';
 import type {
@@ -139,10 +145,10 @@ const TRANSIENT: DndTransient = {
   announcement: '',
   flash: {},
   focusRequest: null,
-  paletteOpen: true,
+  paletteOpen: false,
   fullscreen: false,
   dropHint: null,
-  dragKind: null,
+  dragCard: null,
 };
 
 export function hasFile(materialId: string): boolean {
@@ -904,7 +910,11 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       const picked = materialIds
         .map((id) => materials.find((item) => item.id === id))
         .filter((item): item is DndMaterial => Boolean(item));
-      if (!picked.length)
+      if (
+        !picked.length ||
+        picked.length !== new Set(materialIds).size ||
+        picked.length !== materialIds.length
+      )
         return { ok: false, reason: 'Выберите готовые материалы.' };
       if (picked.some((item) => item.status === 'uploading'))
         return { ok: false, reason: 'Материал ещё обрабатывается.' };
@@ -915,8 +925,11 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         };
       if (picked.some((item) => item.lessonId))
         return { ok: false, reason: 'Материал уже добавлен в урок.' };
-      if (!materialsToContentBlocks(picked).length)
-        return { ok: false, reason: 'В материале нет текста.' };
+      if (materialsToContentBlocks(picked).length !== picked.length)
+        return {
+          ok: false,
+          reason: 'В одном из выбранных материалов нет текста.',
+        };
       const existing = lessonId
         ? getLessonBlocks(lessons.find((lesson) => lesson.id === lessonId))
             .length
@@ -930,7 +943,10 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       return { ok: true, materials: picked };
     },
 
-    createLessonFromMaterials: (materialIds, { position = null } = {}) => {
+    createLessonFromMaterials: (
+      materialIds,
+      { position = null, title, description } = {},
+    ) => {
       const state = get();
       if (!state.course?.id) return Promise.resolve(null);
       const check = state.validateMaterialsForLesson(materialIds);
@@ -942,8 +958,8 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       const lessonNumber = state.lessons.length + 1;
       const lesson = {
         id: createLocalId('lesson'),
-        title: `Урок ${lessonNumber}`,
-        description: `Материалы урока ${lessonNumber}`,
+        title: title?.trim() || 'Урок ' + lessonNumber,
+        description: description?.trim() || 'Материалы урока ' + lessonNumber,
         order: lessonNumber,
         learningObjectives: [],
         estimatedTimeMinutes: null,
@@ -981,16 +997,22 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         positions: { ...current.positions, [lessonNode]: slot },
         selectedIds: [lessonNode],
         activeNodeId: lessonNode,
-        inspector: { open: true, tab: 'main' },
+        focusRequest: { ids: [lessonNode], at: Date.now() },
+        materialPicker: null,
+        inspector: { open: false, tab: null },
       }));
       flashEdges(
         lesson.materialIds.map(
           (id) => `edge:${nodeId.material(id)}->${lessonNode}`,
         ),
       );
-      toast('success', 'Урок создан. На сервер он попадёт вместе с модулем.');
+      toast('success', 'Урок создан и добавлен в «Уроки без модуля».');
       announce(
-        `${lesson.title} создан из ${countLabel(picked.length, WORDS.material)}.`,
+        'Урок «' +
+          lesson.title +
+          '» создан. Материалов: ' +
+          picked.length +
+          '.',
       );
       return Promise.resolve(lesson.id);
     },
@@ -1258,15 +1280,32 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
     },
 
     // ───────────── Модули ─────────────
-    openModuleDialog: (lessonIds = [], { pick = false } = {}) => {
-      const { modules } = get();
+    openModuleDialog: (lessonIds) => {
+      const {
+        course,
+        confirm,
+        materialPicker,
+        moduleDialog,
+        modules,
+        lessons,
+        pending,
+      } = get();
+      if (!course?.id || confirm || materialPicker || moduleDialog) return;
+      const available = new Set(
+        freeLessons(lessons, modules)
+          .filter((lesson) => !pending[nodeId.lesson(lesson.id)])
+          .map((lesson) => lesson.id),
+      );
+      const picked = [...new Set(lessonIds)];
+      if (!available.size || picked.some((id) => !available.has(id))) return;
       set({
+        inspector: { open: false, tab: null },
+        paletteOpen: false,
         moduleDialog: {
           title: `Модуль ${modules.length + 1}`,
           description: '',
           learningObjectives: '',
-          lessonIds,
-          pick,
+          lessonIds: picked,
           error: '',
         },
       });
@@ -1282,6 +1321,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
     closeModuleDialog: () => {
       if (get().pending['create-module']) return;
       set({ moduleDialog: null });
+      toast('info', 'Создание отменено. Уроки остались на прежних местах.');
     },
 
     submitModuleDialog: async () => {
@@ -1289,9 +1329,22 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       if (!moduleDialog || !course?.id || pending['create-module']) return;
       const title = moduleDialog.title.trim();
       const description = moduleDialog.description.trim();
-      const lessonIds = moduleDialog.lessonIds.filter((id) =>
-        lessons.some((lesson) => lesson.id === id),
+      const available = new Set(
+        freeLessons(lessons, modules).map((lesson) => lesson.id),
       );
+      const lessonIds = [...new Set(moduleDialog.lessonIds)];
+      if (
+        lessonIds.some((id) => !available.has(id) || pending[nodeId.lesson(id)])
+      ) {
+        set({
+          moduleDialog: {
+            ...moduleDialog,
+            error:
+              'Состав курса изменился. Уберите недоступные уроки из списка.',
+          },
+        });
+        return;
+      }
       if (!title || !description) {
         set({
           moduleDialog: {
@@ -1313,7 +1366,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       const learningObjectives = parseObjectives(
         moduleDialog.learningObjectives,
       );
-      const order = modules.length + 1;
+      const order = Math.max(0, ...modules.map((module) => module.order)) + 1;
       setPending('create-module', true);
       lessonIds.forEach((id) => setPending(nodeId.lesson(id), true));
 
@@ -1413,16 +1466,17 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
               : lesson,
           ),
           positions,
-          moduleDialog: failure ? state.moduleDialog : null,
+          focusRequest: { ids: [nodeId.module(module.id)], at: Date.now() },
           selectedIds: [nodeId.module(module.id)],
           activeNodeId: nodeId.module(module.id),
-          inspector: { open: true, tab: 'main' },
+          inspector: { open: false, tab: null },
         };
       });
 
       const orderResults = await sendOrderUpdates(moved, (id) =>
         updateLessonApi(course.id, id, { order: moved.indexOf(id) + 1 }),
       );
+      set({ moduleDialog: null });
       setPending('create-module', false);
       lessonIds.forEach((id) => setPending(nodeId.lesson(id), false));
       flashEdges([`edge:${nodeId.module(module.id)}->course`]);
@@ -1430,15 +1484,6 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       if (failure) {
         const message =
           `Модуль создан, но перенесены не все уроки (${moved.length} из ${lessonIds.length}). ${getApiErrorMessage(failure, '')}`.trim();
-        set((state) => ({
-          moduleDialog: state.moduleDialog
-            ? {
-                ...state.moduleDialog,
-                lessonIds: lessonIds.filter((id) => !moved.includes(id)),
-                error: message,
-              }
-            : null,
-        }));
         toast('warning', message);
         return;
       }
@@ -1455,14 +1500,52 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       );
     },
 
+    parkLesson: (lessonId) => {
+      const state = get();
+      const lesson = state.lessons.find((item) => item.id === lessonId);
+      const source = moduleOfLesson(lessonId, state.modules);
+      const key = nodeId.lesson(lessonId);
+      if (
+        !lesson ||
+        !source ||
+        !state.course?.id ||
+        state.pending[key] ||
+        state.pending['order:' + source.id] ||
+        state.pending[nodeId.module(source.id)]
+      )
+        return false;
+      set((current) => ({
+        modules: current.modules.map((item) =>
+          item.id === source.id
+            ? {
+                ...item,
+                lessonIds: item.lessonIds.filter((id) => id !== lessonId),
+              }
+            : item,
+        ),
+        // Keep the real server parent and ID until the API moves the lesson to another module.
+        lessons: current.lessons.map((item) =>
+          item.id === lessonId
+            ? { ...item, moduleId: item.isLocal ? null : source.id }
+            : item,
+        ),
+        focusRequest: { ids: [key], at: Date.now() },
+      }));
+      get().persistNow();
+      toast('success', 'Урок возвращён в «Уроки без модуля».');
+      return true;
+    },
+
     moveLessonToModule: async (lessonId, targetModuleId, toIndex = null) => {
       const { course, modules, lessons, pending } = get();
       const lesson = lessons.find((item) => item.id === lessonId);
       const target = modules.find((item) => item.id === targetModuleId);
       const lessonKey = nodeId.lesson(lessonId);
       if (!course?.id || !lesson || !target) return false;
-      const source = moduleOfLesson(lessonId, modules);
-      if (source?.id === target.id) {
+      const visibleSource = moduleOfLesson(lessonId, modules);
+      const source =
+        visibleSource ?? modules.find((item) => item.id === lesson.moduleId);
+      if (visibleSource?.id === target.id) {
         return get().reorderLesson(
           target.id,
           lessonId,
@@ -1558,16 +1641,17 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         }
       }
 
-      const previous = { modules, lessons, positions: get().positions };
+      const previousPosition = get().positions[lessonKey];
       const targetIds = [...target.lessonIds];
       const index =
         toIndex === null
           ? targetIds.length
           : Math.max(0, Math.min(toIndex, targetIds.length));
       targetIds.splice(index, 0, lessonId);
-      const sourceIds = source
-        ? source.lessonIds.filter((id) => id !== lessonId)
-        : [];
+      const sourceIds =
+        source && source.id !== target.id
+          ? source.lessonIds.filter((id) => id !== lessonId)
+          : [];
 
       setPending(lessonKey, true);
       setPending(`order:${target.id}`, true);
@@ -1606,7 +1690,34 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       try {
         await assignLessonToModule(lessonId, target.id);
       } catch (error) {
-        set(previous);
+        set((state) => ({
+          modules: state.modules.map((item) =>
+            item.id === target.id
+              ? target
+              : source && item.id === source.id
+                ? source
+                : item,
+          ),
+          lessons: state.lessons.map((item) => {
+            if (item.id === lessonId)
+              return {
+                ...item,
+                moduleId: lesson.moduleId,
+                order: lesson.order,
+              };
+            if (!targetIds.includes(item.id) && !sourceIds.includes(item.id))
+              return item;
+            const previousLesson = lessons.find(
+              (previous) => previous.id === item.id,
+            );
+            return previousLesson
+              ? { ...item, order: previousLesson.order }
+              : item;
+          }),
+          positions: previousPosition
+            ? { ...state.positions, [lessonKey]: previousPosition }
+            : state.positions,
+        }));
         release();
         toast(
           'error',
@@ -1688,13 +1799,6 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       }
     },
 
-    moveLessonBy: (lessonId, delta) => {
-      const module = moduleOfLesson(lessonId);
-      if (!module) return;
-      const index = module.lessonIds.indexOf(lessonId);
-      void get().reorderLesson(module.id, lessonId, index + delta);
-    },
-
     reorderModule: async (moduleId, toIndex) => {
       const { course, modules, pending } = get();
       if (!course?.id || pending['order:modules']) {
@@ -1713,7 +1817,11 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         order: index + 1,
       }));
       const previous = modules;
-      set({ modules: next });
+      const positions = { ...get().positions };
+      for (const { id, x, y } of modulesColumn(modules, positions)) {
+        positions[nodeId.module(id)] = { x, y };
+      }
+      set({ modules: next, positions });
       setPending('order:modules', true);
       try {
         await Promise.all(
@@ -1733,13 +1841,6 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       } finally {
         setPending('order:modules', false);
       }
-    },
-
-    moveModuleBy: (moduleId, delta) => {
-      const ordered = [...get().modules].sort((a, b) => a.order - b.order);
-      const index = ordered.findIndex((item) => item.id === moduleId);
-      if (index < 0) return;
-      void get().reorderModule(moduleId, index + delta);
     },
 
     saveModuleMeta: async (moduleId) => {
@@ -1785,7 +1886,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
     },
 
     deleteModule: async (moduleId) => {
-      const { modules, course } = get();
+      const { modules, lessons, course } = get();
       const module = modules.find((item) => item.id === moduleId);
       const key = nodeId.module(moduleId);
       if (!module || get().pending[key]) return false;
@@ -1793,7 +1894,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       try {
         await deleteModuleApi(moduleId);
         // На сервере уроки удаляются вместе с модулем (каскад), поэтому убираем их и здесь.
-        const removedLessons = new Set(module.lessonIds);
+        const removedLessons = new Set(serverLessonIds(module, lessons));
         const remaining = [...modules]
           .filter((item) => item.id !== moduleId)
           .sort((a, b) => a.order - b.order)
@@ -1874,6 +1975,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
     openInspector: (id, tab = null) =>
       set((state) => ({
         activeNodeId: id,
+        paletteOpen: false,
         inspector: {
           open: true,
           tab: tab || (state.activeNodeId === id ? state.inspector.tab : null),
@@ -1918,34 +2020,26 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
     setViewMode: (viewMode) => set({ viewMode }),
     setPaletteOpen: (paletteOpen) => set({ paletteOpen }),
     setDropHint: (dropHint) => set({ dropHint }),
-    setDragKind: (dragKind) => set({ dragKind }),
+    setDragCard: (dragCard) => set({ dragCard }),
     requestFocus: (ids) => set({ focusRequest: { ids, at: Date.now() } }),
-    dismissOnboarding: () => set({ onboardingDismissed: true }),
-    setInspectorWidth: (kind, width) =>
-      set((state) => ({
-        inspectorWidths: {
-          ...(state.inspectorWidths || {}),
-          [kind]: Math.round(width),
-        },
-      })),
     toggleFullscreen: () => set((state) => ({ fullscreen: !state.fullscreen })),
-    toggleUsedMaterials: () =>
-      set((state) => ({ showUsedMaterials: !state.showUsedMaterials })),
-    restartOnboarding: () => set({ onboardingDismissed: false }),
     markCelebrated: () => set({ celebrated: true }),
 
-    openMaterialPicker: () => set({ materialPicker: { selected: [] } }),
+    openMaterialPicker: (materialIds) =>
+      set({
+        inspector: { open: false, tab: null },
+        paletteOpen: false,
+        materialPicker: {
+          selected: materialIds,
+          title: 'Урок ' + (get().lessons.length + 1),
+          description: '',
+        },
+      }),
     closeMaterialPicker: () => set({ materialPicker: null }),
-    toggleMaterialPick: (id) =>
+    updateMaterialPicker: (patch) =>
       set((state) =>
         state.materialPicker
-          ? {
-              materialPicker: {
-                selected: state.materialPicker.selected.includes(id)
-                  ? state.materialPicker.selected.filter((item) => item !== id)
-                  : [...state.materialPicker.selected, id],
-              },
-            }
+          ? { materialPicker: { ...state.materialPicker, ...patch } }
           : {},
       ),
 
@@ -2032,9 +2126,14 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
 });
 
 /** Временный холст обучения: исходный черновик не сохраняется и не меняется. */
-export function beginDndTutorial() {
+export const DND_TUTORIAL_COURSE_ID = 'tutorial-course';
+
+export function beginDndTutorial(viewMode: 'canvas' | 'list' = 'canvas') {
   const snapshot = useDndCourseStore.getState();
   const scope = activeScope;
+  const unsavedLessonIds = [...contentTimers.keys()];
+  contentTimers.forEach((timer) => window.clearTimeout(timer));
+  contentTimers.clear();
   window.clearTimeout(persistTimer);
   snapshot.persistNow();
   tutorialActive = true;
@@ -2043,27 +2142,27 @@ export function beginDndTutorial() {
     ...TRANSIENT,
     hydrated: true,
     onboardingDismissed: true,
-    viewMode: 'canvas',
+    viewMode,
     course: {
-      id: 'tutorial-course',
+      id: DND_TUTORIAL_COURSE_ID,
       title: 'Учебный курс',
       description: 'Пример структуры курса. Обучение не сохраняет изменения.',
       difficulty: 'beginner',
       tags: [],
     },
-    materials: [
-      {
-        id: 'tutorial-material',
-        fileName: 'Введение.pdf',
+    materials: ['Введение.pdf', 'Разбор примеров.md'].map(
+      (fileName, index) => ({
+        id: `tutorial-material-${index + 1}`,
+        fileName,
         size: 1024,
-        number: 1,
+        number: index + 1,
         status: 'ready',
         markdown: 'Материалы первого урока',
         proposal: null,
         error: '',
         lessonId: null,
-      },
-    ],
+      }),
+    ),
     lessons: [
       {
         id: 'tutorial-lesson',
@@ -2072,11 +2171,25 @@ export function beginDndTutorial() {
         order: 1,
         learningObjectives: [],
         estimatedTimeMinutes: 10,
-        contentBlocks: [],
+        contentBlocks: [
+          {
+            content_type: 'text',
+            md_content:
+              '## Знакомство с темой\n\nРазберите пример и сформулируйте первый вопрос.',
+          },
+        ],
         materialIds: [],
         moduleId: 'tutorial-module',
         isLocal: true,
       },
+      ...['Разбор примеров', 'Практическое задание'].map((title, index) =>
+        normalizeLesson({
+          id: `tutorial-free-lesson-${index + 1}`,
+          title,
+          description: title,
+          isLocal: true,
+        }),
+      ),
     ],
     modules: [
       {
@@ -2087,11 +2200,24 @@ export function beginDndTutorial() {
         learningObjectives: [],
         lessonIds: ['tutorial-lesson'],
       },
+      normalizeModule({
+        id: 'tutorial-module-2',
+        title: 'Практика',
+        description: 'Закрепление материала',
+        order: 2,
+      }),
     ],
   });
   return () => {
     window.clearTimeout(persistTimer);
-    if (activeScope === scope) useDndCourseStore.setState(snapshot, true);
+    const sameScope = activeScope === scope;
+    if (sameScope) useDndCourseStore.setState(snapshot, true);
     tutorialActive = false;
+    if (sameScope) {
+      for (const id of unsavedLessonIds) {
+        const lesson = snapshot.lessons.find((item) => item.id === id);
+        if (lesson) snapshot.setLessonContent(id, lesson.contentBlocks);
+      }
+    }
   };
 }
