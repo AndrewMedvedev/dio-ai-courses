@@ -137,7 +137,7 @@ export function getProblems(state: SelectorState): Problem[] {
       id: `form:${key}`,
       nodeId: key,
       severity: 'warning',
-      text: 'Есть несохранённые изменения в инспекторе',
+      text: 'Не все изменения сохранены',
     }),
   );
   if (stats.uploadingMaterials > 0 || hasBlockingPending(state)) {
@@ -171,7 +171,7 @@ export function getNextTask(state: SelectorState): string {
   if (stats.unassignedLessons > 0) return 'Добавьте урок в модуль';
   if (stats.emptyModules > 0 || stats.errorMaterials > 0)
     return 'Проверьте структуру курса';
-  return 'Курс готов к завершению';
+  return 'Можно открыть предпросмотр';
 }
 
 export function canFinish(state: SelectorState): boolean {

@@ -151,7 +151,7 @@ export function CreatorTrainingView() {
     return (
       <article className="tw:max-w-[860px] tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:p-[36px] tw:max-760:p-[24px]">
         <p className="tw:mt-0 tw:mb-[24px] tw:text-[12px] tw:font-bold tw:uppercase tw:text-(--progress-done)">
-          Обучение пройдено
+          Знакомство завершено
         </p>
         <h2 className="tw:text-[30px] tw:leading-[1.4] tw:[font-family:Unbounded,sans-serif]">
           Вы готовы к своему курсу
@@ -227,7 +227,7 @@ export function CreatorTrainingView() {
         >
           <header className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[12px] tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:px-[22px] tw:py-[18px]">
             <h2 className="tw:m-0 tw:text-[20px] tw:[font-family:Unbounded,sans-serif]">
-              Чат-конструктор
+              Создание курса с ИИ
             </h2>
             <span className="tw:text-[12px] tw:text-(--eyebrow)">
               Знакомство · без запросов к ИИ
@@ -277,7 +277,7 @@ export function CreatorTrainingView() {
                       setConfirmOpen(true);
                     }}
                   >
-                    Проверить и запустить
+                    Проверить описание
                   </ChatButton>
                 </div>
               )}
@@ -433,11 +433,11 @@ export function CreatorTrainingView() {
           setCourseReady(true);
           setConfirmOpen(false);
         }}
-        title="Запустить генерацию курса?"
-        eyebrow="Проверьте перед запуском"
+        title="Открыть пробный курс?"
+        eyebrow="Быстрый старт"
         className="tw:my-auto tw:w-[min(740px,100%)]!"
-        description="В знакомстве откроется подготовленный курс. ИИ не вызывается."
-        confirmLabel="Подтвердить и запустить"
+        description="Откроется готовый пример. В этом режиме мы не обращаемся к ИИ."
+        confirmLabel="Открыть пробный курс"
         size="lg"
       >
         <h3 className="tw:text-[22px]">{answers[0]}</h3>

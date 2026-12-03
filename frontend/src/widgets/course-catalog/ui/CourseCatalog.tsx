@@ -32,9 +32,9 @@ export interface CourseCatalogProps {
 }
 
 export function CourseCatalog({
-  title = 'Рейтинг курсов, созданных в AI Course Lab',
-  intro = 'Выбирайте готовые программы по разным темам, смотрите оценки сообщества и начинайте обучение сразу.',
-  emptyMessage = 'Курсы пока не найдены.',
+  title = 'Каталог',
+  intro = 'Найдите готовый курс по теме или уровню подготовки.',
+  emptyMessage = 'В каталоге пока нет курсов.',
   showCreateCta = true,
   coursesData,
   openCourse,
@@ -191,7 +191,7 @@ export function CourseCatalog({
             <div className={panelClass}>
               <p className="tw:mt-0">
                 {hasFilters
-                  ? 'По выбранным условиям курсы не найдены.'
+                  ? 'Курсы не найдены. Измените запрос или сбросьте фильтры.'
                   : emptyMessage}
               </p>
               {hasFilters && (

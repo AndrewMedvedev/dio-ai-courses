@@ -61,7 +61,7 @@ export function printLessonSummary({
       <h2>Конспект урока</h2>
     </header>
     <pre>${escapeHtml(lessonContent)}</pre>
-    <footer>Создано в AI Course Lab</footer>
+    <footer>Создано в Ai Course Lab</footer>
     <script>window.addEventListener("load", () => window.print());</script>
   </body>
 </html>`);

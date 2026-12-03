@@ -350,7 +350,7 @@ void test('practice: draft, result and AI feedback survive remount and storage h
   let page = await render(
     <LessonPracticeAgent moduleId="module" lessonId="practice-1" />,
   );
-  await click(button(page, 'Подготовить задание'));
+  await click(button(page, 'Получить задание'));
   act(() => {
     (
       page.root.findByType('textarea').props.onChange as (
@@ -376,7 +376,7 @@ void test('practice: draft, result and AI feedback survive remount and storage h
   assert.equal(page.root.findByType('textarea').props.value, 'print(42)');
   assert.equal(calls.length, 3);
   assert.equal(button(page, 'Отправлено').props.disabled, true);
-  await click(button(page, 'Новое задание'));
+  await click(button(page, 'Получить новое задание'));
   assert.equal(page.root.findByType('textarea').props.value, '');
   assert.doesNotMatch(JSON.stringify(page.toJSON()), /Решение верное/);
   assert.equal(calls.length, 4);
@@ -387,7 +387,7 @@ void test('test: selected answers and checked result restore from localStorage',
   let page = await render(
     <LessonTestAgent moduleId="module" lessonId="test-1" />,
   );
-  await click(button(page, 'Подготовить вопросы'));
+  await click(button(page, 'Получить вопросы'));
   act(() => {
     (page.root.findAllByType('input')[0].props.onChange as () => void)();
   });
@@ -401,7 +401,7 @@ void test('test: selected answers and checked result restore from localStorage',
   page = await render(
     <LessonTestAgent moduleId="module" lessonId="test-restored" />,
   );
-  assert.equal(button(page, 'Тест сдан').props.disabled, true);
+  assert.equal(button(page, 'Зачтено').props.disabled, true);
   assert.equal(calls.length, 3);
   await unmount(page);
 });
@@ -418,7 +418,7 @@ void test('late response stays with its original lesson, request is not duplicat
   let request!: Promise<void>;
   act(() => {
     request = (
-      button(page, 'Подготовить задание').props.onClick as () => Promise<void>
+      button(page, 'Получить задание').props.onClick as () => Promise<void>
     )();
   });
   await unmount(page);
@@ -482,18 +482,18 @@ void test('practice drafts are isolated by account and organization', async () =
   const page = await render(
     <LessonPracticeAgent moduleId="module" lessonId="isolation" />,
   );
-  await click(button(page, 'Подготовить задание'));
+  await click(button(page, 'Получить задание'));
   act(() => {
     useSessionStore.setState({ user: { id: 'student-b' } });
   });
-  assert.ok(button(page, 'Подготовить задание'));
+  assert.ok(button(page, 'Получить задание'));
   act(() => {
     useSessionStore.setState({
       user: { id: 'student-a' },
       organizationId: 'org-b',
     });
   });
-  assert.ok(button(page, 'Подготовить задание'));
+  assert.ok(button(page, 'Получить задание'));
   act(() => {
     useSessionStore.setState({ organizationId: 'org-a' });
   });
@@ -2037,7 +2037,7 @@ void test('lesson preflight blocks a paid check on 404 and retains the typed sol
     <LessonPracticeAgent moduleId="module" lessonId="preflight" />
   );
   let page = await render(element);
-  await click(button(page, 'Подготовить задание'));
+  await click(button(page, 'Получить задание'));
   act(() => {
     (
       page.root.findByType('textarea').props.onChange as (

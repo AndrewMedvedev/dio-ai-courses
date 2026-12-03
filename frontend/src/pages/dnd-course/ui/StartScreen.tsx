@@ -45,7 +45,7 @@ export function StartScreen() {
     >
       <div className="dnd-start-intro tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
         <span className="dnd-eyebrow tw:inline-block tw:mb-[10px] tw:text-(--dnd-secondary-ink) tw:text-[0.78rem] tw:font-[800] tw:tracking-[0.12em] tw:uppercase tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
-          Drag &amp; Drop курс
+          Конструктор
         </span>
         <h1
           className="tw:mt-[24px] tw:mb-[20px] tw:text-[28px]! tw:leading-[1.35] tw:[font-family:Unbounded,sans-serif]!"

@@ -21,7 +21,7 @@ export function Footer({
             className="logo tw:inline-flex tw:flex-col tw:text-(--muted) tw:[text-decoration:none] tw:hover:text-(--accent)"
           >
             <span className="logo-main tw:text-[clamp(1rem,_1.25vw,_1.2rem)] tw:text-(--text) tw:whitespace-nowrap tw:[font-family:'Unbounded',_sans-serif]">
-              AI Course Lab
+              Ai Course Lab
             </span>
             <span className="logo-sub tw:mt-[4px] tw:text-[clamp(0.62rem,_0.75vw,_0.74rem)] tw:tracking-[0.06em] tw:uppercase tw:text-(--muted) tw:whitespace-nowrap">
               обучение, созданное под вас
@@ -79,7 +79,7 @@ export function Footer({
         </div>
       </div>
       <div className="container footer-bottom tw:relative tw:z-[1] tw:w-[min(1360px,_96vw)] tw:max-w-[100%] tw:m-[0_auto] tw:p-[16px_0_28px] tw:flex tw:justify-between tw:gap-[16px] tw:text-(--muted) tw:text-[0.76rem] tw:[border-top:1px_solid_rgba(var(--accent-rgb),_0.2)] tw:max-760:flex-col tw:max-760:items-start tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)]">
-        <span>© 2026 AI Course Lab</span>
+        <span>© 2026 Ai Course Lab</span>
         <span>Курсы нового поколения</span>
       </div>
     </footer>

@@ -288,12 +288,11 @@ export function BlockPage({
                     {selectedCourse.title}
                   </p>
                   <p className="course-details-text tw:m-[12px_0_0] tw:text-(--muted)">
-                    {selectedBlock.description ||
-                      'Детальный блок курса с уроками и практикой. Используйте этот экран как тестовые данные для сценариев проваливания в контент.'}
+                    {selectedBlock.description || 'У модуля пока нет описания.'}
                   </p>
                   {(selectedBlock.learningObjectives?.length ?? 0) > 0 && (
                     <div className="course-objectives-block tw:mt-[16px] tw:p-[14px] tw:rounded-[14px] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.26)] tw:[background:rgba(var(--accent-rgb),_0.07)] tw:[&_h3]:m-[0_0_10px] tw:[&_h3]:[font-family:'Unbounded',_sans-serif] tw:[&_h3]:text-[0.92rem] tw:[&_ul]:m-[0] tw:[&_ul]:pl-[18px] tw:[&_ul]:grid tw:[&_ul]:gap-[7px] tw:[&_ul]:text-(--muted) tw:[&_ul]:text-[0.9rem] tw:[&_ul]:leading-[1.45]">
-                      <h3>Цели блока</h3>
+                      <h3>Цели модуля</h3>
                       <ul>
                         {selectedBlock.learningObjectives?.map(
                           (objective, index) => (
@@ -307,7 +306,7 @@ export function BlockPage({
                   )}
                   <div className="block-progress-wrap tw:m-[14px_0_0]">
                     <div className="block-progress-head tw:flex tw:justify-between tw:items-center tw:gap-[12px] tw:text-[0.88rem] tw:text-(--muted) tw:[&_strong]:text-(--ink-accent)">
-                      <span>Прогресс блока</span>
+                      <span>Прогресс модуля</span>
                       <strong>
                         {completedInBlock}/{totalItemsInBlock} •{' '}
                         {blockProgressPercent}%

@@ -134,7 +134,7 @@ export function isGenerationCourseStatus(status: unknown): boolean {
 
 export function getStatusErrorMessage(rawError: unknown): string {
   const error = rawError as { status?: number } | null;
-  if (error?.status === 401) return 'Сессия истекла. Войдите заново.';
+  if (error?.status === 401) return 'Войдите снова, чтобы продолжить.';
   if (error?.status === 403) {
     return 'Недостаточно прав для проверки статуса генерации курса.';
   }

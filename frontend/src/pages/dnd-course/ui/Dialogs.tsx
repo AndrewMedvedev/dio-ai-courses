@@ -243,7 +243,7 @@ export function CourseOrderDialog({ onClose }: { onClose: () => void }) {
   const ordered = [...modules].sort((a, b) => a.order - b.order);
   return (
     <Modal
-      title="Порядок курса"
+      title="Порядок модулей"
       className="dnd-course-order"
       dimBackdrop={false}
       description="Этот порядок увидят учащиеся."
@@ -316,7 +316,7 @@ export function FinishDialog({
 
   return (
     <Modal
-      title={blocking ? 'Структура ещё не готова' : 'Курс готов'}
+      title={blocking ? 'Что нужно исправить' : 'Можно открыть предпросмотр'}
       onClose={close}
       closeDisabled={busy}
       size="md"
@@ -342,7 +342,7 @@ export function FinishDialog({
               ? 'Открываем курс…'
               : error
                 ? 'Повторить'
-                : 'Завершить и посмотреть курс'}
+                : 'Открыть предпросмотр'}
           </button>
         </>
       }

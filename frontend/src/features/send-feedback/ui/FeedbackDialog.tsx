@@ -153,7 +153,7 @@ export function FeedbackDialog({ onClose }: FeedbackDialogProps) {
           : status === 429
             ? 'Можно оставить не более 3 отзывов за сутки. Попробуйте позже.'
             : status === 401
-              ? 'Сессия истекла. Войдите в аккаунт, чтобы отправить отзыв.'
+              ? 'Войдите снова, чтобы отправить отзыв.'
               : status === 422
                 ? 'Проверьте корректность заполнения полей.'
                 : status && status < 500
@@ -251,7 +251,7 @@ export function FeedbackDialog({ onClose }: FeedbackDialogProps) {
               Спасибо за обратную связь!
             </h3>
             <p className="tw:m-0 tw:text-(--muted) tw:text-[16px] tw:leading-[24px]">
-              Ваш отзыв отправлен. Он поможет нам сделать AI Course Lab удобнее.
+              Ваш отзыв отправлен. Он поможет нам сделать Ai Course Lab удобнее.
             </p>
           </div>
         ) : (
@@ -281,7 +281,7 @@ export function FeedbackDialog({ onClose }: FeedbackDialogProps) {
               aria-describedby={`${formId}-rating-hint`}
             >
               <legend className="tw:p-0 tw:text-[14px] tw:font-[600] tw:leading-[21px]">
-                Как вам AI Course Lab?
+                Как вам Ai Course Lab?
               </legend>
               <div
                 className="tw:flex tw:gap-[8px] tw:mt-[8px]"

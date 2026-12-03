@@ -738,9 +738,9 @@ export function CourseViewer({
           selectedLesson={selectedLesson}
         />
         <section className="container section course-viewer course-enrollment-view tw:relative tw:z-[1] tw:flex tw:w-full tw:min-w-0 tw:flex-col tw:gap-[24px] tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:p-[28px] tw:max-760:p-[20px]">
-          <SectionTop label="Метрики курса" title="Доступ ограничен" />
+          <SectionTop label="Статистика курса" title="Доступ ограничен" />
           <article className="glass-card course-viewer-error tw:border-(--glass-border) tw:border-solid tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[border-width:1px] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:[.course-viewer_&]:[background:var(--glass-bg)] tw:[.course-viewer_&]:[backdrop-filter:var(--glass-backdrop)] tw:[.course-viewer_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:dark:[*_&]:[background:rgba(89,_56,_16,_0.36)] tw:no-backdrop-filter:[.course-viewer_&]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[.course-viewer_&]:[background:var(--glass-fallback-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[.course-viewer_&]:[&::after]:[content:none] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
-            Для просмотра метрик нужны права управления курсом.
+            Для просмотра статистики нужны права управления курсом.
           </article>
         </section>
       </>
@@ -772,8 +772,8 @@ export function CourseViewer({
               </h2>
               <p className="tw:mt-[8px] tw:m-[0] tw:max-w-[100%] tw:wrap-anywhere tw:text-(--muted) tw:text-[1rem] tw:leading-[1.72] tw:tracking-[0.012em]">
                 {isAuthenticated
-                  ? 'Вы можете смотреть информацию о курсе, но для открытия модулей, уроков, теории, практики и ИИ-ментора нужны дополнительные права.'
-                  : 'Вы можете смотреть информацию о курсе без авторизации. Войдите, чтобы получить доступ к прохождению курса.'}
+                  ? 'Вы можете смотреть информацию о курсе. Для доступа к урокам, заданиям и ИИ-помощнику нужны дополнительные права.'
+                  : 'Войдите, чтобы начать обучение.'}
               </p>
             </div>
             {(!isAuthenticated || canUpdateCourse) && (
@@ -805,7 +805,7 @@ export function CourseViewer({
                       className="btn btn-solid tw:p-[12px_20px] tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:border-solid tw:border-(--cta) tw:font-[700] tw:tracking-[0.01em] tw:text-(--text-solid) tw:[.generated-course-enroll-card_&]:whitespace-normal tw:[.generated-course-enroll-card_&]:min-w-[0] tw:[.generated-course-enroll-card_&]:flex-[0_1_auto] tw:[.generated-course-enroll-card_&]:max-w-[100%] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:var(--cta)] tw:hover:[transform:translateY(-1px)]"
                       onClick={openCourseMetrics}
                     >
-                      Посмотреть метрики
+                      Открыть статистику
                     </button>
                   </>
                 )}
@@ -841,8 +841,7 @@ export function CourseViewer({
                 Содержимое курса закрыто
               </h2>
               <p className="tw:mt-[8px] tw:m-[0] tw:max-w-[100%] tw:wrap-anywhere tw:text-(--muted) tw:text-[1rem] tw:leading-[1.72] tw:tracking-[0.012em]">
-                Запишитесь на курс, чтобы открыть модули, уроки, теорию,
-                практику и ИИ-ментора.
+                Запишитесь на курс, чтобы открыть уроки, задания и ИИ-помощника.
               </p>
             </div>
             <div className="generated-course-actions generated-course-edit-actions tw:flex tw:flex-wrap tw:gap-[10px] tw:justify-end tw:max-w-[100%] tw:min-w-[0] tw:self-center tw:max-980:justify-start tw:[&_.btn]:min-w-[190px]">
@@ -868,7 +867,7 @@ export function CourseViewer({
                     className="btn btn-solid tw:p-[12px_20px] tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:border-solid tw:border-(--cta) tw:font-[700] tw:tracking-[0.01em] tw:text-(--text-solid) tw:[.generated-course-enroll-card_&]:whitespace-normal tw:[.generated-course-edit-actions_&]:min-w-[190px] tw:[.generated-course-enroll-card_&]:min-w-[0] tw:[.generated-course-enroll-card_&]:flex-[0_1_auto] tw:[.generated-course-enroll-card_&]:max-w-[100%] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:var(--cta)] tw:hover:[transform:translateY(-1px)]"
                     onClick={openCourseMetrics}
                   >
-                    Посмотреть метрики
+                    Открыть статистику
                   </button>
                 </>
               )}
@@ -948,7 +947,7 @@ export function CourseViewer({
                     className={courseActionClass}
                     onClick={openCourseMetrics}
                   >
-                    Посмотреть метрики
+                    Открыть статистику
                   </button>
                 </>
               )}
@@ -961,7 +960,7 @@ export function CourseViewer({
   }
 
   const sectionLabel = isMetricsMode
-    ? 'Метрики курса'
+    ? 'Статистика курса'
     : selectedLesson
       ? 'Урок'
       : selectedBlock
