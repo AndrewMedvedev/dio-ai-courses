@@ -26,6 +26,7 @@ import {
   EMPTY_COURSE,
 } from '@/entities/course';
 import { CourseViewer } from '@/pages/course-view';
+import { HomePage } from '@/pages/home';
 import {
   getResumeLessonId,
   useCourseProgress,
@@ -207,6 +208,38 @@ async function unmount(renderer: ReactTestRenderer) {
   act(() => renderer.unmount());
   await tick();
 }
+
+void test('home links guests to the sample lesson and shows author tools only with permission', async () => {
+  for (const [isAuthenticated, canCreateCourse] of [
+    [false, false],
+    [true, false],
+    [true, true],
+  ]) {
+    const page = await render(
+      <MemoryRouter>
+        <HomePage
+          openCreator={() => {}}
+          openCourses={() => {}}
+          isAuthenticated={isAuthenticated}
+          canReadCourse
+          canCreateCourse={canCreateCourse}
+        />
+      </MemoryRouter>,
+    );
+    const links = page.root
+      .findAllByType('a')
+      .map((link) => String(link.props.href));
+    assert.ok(
+      links.includes('/quick-start/training?training=creator&lesson=1&start=1'),
+    );
+    assert.equal(links.includes('/login'), !isAuthenticated);
+    assert.equal(links.includes('/my-courses'), isAuthenticated);
+    assert.equal(links.includes('/drag-and-drop-course'), canCreateCourse);
+    assert.equal(Boolean(button(page, 'Создать с ИИ')), canCreateCourse);
+    assert.ok(button(page, 'Открыть каталог'));
+    await unmount(page);
+  }
+});
 
 const mediaUserId = '11111111-1111-4111-8111-111111111111';
 const mediaUploadId = '22222222-2222-4222-8222-222222222222';

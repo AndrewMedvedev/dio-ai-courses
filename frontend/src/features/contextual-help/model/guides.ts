@@ -7,7 +7,7 @@ export interface HelpStep {
   reveal?: string | string[];
   revealAlways?: boolean;
   anchor?: string;
-  placement?: 'below-end' | 'right-start' | 'inside-bottom-end';
+  placement?: 'above-end' | 'below-end' | 'right-start' | 'inside-bottom-end';
   preferredWidth?: number;
   optional?: boolean;
   scrollTarget?: boolean;
@@ -294,11 +294,20 @@ export const helpGuides = {
       },
       {
         title: 'Как перемещать модули',
-        text: 'Чтобы сдвинуть рабочую область, потяните за пустое место. Чтобы переставить модуль, потяните за его заголовок. Новый порядок сохранится автоматически. Масштаб и мини-карта — справа внизу.',
-        target: '[data-help="dnd-zoom"]',
+        text: 'Чтобы сдвинуть рабочую область, потяните за пустое место. Чтобы переставить модуль, потяните за его заголовок. Новый порядок сохранится автоматически.',
+        target: '.dnd-canvas .dnd-module-head',
         action: '[data-help-dnd-action="workspace"]',
         interactive:
-          '.dnd-canvas .react-flow__pane, .dnd-canvas .dnd-module-head, [data-help="dnd-zoom"], .dnd-minimap',
+          '.dnd-canvas .react-flow__pane, .dnd-canvas .dnd-module-head',
+      },
+      {
+        title: 'Масштаб и мини-карта',
+        text: 'Кнопки «+» и «−» справа внизу меняют масштаб. Над ними находится мини-карта: она показывает, какую часть курса вы видите. Если карта скрыта, нажмите значок карты справа от кнопок масштаба.',
+        target: '[data-help="dnd-zoom"]',
+        anchor: '.dnd-minimap',
+        placement: 'above-end',
+        action: '[data-help-dnd-action="workspace"]',
+        interactive: '[data-help="dnd-zoom"], .dnd-minimap',
       },
       {
         title: 'Перенесите урок',

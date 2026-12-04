@@ -276,6 +276,7 @@ function AppContent() {
   const {
     accessToken,
     arePermissionsLoaded,
+    isAuthenticated,
     canCreateCourse,
     canOpenCourse,
     canBrowseCourses,
@@ -1855,6 +1856,7 @@ function AppContent() {
                   <HomePage
                     openCreator={openCreator}
                     openCourses={openCourses}
+                    isAuthenticated={isAuthenticated}
                     canCreateCourse={canCreateCourse}
                     canReadCourse={canBrowseCourses}
                   />
