@@ -3,11 +3,11 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
+from ddf.domain.vo.email import Email
 from pydantic import BaseModel, ConfigDict, EmailStr, field_validator
 from pydantic.alias_generators import to_camel
 
 from src.courses.domain.enrollment.vo import MemberRole
-from src.shared.domain.vo import Email
 
 
 class InvitationCreateDTO(BaseModel):

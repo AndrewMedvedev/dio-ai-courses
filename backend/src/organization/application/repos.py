@@ -2,6 +2,9 @@ from typing import Protocol
 
 from uuid import UUID
 
+from ddf.application.repositories import Repository
+from ddf.domain.vo import Email
+
 from src.iam.application.dtos import InvitationCreate, UserResponse
 from src.iam.application.dtos.membership import CreateMembershipDTO
 from src.iam.domain.entities import (
@@ -10,8 +13,6 @@ from src.iam.domain.entities import (
 from src.iam.domain.entities import (
     Membership,
 )
-from src.shared.application.repos import Repository
-from src.shared.domain.vo import Email
 
 from ..domain.entities import Invitation, Organization
 

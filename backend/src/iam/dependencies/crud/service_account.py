@@ -1,6 +1,9 @@
 from typing import Annotated, Any
 
-from fastapi import Depends
+from ddf.application.crud import Crud
+from ddf.application.dtos import OffsetPagination, Page, Sort
+from ddf.domain.utils import apply_changes
+from fastapi import Depends, Query
 
 from src.iam.application.dtos import (
     CreateServiceAccountDTO,
@@ -9,10 +12,7 @@ from src.iam.application.dtos import (
 )
 from src.iam.dependencies.repos import ServiceAccountRepositoryDep
 from src.iam.domain.entities import ServiceAccount
-from src.shared.application.crud import Crud
-from src.shared.application.dtos import Page
-from src.shared.dependencies import PaginationDep, TransactionDep
-from src.shared.domain.helpers import apply_changes
+from src.shared.dependencies import EventDispatcherDep
 from src.shared.utils.time import current_datetime
 
 ServiceAccountCrud = Crud[
@@ -46,7 +46,7 @@ def map_to_response(service_account: ServiceAccount) -> ServiceAccountResponse:
 
 
 def get_service_account_crud(
-        transaction: TransactionDep,
+        transaction: EventDispatcherDep,
         service_account_repository: ServiceAccountRepositoryDep,
 ) -> ServiceAccountCrud:
     return ServiceAccountCrud(
@@ -59,11 +59,13 @@ def get_service_account_crud(
 
 
 async def get_service_accounts_list(
-        pagination: PaginationDep,
+        pagination: Annotated[OffsetPagination, Query()],
         service_account_repo: ServiceAccountRepositoryDep,
 ) -> Page[ServiceAccountResponse]:
-    service_accounts = await service_account_repo.find(pagination)
-    return service_accounts.to_response(map_to_response)
+    service_accounts = await service_account_repo.find(
+        pagination, sort=Sort(field="created_at", direction="asc")
+    )
+    return service_accounts.map(map_to_response)
 
 
 ServiceAccountCrudDep = Annotated[ServiceAccountCrud, Depends(get_service_account_crud)]

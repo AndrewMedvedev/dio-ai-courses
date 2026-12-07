@@ -2,6 +2,10 @@ from typing import Annotated
 
 from uuid import UUID
 
+from ddf.application.crud import Crud
+from ddf.application.events import EventDispatcher
+from ddf.application.exceptions import NotFoundError
+from ddf.application.utils import get_or_raise_not_found
 from fastapi import Depends
 
 from src.courses.api.dependencies.repos import LessonRepoDep
@@ -16,11 +20,7 @@ from src.courses.application.catalog.repos import LessonRepository
 from src.courses.domain.catalog.entities import Lesson
 from src.courses.domain.catalog.ranking import rank_between
 from src.courses.domain.catalog.vo import AnyContentBlock
-from src.shared.application.crud import Crud
-from src.shared.application.transaction import Transaction
-from src.shared.dependencies import DBSession, TransactionDep
-from src.shared.domain.exceptions import NotFoundError
-from src.shared.domain.repos import get_or_raise_404
+from src.shared.dependencies import DBSession, EventDispatcherDep
 
 LessonCrud = Crud[
     Lesson,
@@ -117,12 +117,12 @@ def map_to_response(
 
 
 def get_lesson_crud(
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
     repo: LessonRepoDep,
 ) -> LessonCrud:
     return LessonCrud(
         repository=repo,  # pyright: ignore[reportArgumentType]
-        transaction=transaction,
+        dispatcher=transaction,
         to_response=map_to_response,
         create_handler=make_create_handler(repo),
         update_handler=update_handler,
@@ -134,9 +134,9 @@ async def move_lesson(
     dto: MoveLessonDTO,
     *,
     repository: LessonRepoDep,
-    transaction: Transaction,
+    transaction: EventDispatcher,
 ) -> LessonResponse:
-    lesson = await get_or_raise_404(
+    lesson = await get_or_raise_not_found(
         repository.read,
         lesson_id,
         Lesson,
@@ -150,7 +150,7 @@ async def move_lesson(
     )
 
     # Перечитываем после получения блокировок.
-    lesson = await get_or_raise_404(
+    lesson = await get_or_raise_not_found(
         repository.read,
         lesson_id,
         Lesson,

@@ -1,8 +1,8 @@
+from ddf.application.dtos import Page
 from fastapi import APIRouter, Depends, status
 
 from src.iam.dependencies import require_role
 from src.iam.domain.vo import UserRole
-from src.shared.schemas import Page
 
 from .dependencies import paginate_activity_logs
 from .schemas import ActivityLogResponse

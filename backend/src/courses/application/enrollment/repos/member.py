@@ -2,10 +2,11 @@ from typing import Protocol
 
 from uuid import UUID
 
+from ddf.application.dtos import CursorPagination, Page
+from ddf.application.repositories import Repository
+
 from src.courses.domain.enrollment.entities import Member
 from src.courses.domain.enrollment.vo import MemberRole
-from src.shared.application.dtos import Page, Pagination
-from src.shared.application.repos import Repository
 
 
 class MemberRepository(Repository[Member], Protocol):
@@ -16,7 +17,7 @@ class MemberRepository(Repository[Member], Protocol):
     async def find_by_course(
         self,
         course_id: UUID,
-        pagination: Pagination,
+        pagination: CursorPagination,
     ) -> Page[Member]: ...
 
     async def read_role(self, user_id: UUID, course_id: UUID) -> MemberRole | None: ...

@@ -1,13 +1,17 @@
 import logging
 from uuid import UUID
 
+from ddf.application.dsl import Condition
+from ddf.application.dtos.sorting import Sort, parse_sort_query_param
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
+from ddf.infra.database.sqlalchemy.filters import compile_filter
+from ddf.infra.database.sqlalchemy.utils import apply_sorting
 from sqlalchemy import select
 
 from src.courses.application.learning.dtos.theory_session import LessonTheorySessionFilters
 from src.courses.domain.learning.entities import (
     LessonTheorySession,
 )
-from src.shared.infra.database.repos.sqlalchemy import SqlAlchemyRepository, apply_sorting
 
 from ..mappers import LessonTheorySessionMapper
 from ..models import LessonTheorySessionOrm
@@ -19,7 +23,7 @@ class SqlLessonTheorySessionRepository(
     SqlAlchemyRepository[LessonTheorySession, LessonTheorySessionOrm]
 ):
     model = LessonTheorySessionOrm
-    model_mapper = LessonTheorySessionMapper  # pyright: ignore[reportAssignmentType]
+    data_mapper = LessonTheorySessionMapper
 
     async def find(
         self,
@@ -34,22 +38,26 @@ class SqlLessonTheorySessionRepository(
         )
 
         if filters:
-            if filters.created_from:
-                stmt = stmt.where(
-                    self.model.created_at >= filters.created_from,
+            conditions: list[Condition] = []
+            if filters.created_from is not None:
+                conditions.append(
+                    Condition(field="created_at", op="$gte", value=filters.created_from),
                 )
-
-            if filters.created_to:
-                stmt = stmt.where(
-                    self.model.created_at < filters.created_to,
+            if filters.created_to is not None:
+                conditions.append(
+                    Condition(field="created_at", op="$lt", value=filters.created_to),
                 )
+            stmt = stmt.where(
+                *(compile_filter(self.model, condition, {"created_at"}) for condition in conditions)
+            )
 
-        stmt = apply_sorting(
-            stmt,
-            self.model,
-            filters.sort if filters else None,
+        sort = (
+            parse_sort_query_param(filters.sort)
+            if filters and filters.sort
+            else Sort(field="created_at", direction="asc")
         )
+        stmt = apply_sorting(stmt, self.model, sort)
 
         result = await self._session.execute(stmt)
 
-        return [self.model_mapper.from_model(model) for model in result.scalars().all()]
+        return [self.data_mapper.from_model(model) for model in result.scalars().all()]

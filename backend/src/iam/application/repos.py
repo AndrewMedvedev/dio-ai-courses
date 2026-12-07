@@ -1,9 +1,10 @@
 from uuid import UUID
 
+from ddf.application.dtos import OffsetPagination, Page
+from ddf.application.repositories import Repository
+from ddf.domain.vo import Email
+
 from src.iam.domain.entities import Invitation, Membership, Permission, Role, ServiceAccount, User
-from src.iam.domain.vo import Email
-from src.shared.application.dtos import Page, Pagination
-from src.shared.application.repos import Repository
 
 from .dtos import PermissionQueryParamFilters
 
@@ -31,7 +32,7 @@ class PermissionRepository:
 
     async def find(
         self,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         filters: PermissionQueryParamFilters | None = None,
     ) -> Page[Permission]: ...
 
