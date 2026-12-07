@@ -39,6 +39,7 @@ function NavigationIcon({ name }: { name: string }) {
     play: 'M5 4v16M10 5l11 7-11 7Z',
     exit: 'M9 3H4v18h5M9 12h12m-5-5 5 5-5 5',
     sun: 'M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z',
+    moon: 'M20.9 13.35A9 9 0 1 1 10.65 3.1a7 7 0 0 0 10.25 10.25Z',
   };
   return (
     <svg
@@ -244,7 +245,7 @@ export function Header({
           }
           className={headerIconClass}
         >
-          <NavigationIcon name="sun" />
+          <NavigationIcon name={theme === 'dark' ? 'sun' : 'moon'} />
         </button>
         {notificationsHref && (
           <NotificationPreview
