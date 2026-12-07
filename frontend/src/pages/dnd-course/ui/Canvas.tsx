@@ -26,6 +26,7 @@ import { useDndCourseStore } from '../model/store';
 import type { AssemblyCard, DropHint, Rect, XY } from '../model/types';
 import {
   openAssembly,
+  openLessonAssembly,
   requestLessonTransfer,
   requestMaterialAttach,
   requestLessonParking,
@@ -646,6 +647,13 @@ function CanvasInner({
             : '')
         }
       >
+        <button
+          type="button"
+          className="dnd-btn dnd-btn--ghost dnd-btn--sm tw:pointer-events-auto tw:bg-(--dnd-panel)!"
+          onClick={() => openLessonAssembly()}
+        >
+          <Icon name="plus" size={16} /> Урок с нуля
+        </button>
         <button
           type="button"
           data-help="dnd-upload-material"

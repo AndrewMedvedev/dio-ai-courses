@@ -18,7 +18,13 @@ import {
   normalizeModule,
 } from '../lib/helpers';
 import type { RawApiRecord } from '@/shared/api';
-import type { DndDraft, DndMaterial, DndModule, Viewport } from './types';
+import type {
+  DndDraft,
+  DndLesson,
+  DndMaterial,
+  DndModule,
+  Viewport,
+} from './types';
 
 const DEFAULT_VIEWPORT: Viewport = { x: 40, y: 40, zoom: 1 };
 const DRAFT_VERSION = 3;
@@ -76,7 +82,7 @@ function restoreMaterial(material: RawApiRecord, index: number): DndMaterial {
     ),
     interrupted: material.status === 'uploading' && !material.markdown,
     lessonId: toText(material.lessonId || null) || null,
-    attachToLessonId: null,
+    attachToLessonId: toText(material.attachToLessonId || null) || null,
   };
 }
 
@@ -93,6 +99,12 @@ function sanitizeDraft(raw: RawApiRecord): DndDraft {
   draft.lessons = (Array.isArray(raw.lessons) ? raw.lessons : [])
     .filter((lesson: RawApiRecord | null) => lesson?.id)
     .map((lesson: RawApiRecord) => normalizeLesson(lesson));
+  const lessonIds = new Set((draft.lessons as DndLesson[]).map(({ id }) => id));
+  draft.materials = (draft.materials as DndMaterial[]).map((material) =>
+    material.attachToLessonId && !lessonIds.has(material.attachToLessonId)
+      ? { ...material, attachToLessonId: null }
+      : material,
+  );
   draft.modules = (Array.isArray(raw.modules) ? raw.modules : [])
     .filter((module: RawApiRecord | null) => module?.id)
     .map((module: RawApiRecord) => normalizeModule(module))
@@ -244,9 +256,6 @@ export function loadDraft(scope = getPersistenceScope()): {
 export function pickDraft(state: DndDraft): DndDraft {
   const draft: RawApiRecord = {};
   for (const key of PERSISTED_KEYS) draft[key] = state[key];
-  draft.materials = (state.materials || []).map(
-    ({ attachToLessonId, ...material }) => material,
-  );
   return draft as unknown as DndDraft;
 }
 

@@ -115,7 +115,7 @@ export function QuickStartPage() {
                 disabled={
                   ['creator', 'dnd'].includes(guide.id) && !canCreateCourse
                 }
-                className={`${button} ${guide.id === 'creator' ? 'tw:border-transparent! tw:bg-(--contrast)! tw:text-(--text-solid)!' : ''}`}
+                className={button}
                 onClick={() => {
                   if (guide.id === 'creator') {
                     void navigate(

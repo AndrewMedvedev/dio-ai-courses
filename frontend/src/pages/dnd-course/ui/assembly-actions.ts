@@ -94,10 +94,10 @@ export function requestLessonTransfer(
   return true;
 }
 
-export function openLessonAssembly(materialIds: string[]) {
+export function openLessonAssembly(materialIds?: string[]) {
   const state = useDndCourseStore.getState();
   if (state.confirm || state.moduleDialog || state.materialPicker) return;
-  if (materialIds.length) {
+  if (materialIds?.length) {
     const check = state.validateMaterialsForLesson(materialIds);
     if (!check.ok) {
       state.toast('warning', check.reason);

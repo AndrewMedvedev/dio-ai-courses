@@ -11,7 +11,7 @@ import { indexedDB } from 'fake-indexeddb';
 import { useState, type ReactElement } from 'react';
 import { EmailRowsField, useEmailRows } from '@/features/invite';
 import { PageLoadBoundary } from '@/app/router';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { apiFetch, attachmentsApi, requestJson } from '@/shared/api';
 import { getMediaUrl, MEDIA_FOLDERS } from '@/shared/lib/media';
 import { fetchModelsPage } from '@/entities/ai-model';
@@ -26,6 +26,7 @@ import {
   EMPTY_COURSE,
 } from '@/entities/course';
 import { CourseViewer } from '@/pages/course-view';
+import { AuthPage } from '@/pages/auth';
 import {
   getResumeLessonId,
   useCourseProgress,
@@ -213,6 +214,46 @@ const mediaUploadId = '22222222-2222-4222-8222-222222222222';
 const mediaObjectId = '33333333-3333-4333-8333-333333333333';
 const mediaKey = `course-images/${mediaObjectId}/${mediaUploadId}.png`;
 const mediaStorageUrl = 'https://storage.example.test/media.png';
+
+void test('login opens My Courses by default and preserves an explicit destination', async (context) => {
+  const { accessToken, expiresAt } = useSessionStore.getState();
+  context.after(() => useSessionStore.setState({ accessToken, expiresAt }));
+  useSessionStore.setState({
+    accessToken: 'mock-only',
+    expiresAt: Date.now() / 1000 + 3600,
+  });
+
+  function Destination() {
+    const { pathname, search, hash } = useLocation();
+    return <output>{pathname + search + hash}</output>;
+  }
+
+  for (const [login, destination] of [
+    ['/login', '/my-courses'],
+    ['/login?redirect=%2Fregister', '/my-courses'],
+    ['/login?redirect=%2F%2Fexample.test', '/my-courses'],
+    [
+      '/login?redirect=%2Fprofile%3Ftab%3Dgroups%23members',
+      '/profile?tab=groups#members',
+    ],
+  ]) {
+    const renderer = await render(
+      <MemoryRouter initialEntries={[login]}>
+        <Routes>
+          <Route path="/login" element={<AuthPage />} />
+          <Route path="*" element={<Destination />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    try {
+      assert.deepEqual(renderer.root.findByType('output').children, [
+        destination,
+      ]);
+    } finally {
+      await unmount(renderer);
+    }
+  }
+});
 
 void test('avatar sends size and SHA-256, confirms by upload id, and saves the returned object path', async (context) => {
   const file = new File(['abc'], 'avatar.png', { type: 'image/png' });
@@ -1178,6 +1219,41 @@ void test('Quick Start resumes unfinished creator answers and clears its start m
 });
 
 const editorCourse = 'editor-course';
+
+void test('an empty lesson lets the author write a first block without inserting sample text', async () => {
+  const changes: LessonContentChange[] = [];
+  const page = await render(
+    <LessonContentEditor
+      courseId={editorCourse}
+      lesson={{ id: 'manual-lesson-content', contentBlocks: [] }}
+      allowEmptyLesson
+      showInsertControls="after-last"
+      onChange={(change) => changes.push(change)}
+    />,
+  );
+  try {
+    await click(button(page, 'Написать текст'));
+    assert.equal(changes.length, 0);
+    const textArea = page.root.findByType('textarea');
+    assert.equal(textArea.props.value, '');
+    act(() => {
+      (textArea.props.onChange as (event: unknown) => void)({
+        target: { value: '## Мой урок\n\nТекст автора.' },
+      });
+    });
+    assert.deepEqual(changes[0]?.contentBlocks, [
+      {
+        content_type: 'text',
+        ai_generated: false,
+        md_content: '## Мой урок\n\nТекст автора.',
+      },
+    ]);
+    assert.ok(button(page, 'Добавить блок'));
+  } finally {
+    await unmount(page);
+  }
+});
+
 const editorBlocks = [
   { content_type: 'text', md_content: 'Original first block' },
   { content_type: 'text', md_content: 'Original second block' },

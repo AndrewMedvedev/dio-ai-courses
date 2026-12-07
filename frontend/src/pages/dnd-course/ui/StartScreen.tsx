@@ -14,7 +14,11 @@ const STEPS = [
     title: 'Материалы',
     text: 'Документы превращаются в карточки на холсте',
   },
-  { icon: 'lesson', title: 'Уроки', text: 'Перетаскивайте материалы в уроки' },
+  {
+    icon: 'lesson',
+    title: 'Уроки',
+    text: 'Пишите уроки с нуля или собирайте из материалов',
+  },
   {
     icon: 'module',
     title: 'Модули',
@@ -73,8 +77,8 @@ export function StartScreen() {
         ) : null}
         <p className="tw:tracking-[0.012em] tw:m-[0_0_22px] tw:max-w-[54ch] tw:text-(--dnd-muted) tw:[&&&]:text-[0.98rem] tw:[&&&]:leading-[1.6] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.98rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:leading-[1.6] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]">
           Сначала задайте название, описание и сложность курса. Затем откроется
-          холст: загружайте документы, перетаскивайте их в уроки, а уроки — в
-          модули.
+          холст. Пишите уроки с нуля или собирайте их из документов, затем
+          объединяйте уроки в модули.
         </p>
         <ol className="dnd-start-steps tw:m-[0] tw:p-[0] tw:grid tw:gap-[10px] tw:[list-style:none] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
           {STEPS.map((step, index) => (

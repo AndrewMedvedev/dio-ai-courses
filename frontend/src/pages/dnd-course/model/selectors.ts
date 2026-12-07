@@ -1,4 +1,4 @@
-import { getLessonBlocks, nodeId } from '../lib/helpers';
+import { getLessonBlocks, isFreeMaterial, nodeId } from '../lib/helpers';
 import type {
   DndCourse,
   DndDraft,
@@ -40,7 +40,7 @@ export function getStats(state: SelectorState) {
       (item) => item.status === 'uploading',
     ).length,
     unusedMaterials: state.materials.filter(
-      (item) => item.status === 'ready' && !item.lessonId,
+      (item) => item.status === 'ready' && isFreeMaterial(item),
     ).length,
     lessons: state.lessons.length,
     modules: state.modules.length,
@@ -107,13 +107,15 @@ export function getProblems(state: SelectorState): Problem[] {
     .forEach((item) =>
       problems.push({
         id: `error:${item.id}`,
-        nodeId: nodeId.material(item.id),
+        nodeId: item.attachToLessonId
+          ? nodeId.lesson(item.attachToLessonId)
+          : nodeId.material(item.id),
         severity: 'warning',
         text: `Материал «${item.fileName}» не обработан`,
       }),
     );
   state.materials
-    .filter((item) => item.status === 'ready' && !item.lessonId)
+    .filter((item) => item.status === 'ready' && isFreeMaterial(item))
     .forEach((item) =>
       problems.push({
         id: `unused:${item.id}`,
