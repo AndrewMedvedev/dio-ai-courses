@@ -15,7 +15,7 @@ from src.organization.application.services.invitations import InvitationService
 from src.organization.application.services.organizations import OrganizationService
 from src.organization.infra.external_apis import IAMClient, MembershipClient
 from src.organization.infra.services import organization_client
-from src.shared.dependencies import DBSession, TransactionDep
+from src.shared.dependencies import DBSession, EventDispatcherDep
 
 from .base import InvitationRepoDep, OrganizationRepoDep
 
@@ -40,7 +40,7 @@ IAMRepoDep = Annotated[IAMClient, Depends(get_iam_repo)]
 
 
 def get_invitation_service(
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
     invitation_repo: InvitationRepoDep,
     membership_repo: MembershipClientDep,
     iam_repo: IAMRepoDep,
@@ -63,7 +63,7 @@ def get_invitation_management(
     iam_repo: InvitationRepositoryDep,
     users: UserRepositoryDep,
     memberships: MembershipRepositoryDep,
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
 ) -> InvitationManagementService:
     return InvitationManagementService(
         organization_repo, iam_repo, users, memberships, transaction

@@ -4,8 +4,6 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from src.shared.application.dtos import BaseQueryParamFilters
-
 
 class LessonTheorySessionResponse(BaseModel):
     model_config = ConfigDict(
@@ -32,7 +30,7 @@ class UpdateLessonTheorySessionDTO(BaseModel):
     max_scroll_depth_percent: int | None = None
 
 
-class LessonTheorySessionFilters(BaseQueryParamFilters):
+class LessonTheorySessionFilters(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
         alias_generator=to_camel,
@@ -40,3 +38,4 @@ class LessonTheorySessionFilters(BaseQueryParamFilters):
     )
     created_from: AwareDatetime | None = None
     created_to: AwareDatetime | None = None
+    sort: str | None = None

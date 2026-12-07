@@ -19,7 +19,7 @@ from src.courses.application.catalog.dtos.module import (
     UpdateModuleDTO,
 )
 from src.courses.domain.permissions.courses import CREATE, READ, UPDATE
-from src.shared.dependencies import DBSession, TransactionDep
+from src.shared.dependencies import DBSession, EventDispatcherDep
 
 logger = logging.getLogger(__name__)
 
@@ -81,7 +81,7 @@ async def move_module_placement(
     uid: UUID,
     dto: MoveModuleDTO,
     repo: ModuleRepoDep,
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
 ) -> ModuleResponse:
     return await move_module(module_id=uid, dto=dto, repository=repo, transaction=transaction)
 

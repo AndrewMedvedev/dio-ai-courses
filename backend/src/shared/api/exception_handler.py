@@ -1,8 +1,7 @@
+from ddf.application.exceptions import ApplicationError
+from ddf.domain.exceptions import DomainError
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
-
-from src.shared.domain.exceptions import DomainError
-
 
 def value_error_handler(_request: Request, exc: ValueError) -> JSONResponse:
     return JSONResponse(
@@ -18,7 +17,7 @@ def value_error_handler(_request: Request, exc: ValueError) -> JSONResponse:
     )
 
 
-def domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
+def domain_error_handler(_request: Request, exc: DomainError | ApplicationError) -> JSONResponse:
     return JSONResponse(
         status_code=exc.status_code,
         content={
@@ -34,6 +33,7 @@ def domain_error_handler(_request: Request, exc: DomainError) -> JSONResponse:
 def setup_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(ValueError, value_error_handler)  # pyright: ignore[reportArgumentType]
     app.add_exception_handler(DomainError, domain_error_handler)  # pyright: ignore[reportArgumentType]
+    app.add_exception_handler(ApplicationError, domain_error_handler)  # pyright: ignore[reportArgumentType]
 
 
 __all__ = ["setup_exception_handlers"]

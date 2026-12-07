@@ -4,17 +4,16 @@ import asyncio
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request, status
+from ddf.application.dtos import OffsetPagination, Page
+from fastapi import APIRouter, Depends, Query, Request, status
 from fastapi.encoders import jsonable_encoder
 from sse_starlette.event import ServerSentEvent
 from sse_starlette.sse import EventSourceResponse
 
 from src.iam.dependencies.identity import CurrentIdentity
-from src.shared.application.dtos import Page, Pagination
 from src.shared.dependencies import sse_manager
-from src.shared.dependencies.params import PaginationDep
 
-from ...application.dtos import UnreadCountOut
+from ...application.dtos import NotificationStreamPagination, UnreadCountOut
 from ...dependencies.base import NotificationRepoDep
 from ...dependencies.services import NotificationServiceDep
 from ...domain.entities import Notification
@@ -32,7 +31,7 @@ router = APIRouter(prefix="/notifications", tags=["Уведомления"])
 async def get_my_notifications(
     identity: CurrentIdentity,
     repository: NotificationRepoDep,
-    pagination: PaginationDep,
+    pagination: Annotated[OffsetPagination, Depends()],
     unread_only: Annotated[bool, Query(..., description="Учитывать только непрочитанные")] = False,
 ) -> Page[Notification]:
     return await repository.get_by_user(identity.id, pagination, unread_only)
@@ -72,6 +71,7 @@ async def notification_stream(
     request: Request,
     identity: CurrentIdentity,
     repository: NotificationRepoDep,
+    pagination: Annotated[NotificationStreamPagination, Query()],
 ):
     # Инициализация подключения
     queue: asyncio.Queue[Notification] = asyncio.Queue(maxsize=10)
@@ -83,7 +83,7 @@ async def notification_stream(
             # 1. Отправка последних непрочитанных уведомлений при подключении
             unread_notifications = await repository.get_by_user(
                 user_id=identity.id,
-                pagination=Pagination(page=1, size=50),
+                pagination=pagination,
                 unread_only=True,
             )
             for notification in unread_notifications.items:
