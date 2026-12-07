@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useSessionStore } from '@/entities/session';
 import type { UserNotification } from '@/entities/notification';
 import { useUiLayoutStore } from '@/shared/lib/ui-layout';
 import { themedScrollbarClass } from '@/shared/ui/themed-scrollbar';
 import { Chevron } from '@/shared/ui/chevron';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import brandLogo from '@/shared/assets/brand-logo.png';
 import { NotificationPreview } from './NotificationPreview';
 
@@ -75,6 +77,7 @@ export function Header({
   const accessToken = useSessionStore((state) => state.accessToken);
   const logout = useSessionStore((state) => state.logout);
   const resetHistory = useUiLayoutStore((state) => state.resetRouteHistory);
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const navClass = ({ isActive }: { isActive: boolean }) =>
     `nav-link tw:relative tw:flex tw:min-h-[54px] tw:items-center tw:gap-[16px] tw:rounded-[16px] tw:px-[16px] tw:text-(--muted) tw:no-underline tw:text-[17px] tw:leading-[1.45] tw:font-semibold tw:hover:bg-(--surface) tw:focus-visible:outline-2 tw:focus-visible:outline-(--contrast) ${isActive ? 'is-active tw:bg-(--surface) tw:text-(--text) tw:before:absolute tw:before:left-0 tw:before:h-[24px] tw:before:w-[3px] tw:before:rounded-full tw:before:bg-(--contrast)' : ''}`;
   const labelClass = collapsed ? 'tw:hidden' : 'tw:max-980:hidden';
@@ -222,12 +225,7 @@ export function Header({
             type="button"
             aria-label="Выйти"
             data-tip="Выйти из аккаунта."
-            onClick={() => {
-              void logout().then(() => {
-                resetHistory('/');
-                void navigate('/', { replace: true });
-              });
-            }}
+            onClick={() => setLogoutOpen(true)}
             className="tw:mt-[24px] tw:flex tw:min-h-[56px] tw:items-center tw:gap-[16px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:bg-transparent tw:px-[16px] tw:pt-[18px] tw:text-(--muted) tw:text-[17px] tw:[font-family:inherit] tw:cursor-pointer"
           >
             <NavigationIcon name="exit" />
@@ -267,6 +265,19 @@ export function Header({
           Обратная связь
         </button>
       </header>
+      <ConfirmDialog
+        open={Boolean(accessToken) && logoutOpen}
+        title="Выйти из аккаунта?"
+        confirmLabel="Выйти"
+        busyLabel="Выходим…"
+        onCancel={() => setLogoutOpen(false)}
+        onConfirm={async () => {
+          await logout();
+          setLogoutOpen(false);
+          resetHistory('/');
+          void navigate('/', { replace: true });
+        }}
+      />
     </>
   );
 }

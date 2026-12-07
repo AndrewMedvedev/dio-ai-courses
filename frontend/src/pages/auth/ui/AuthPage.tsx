@@ -6,17 +6,18 @@ import { isTokenExpired } from '@/shared/api';
 import { InvitationEntry } from '@/features/accept-invitation';
 
 type AuthMode = 'login' | 'register';
+const DEFAULT_AUTH_REDIRECT = '/my-courses';
 
 function getRedirectPath(search: string): string {
   const params = new URLSearchParams(search);
   const redirect = params.get('redirect');
   if (!redirect || !redirect.startsWith('/') || redirect.startsWith('//')) {
-    return '/profile';
+    return DEFAULT_AUTH_REDIRECT;
   }
 
   const redirectPathname = redirect.split(/[?#]/, 1)[0];
   return ['/login', '/register'].includes(redirectPathname)
-    ? '/profile'
+    ? DEFAULT_AUTH_REDIRECT
     : redirect;
 }
 
