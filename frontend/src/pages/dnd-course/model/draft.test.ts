@@ -322,7 +322,7 @@ void test('D&D tutorial restores the draft and never persists its example course
     const materialIds = example.materials.map(({ id }) => id);
     openLessonAssembly(materialIds);
     assert.equal(
-      useDndCourseStore.getState().materialPicker?.selected.length,
+      useDndCourseStore.getState().materialPicker?.selected?.length,
       2,
     );
     example.closeMaterialPicker();
@@ -432,6 +432,84 @@ void test('D&D confirms appending a free material to a saved lesson and retains 
   }
 });
 
+void test('files uploaded to a lesson stay off the canvas and append in selection order', async () => {
+  const before = useDndCourseStore.getState();
+  const fetchBefore = globalThis.fetch;
+  const sessionBefore = readStoredSession();
+  const state = useDndCourseStore.getState;
+  const scope = 'direct-lesson-upload';
+  const original = { content_type: 'text', md_content: 'Исходный текст' };
+  const savedContent: unknown[] = [];
+  let failSecond = true;
+  tokenStorage.setTokens('synthetic-test-token', null, Date.now() + 3600000);
+  globalThis.fetch = (input, init) => {
+    assert.ok(typeof input === 'string');
+    if (input.endsWith('/documents/to/markdown')) {
+      assert.ok(init?.body instanceof FormData);
+      const file = init.body.get('file');
+      assert.ok(file instanceof File);
+      if (file.name === 'second.txt' && failSecond)
+        return Promise.resolve(
+          Response.json({ detail: 'Ошибка загрузки' }, { status: 500 }),
+        );
+      return Promise.resolve(new Response(file.name));
+    }
+    assert.match(input, /\/lessons\/target$/);
+    assert.ok(typeof init?.body === 'string');
+    savedContent.push(JSON.parse(init.body));
+    return Promise.resolve(Response.json({ id: 'target' }));
+  };
+  try {
+    useDndCourseStore.setState({
+      ...EMPTY_DRAFT,
+      hydrated: false,
+      pending: {},
+      course: normalizeCourse({ id: 'course', title: 'Курс' }),
+      modules: [normalizeModule({ id: 'm', lessonIds: ['target'] })],
+      lessons: [
+        normalizeLesson({
+          id: 'target',
+          moduleId: 'm',
+          contentBlocks: [original],
+        }),
+      ],
+    });
+    const [first, second] = state().addFiles(
+      [new File(['a'], 'first.txt'), new File(['b'], 'second.txt')],
+      { attachToLessonId: 'target' },
+    );
+    assert.ok(first && second);
+    assert.ok(buildGraph(state()).every((node) => node.type !== 'material'));
+    for (let i = 0; i < 15 && state().materials[1]?.status !== 'error'; i++)
+      await tick();
+    assert.equal(state().materials[0]?.lessonId, 'target');
+    assert.equal(state().materials[1]?.status, 'error');
+    assert.equal(state().materials[1]?.attachToLessonId, 'target');
+    assert.equal(saveDraft(state(), scope), true);
+    assert.equal(
+      loadDraft(scope).draft.materials[1]?.attachToLessonId,
+      'target',
+    );
+
+    failSecond = false;
+    assert.equal(state().retryMaterial(second), true);
+    for (let i = 0; i < 15 && state().materials[1]?.lessonId !== 'target'; i++)
+      await tick();
+    assert.equal(state().materials[1]?.lessonId, 'target');
+    assert.deepEqual(state().lessons[0]?.materialIds, [first, second]);
+    assert.deepEqual(
+      state().lessons[0]?.contentBlocks.map((block) => block.md_content),
+      ['Исходный текст', 'first.txt', 'second.txt'],
+    );
+    assert.equal(savedContent.length, 2);
+  } finally {
+    globalThis.fetch = fetchBefore;
+    saveStoredSession(sessionBefore);
+    clearDraft({ scope, includeLegacy: false });
+    useDndCourseStore.setState(before, true);
+  }
+});
+
 void test('D&D tutorial cannot restore another account draft after a scope change', async () => {
   useSessionStore.setState({ user: { id: 'tutorial-account-a' } });
   useDndCourseStore.getState().hydrate();
@@ -501,7 +579,7 @@ void test('drop insertion accounts for the source position within the same modul
   });
 });
 
-void test('lesson and module assembly stage the two cards without consuming them on cancel', async () => {
+void test('lesson and module assembly stage the two cards without consuming them on cancel', () => {
   const previous = useDndCourseStore.getState();
   const materials: DndMaterial[] = ['a', 'b'].map((id, idx) => ({
     id,
@@ -555,7 +633,8 @@ void test('lesson and module assembly stage the two cards without consuming them
       [null, null],
     );
 
-    const id = await state().createLessonFromMaterials(['b', 'a'], {
+    const id = state().createLesson({
+      materialIds: ['b', 'a'],
       title: 'Собранный урок',
       description: 'Порядок состава',
     });
@@ -594,6 +673,41 @@ void test('lesson and module assembly stage the two cards without consuming them
     assert.deepEqual(state().modules[0].lessonIds, ['assigned']);
   } finally {
     useDndCourseStore.setState(previous, true);
+  }
+});
+
+void test('D&D opens a lesson without materials for editing and keeps its written content in the draft', () => {
+  const before = useDndCourseStore.getState();
+  const state = useDndCourseStore.getState;
+  const scope = 'manual-lesson';
+  try {
+    useDndCourseStore.setState({
+      ...EMPTY_DRAFT,
+      course: normalizeCourse({ id: 'manual-course', title: 'Курс' }),
+      materialPicker: null,
+      confirm: null,
+      hydrated: false,
+    });
+    openLessonAssembly();
+    assert.equal(state().materialPicker?.selected, null);
+    const id = state().createLesson({ title: 'Урок с нуля' });
+    assert.ok(id);
+    assert.equal(state().materialPicker, null);
+    assert.equal(state().activeNodeId, `lesson:${id}`);
+    assert.deepEqual(state().inspector, { open: true, tab: 'content' });
+    assert.deepEqual(state().lessons[0]?.materialIds, []);
+    assert.deepEqual(state().lessons[0]?.contentBlocks, []);
+    assert.equal(state().lessons[0]?.moduleId, null);
+    assert.ok(buildGraph(state()).some((node) => node.id === `lesson:${id}`));
+
+    const blocks = [{ content_type: 'text', md_content: 'Текст автора' }];
+    state().setLessonContent(id, blocks);
+    assert.equal(saveDraft(state(), scope), true);
+    assert.deepEqual(loadDraft(scope).draft.lessons[0]?.contentBlocks, blocks);
+    assert.equal(state().createLesson({ materialIds: [] }), null);
+  } finally {
+    clearDraft({ scope, includeLegacy: false });
+    useDndCourseStore.setState(before, true);
   }
 });
 

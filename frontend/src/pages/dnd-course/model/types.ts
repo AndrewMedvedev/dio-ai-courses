@@ -173,7 +173,7 @@ export interface DndTransient {
   finishOpen: boolean;
   finishError: string;
   materialPicker: {
-    selected: string[];
+    selected: string[] | null;
     title: string;
     description: string;
   } | null;
@@ -215,10 +215,12 @@ export interface DndActions {
     materialIds: string[],
     lessonId?: string | null,
   ) => MaterialsCheck;
-  createLessonFromMaterials: (
-    materialIds: string[],
-    options?: { position?: XY | null; title?: string; description?: string },
-  ) => Promise<string | null>;
+  createLesson: (options: {
+    materialIds?: string[];
+    position?: XY | null;
+    title?: string;
+    description?: string;
+  }) => string | null;
   addMaterialsToLesson: (
     lessonId: string,
     materialIds: string[],
@@ -266,7 +268,7 @@ export interface DndActions {
   requestFocus: (ids: string[]) => void;
   toggleFullscreen: () => void;
   markCelebrated: () => void;
-  openMaterialPicker: (materialIds: string[]) => void;
+  openMaterialPicker: (materialIds?: string[]) => void;
   closeMaterialPicker: () => void;
   updateMaterialPicker: (
     patch: Partial<NonNullable<DndTransient['materialPicker']>>,

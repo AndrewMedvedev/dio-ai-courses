@@ -8,7 +8,9 @@ import {
   type CSSProperties,
 } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { usePersistenceScope } from '@/entities/session';
+import { usePersistenceScope, useSessionStore } from '@/entities/session';
+import { ContentBlocks } from '@/entities/course';
+import { AppModal } from '@/shared/ui/app-modal';
 import { Canvas } from './Canvas';
 import {
   CourseOrderDialog,
@@ -18,7 +20,13 @@ import {
 } from './Dialogs';
 import { CourseReadyNotice } from './Extras';
 import { serverLessonIds } from '../lib/assembly';
-import { countLabel, nodeId, parseNodeId, WORDS } from '../lib/helpers';
+import {
+  countLabel,
+  getLessonBlocks,
+  nodeId,
+  parseNodeId,
+  WORDS,
+} from '../lib/helpers';
 import { SettingsPanel } from './Inspector';
 import { Palette } from './Palette';
 import { StartScreen } from './StartScreen';
@@ -84,6 +92,13 @@ export function DragAndDropCoursePage() {
   const rootRef = useRef<HTMLElement>(null);
   const [top, setTop] = useState(160);
   const [orderOpen, setOrderOpen] = useState(false);
+  const [draftPreviewId, setDraftPreviewId] = useState<string | null>(null);
+  const draftPreview = useDndCourseStore((state) =>
+    state.lessons.find(
+      (lesson) => lesson.id === draftPreviewId && lesson.isLocal,
+    ),
+  );
+  const ownerUserId = useSessionStore((state) => state.user?.id);
   const [tutorialView, setTutorialView] = useState<TutorialView | null>(null);
   const tutorialCleanup = useRef<(() => void) | null>(null);
 
@@ -193,6 +208,13 @@ export function DragAndDropCoursePage() {
   const previewLesson = useCallback(
     (lessonId: string) => {
       if (!courseIdForPreview) return;
+      const lesson = useDndCourseStore
+        .getState()
+        .lessons.find((item) => item.id === lessonId);
+      if (lesson?.isLocal) {
+        setDraftPreviewId(lessonId);
+        return;
+      }
       void navigate(
         `/drag-and-drop-course/${courseIdForPreview}/preview?lesson=${encodeURIComponent(lessonId)}`,
       );
@@ -322,11 +344,17 @@ export function DragAndDropCoursePage() {
             if (files.length) {
               if (options.replaceMaterialId)
                 store.retryMaterial(options.replaceMaterialId, files[0]);
-              else
-                store.addFiles(files, {
+              else {
+                const added = store.addFiles(files, {
                   position: options.position || null,
                   attachToLessonId: options.attachToLessonId || null,
                 });
+                if (added.length && options.attachToLessonId)
+                  store.openInspector(
+                    nodeId.lesson(options.attachToLessonId),
+                    'materials',
+                  );
+              }
             }
             pickOptionsRef.current = {};
             event.target.value = '';
@@ -334,6 +362,20 @@ export function DragAndDropCoursePage() {
         />
 
         <FinishDialog onCreateCourse={openPreview} />
+        <AppModal
+          open={Boolean(draftPreview)}
+          title={draftPreview?.title}
+          eyebrow="Предпросмотр урока · черновик"
+          size="lg"
+          onClose={() => setDraftPreviewId(null)}
+        >
+          {draftPreview && (
+            <ContentBlocks
+              blocks={getLessonBlocks(draftPreview)}
+              ownerUserId={ownerUserId}
+            />
+          )}
+        </AppModal>
         <ConfirmDialog dimBackdrop={tutorialView !== 'move'} />
         <Toasts />
         <LiveRegion />

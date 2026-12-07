@@ -29,6 +29,7 @@ import {
   countLabel,
   formatBytes,
   getLessonBlocks,
+  isFreeMaterial,
   MAX_CONTENT_BLOCKS,
   nodeId,
   parseNodeId,
@@ -674,28 +675,93 @@ function LessonMaterials({ lesson }: { lesson: DndLesson }) {
   const [picked, setPicked] = useState('');
   const materials = useDndCourseStore((state) => state.materials);
   const pending = useDndCourseStore((state) => Boolean(state.pending[key]));
-  const { requestDelete } = useDndActions();
-  const attached = materials.filter((item) => item.lessonId === lesson.id);
+  const { requestDelete, pickFiles } = useDndActions();
+  const retryMaterial = useDndCourseStore((state) => state.retryMaterial);
+  const deleteMaterial = useDndCourseStore((state) => state.deleteMaterial);
+  const attached = materials.filter(
+    (item) =>
+      item.lessonId === lesson.id || item.attachToLessonId === lesson.id,
+  );
   const available = materials.filter(
-    (item) => !item.lessonId && item.status === 'ready',
+    (item) => isFreeMaterial(item) && item.status === 'ready',
   );
 
   return (
     <section className="tw:grid tw:gap-[8px]" aria-label="Материалы урока">
-      <h3 className="tw:m-0 tw:flex tw:items-center tw:gap-[6px] tw:text-[14px]! tw:font-extrabold">
-        Материалы <span className="dnd-order-num">{attached.length}</span>
-      </h3>
+      <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[8px]">
+        <h3 className="tw:m-0 tw:flex tw:items-center tw:gap-[6px] tw:text-[14px]! tw:font-extrabold">
+          Материалы <span className="dnd-order-num">{attached.length}</span>
+        </h3>
+        <button
+          type="button"
+          className="dnd-btn dnd-btn--ghost dnd-btn--sm"
+          onClick={() => pickFiles({ attachToLessonId: lesson.id })}
+          disabled={
+            pending || getLessonBlocks(lesson).length >= MAX_CONTENT_BLOCKS
+          }
+        >
+          <Icon name="upload" size={14} /> Загрузить материал
+        </button>
+      </div>
       {attached.length ? (
         <ul className="tw:m-0 tw:grid tw:list-none tw:gap-[6px] tw:p-0">
           {attached.map((item) => (
             <li
               key={item.id}
-              className="tw:flex tw:min-w-0 tw:items-center tw:gap-[8px] tw:rounded-[8px] tw:border tw:border-solid tw:border-(--dnd-border) tw:bg-(--dnd-node) tw:p-[8px] tw:text-[13px]!"
+              className="tw:grid tw:min-w-0 tw:grid-cols-[auto_minmax(0,1fr)] tw:items-center tw:gap-[8px] tw:rounded-[8px] tw:border tw:border-solid tw:border-(--dnd-border) tw:bg-(--dnd-node) tw:p-[8px] tw:text-[13px]!"
             >
               <Icon name="file" size={16} />
               <span className="tw:truncate" data-tip={item.fileName}>
                 {item.fileName}
               </span>
+              {item.attachToLessonId === lesson.id && (
+                <div className="tw:col-start-2 tw:flex tw:flex-wrap tw:items-center tw:gap-[8px]">
+                  {item.status === 'uploading' ? (
+                    <span
+                      className="tw:flex tw:items-center tw:gap-[6px]"
+                      role="status"
+                    >
+                      <Spinner size={14} /> Обрабатываем файл…
+                    </span>
+                  ) : (
+                    <>
+                      {item.error && (
+                        <span className="tw:w-full tw:text-(--dnd-error)">
+                          {item.error}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="dnd-btn dnd-btn--ghost dnd-btn--sm"
+                        disabled={pending}
+                        onClick={() => {
+                          if (item.status === 'ready') {
+                            void useDndCourseStore
+                              .getState()
+                              .addMaterialsToLesson(lesson.id, [item.id]);
+                          } else if (item.tooBig || !retryMaterial(item.id)) {
+                            pickFiles({ replaceMaterialId: item.id });
+                          }
+                        }}
+                      >
+                        {item.status === 'ready'
+                          ? 'Добавить в урок'
+                          : item.tooBig || !hasFile(item.id)
+                            ? 'Выбрать файл'
+                            : 'Повторить загрузку'}
+                      </button>
+                      <button
+                        type="button"
+                        className="dnd-btn dnd-btn--ghost dnd-btn--sm"
+                        disabled={pending}
+                        onClick={() => deleteMaterial(item.id)}
+                      >
+                        Убрать файл
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -706,8 +772,8 @@ function LessonMaterials({ lesson }: { lesson: DndLesson }) {
       )}
       <div className="tw:grid tw:gap-[8px] tw:rounded-[8px] tw:border tw:border-dashed tw:border-(--dnd-border-strong) tw:p-[10px]">
         <p className="tw:m-0 tw:text-[13px]! tw:text-(--dnd-muted)">
-          Выберите материал здесь или перетащите его на карточку урока на
-          полотне.
+          Готовый материал с полотна можно выбрать здесь или перетащить на
+          карточку урока.
         </p>
         {available.length ? (
           <div className="tw:flex tw:items-center tw:gap-[8px]">
@@ -766,6 +832,9 @@ function LessonContent({
 }) {
   const key = nodeId.lesson(lesson.id) + ':content';
   const courseId = useDndCourseStore((state) => state.course?.id ?? '');
+  const pending = useDndCourseStore((state) =>
+    Boolean(state.pending[nodeId.lesson(lesson.id)]),
+  );
   const saveStatus = useDndCourseStore((state) => state.saveStatus[key]);
   const saveError = useDndCourseStore((state) => state.saveErrors[key]);
   const edit = useDndCourseStore((state) => state.setLessonContent);
@@ -796,21 +865,28 @@ function LessonContent({
           </button>
         </div>
       ) : null}
-      <LessonContentEditor
-        courseId={courseId}
-        lesson={{
-          id: lesson.id,
-          contentBlocks: getLessonBlocks(lesson),
-          markdown: '',
-        }}
-        onChange={(changes) => edit(lesson.id, changes.contentBlocks || [])}
-        contentLabel="Теория"
-        blocksLabel="Блоки урока"
-        showInsertControls={false}
-        floatingAiEditor
-        aiPanelHost={aiPanelHost}
-        tutorialAiOpen={tutorialAiOpen}
-      />
+      <fieldset
+        disabled={pending}
+        className="tw:m-0 tw:min-w-0 tw:border-0 tw:p-0"
+      >
+        <LessonContentEditor
+          key={`${lesson.id}:${lesson.materialIds.length}`}
+          courseId={courseId}
+          lesson={{
+            id: lesson.id,
+            contentBlocks: getLessonBlocks(lesson),
+            markdown: '',
+          }}
+          onChange={(changes) => edit(lesson.id, changes.contentBlocks || [])}
+          contentLabel="Теория"
+          blocksLabel="Блоки урока"
+          allowEmptyLesson
+          showInsertControls="after-last"
+          floatingAiEditor
+          aiPanelHost={aiPanelHost}
+          tutorialAiOpen={tutorialAiOpen}
+        />
+      </fieldset>
     </section>
   );
 }

@@ -181,7 +181,7 @@ export const LessonNode = memo(function LessonNode({
   );
   const open = useDndCourseStore((state) => state.openInspector);
   const openModule = useDndCourseStore((state) => state.openModuleDialog);
-  const { requestDelete, previewLesson } = useDndActions();
+  const { requestDelete, previewLesson, pickFiles } = useDndActions();
   if (!lesson) return null;
   const index = owner?.lessonIds.indexOf(lesson.id) ?? -1;
 
@@ -232,8 +232,14 @@ export const LessonNode = memo(function LessonNode({
             key: 'preview',
             icon: 'eye',
             label: 'Посмотреть урок',
-            disabled: lesson.isLocal,
-            onSelect: () => previewLesson?.(lesson.id),
+            onSelect: () => previewLesson(lesson.id),
+          },
+          {
+            key: 'upload-material',
+            icon: 'upload',
+            label: 'Загрузить материал',
+            disabled: pending,
+            onSelect: () => pickFiles({ attachToLessonId: lesson.id }),
           },
           ...(!owner
             ? [

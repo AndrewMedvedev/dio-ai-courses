@@ -1,6 +1,6 @@
 import type { Node } from '@xyflow/react';
 import { MODULE_LAYOUT, NODE_SIZE } from '../config/constants';
-import { nodeId } from './helpers';
+import { isFreeMaterial, nodeId } from './helpers';
 import {
   lessonOffsetInModule,
   moduleHeight,
@@ -24,7 +24,7 @@ export function structureSignature(state: GraphState): string {
   return JSON.stringify([
     state.course?.id,
     state.modules.map(({ id, order, lessonIds }) => [id, order, lessonIds]),
-    state.materials.filter(({ lessonId }) => !lessonId).map(({ id }) => id),
+    state.materials.filter(isFreeMaterial).map(({ id }) => id),
     state.lessons.map(({ id }) => id),
     state.positions,
   ]);

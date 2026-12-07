@@ -111,7 +111,8 @@ export interface LessonContentEditorProps {
   onChange: (change: LessonContentChange) => void;
   contentLabel?: string;
   blocksLabel?: string;
-  showInsertControls?: boolean;
+  showInsertControls?: boolean | 'after-last';
+  allowEmptyLesson?: boolean;
   /** ИИ-редактор блока в плавающем окне (перетаскивается и растягивается). */
   floatingAiEditor?: boolean;
   aiPanelHost?: HTMLElement | null;
@@ -119,6 +120,18 @@ export interface LessonContentEditorProps {
 }
 
 const errorMessage = (error: unknown) => (error as Error | null)?.message;
+
+function readEditorBlocks(lesson: EditableLesson, allowEmptyLesson: boolean) {
+  const blocks = lesson.contentBlocks || lesson.content_blocks;
+  const markdown = lesson.markdown || lesson.content || '';
+  if (
+    allowEmptyLesson &&
+    (!Array.isArray(blocks) || blocks.length === 0) &&
+    !markdown.trim()
+  )
+    return [];
+  return normalizeContentBlocks(blocks, markdown);
+}
 
 /** Редактор контента урока: блоки, вставка, импорт файлов и ИИ-редактор блока. */
 export function LessonContentEditor({
@@ -128,16 +141,14 @@ export function LessonContentEditor({
   contentLabel = 'Теория',
   blocksLabel = '',
   showInsertControls = true,
+  allowEmptyLesson = false,
   // ИИ-редактор блока в плавающем окне (перетаскивается и растягивается).
   floatingAiEditor = false,
   aiPanelHost,
   tutorialAiOpen,
 }: LessonContentEditorProps) {
   const [blocks, setBlocks] = useState(() =>
-    normalizeContentBlocks(
-      lesson.contentBlocks || lesson.content_blocks,
-      lesson.markdown || lesson.content || '',
-    ),
+    readEditorBlocks(lesson, allowEmptyLesson),
   );
   const {
     key: draftKey,
@@ -234,10 +245,7 @@ export function LessonContentEditor({
   }, []);
 
   useEffect(() => {
-    const nextBlocks = normalizeContentBlocks(
-      lesson.contentBlocks || lesson.content_blocks,
-      lesson.markdown || lesson.content || '',
-    );
+    const nextBlocks = readEditorBlocks(lesson, allowEmptyLesson);
     setBlocks(nextBlocks);
     setInsertIndex(null);
     setAiReferenceError('');
@@ -251,7 +259,7 @@ export function LessonContentEditor({
     setBlockLimitError('');
     // При смене урока сбрасываем только временные ошибки и предпросмотр загрузки.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lesson.id]);
+  }, [lesson.id, allowEmptyLesson]);
 
   useEffect(
     () => () => {
@@ -291,7 +299,7 @@ export function LessonContentEditor({
     nextActiveId: string | undefined = activeBlockId,
   ) => {
     const normalizedBlocks =
-      nextBlocks.length > 0
+      allowEmptyLesson || nextBlocks.length > 0
         ? nextBlocks
         : [createBlock(templates.text, 'text')];
     setBlocks(normalizedBlocks);
@@ -371,6 +379,14 @@ export function LessonContentEditor({
     setInsertIndex(null);
     setIsAiOpen(false);
     setProposal(null);
+  };
+
+  const startWriting = () => {
+    const block = createBlock('', 'text');
+    const nextBlocks = [block];
+    setBlocks(nextBlocks);
+    setActiveBlockId(block.id, nextBlocks);
+    setInsertIndex(null);
   };
 
   const deleteBlock = (blockId: string) => {
@@ -706,6 +722,9 @@ export function LessonContentEditor({
         }
         placeholder={placeholder}
         rows={rows}
+        autoFocus={
+          allowEmptyLesson && block.content_type === 'text' && !block[field]
+        }
       />
     </label>
   );
@@ -875,7 +894,7 @@ export function LessonContentEditor({
           block,
           'md_content',
           'Текст лекции',
-          'Введите Markdown-контент',
+          'Напишите текст урока. Можно использовать Markdown.',
           12,
         );
       case 'video':
@@ -1067,7 +1086,11 @@ export function LessonContentEditor({
           setInsertIndex((current) => (current === index ? null : index))
         }
       >
-        {insertIndex === index ? 'Скрыть' : 'Вставить здесь'}
+        {insertIndex === index
+          ? 'Скрыть'
+          : showInsertControls === 'after-last'
+            ? 'Добавить блок'
+            : 'Вставить здесь'}
       </button>
       {insertIndex === index && (
         <div className="lesson-editor-palette lesson-insert-palette tw:grid tw:grid-cols-[repeat(auto-fit,_minmax(140px,_1fr))] tw:gap-[8px] tw:p-[10px] tw:rounded-[12px] tw:max-760:grid-cols-[1fr] tw:[border:1px_dashed_rgba(var(--accent-rgb),_0.38)] tw:[background:rgba(var(--accent-rgb),_0.05)]">
@@ -1237,7 +1260,16 @@ export function LessonContentEditor({
 
       <div className="lesson-content-editor-layout tw:grid tw:grid-cols-[minmax(0,_1fr)] tw:gap-[12px] tw:[align-items:start] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
         <div className="lesson-editor-blocks tw:grid tw:gap-[10px] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px] tw:min-1000:[.page_.dnd-builder_.dnd-inspector_&]:[counter-reset:dnd-block]">
-          {showInsertControls &&
+          {allowEmptyLesson && blocks.length === 0 && (
+            <button
+              type="button"
+              className="tw:justify-self-start tw:cursor-pointer tw:rounded-[10px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:px-[16px] tw:py-[10px] tw:text-[14px]! tw:font-bold tw:text-(--text) tw:hover:border-(--ink-accent)"
+              onClick={startWriting}
+            >
+              Написать текст
+            </button>
+          )}
+          {showInsertControls === true &&
             blocks.length < MAX_CONTENT_BLOCKS &&
             renderInsertControl(0)}
           {blocks.map((block, index) => {
@@ -1398,12 +1430,15 @@ export function LessonContentEditor({
                     canUseAiEditor &&
                     renderAiEditor(block)}
                 </div>
-                {showInsertControls &&
+                {showInsertControls === true &&
                   blocks.length < MAX_CONTENT_BLOCKS &&
                   renderInsertControl(index + 1)}
               </Fragment>
             );
           })}
+          {showInsertControls === 'after-last' &&
+            blocks.length < MAX_CONTENT_BLOCKS &&
+            renderInsertControl(blocks.length)}
         </div>
       </div>
       {floatingAiEditor && (

@@ -122,6 +122,7 @@ function saveFiles() {
   });
 }
 const contentTimers = new Map<string, number>();
+const lessonUploads = new Map<string, Promise<void>>();
 const contentSaves = new Map<
   string,
   { again: boolean; promise: Promise<void> | null }
@@ -374,11 +375,13 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
           ? { ...lesson, ...patch, id: newId, isLocal: false }
           : lesson,
       ),
-      materials: state.materials.map((material) =>
-        material.lessonId === oldId
-          ? { ...material, lessonId: newId }
-          : material,
-      ),
+      materials: state.materials.map((material) => {
+        if (material.lessonId === oldId)
+          return { ...material, lessonId: newId };
+        if (material.attachToLessonId === oldId)
+          return { ...material, attachToLessonId: newId };
+        return material;
+      }),
       modules: state.modules.map((module) =>
         module.lessonIds.includes(oldId)
           ? {
@@ -660,29 +663,57 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
     addFiles: (fileList, { position = null, attachToLessonId = null } = {}) => {
       const state = get();
       if (!state.course?.id) return [];
-      const picked = Array.from(fileList || []);
+      let picked = Array.from(fileList || []);
       if (!picked.length) return [];
+      if (attachToLessonId) {
+        const lesson = state.lessons.find(
+          (item) => item.id === attachToLessonId,
+        );
+        if (!lesson) return [];
+        const reserved = state.materials.filter(
+          (material) =>
+            material.attachToLessonId === attachToLessonId &&
+            material.status !== 'error',
+        ).length;
+        const slots = Math.max(
+          0,
+          MAX_CONTENT_BLOCKS - getLessonBlocks(lesson).length - reserved,
+        );
+        if (picked.length > slots) {
+          toast(
+            'warning',
+            slots
+              ? `Будут загружены только первые ${slots} файлов. В уроке может быть не больше ${MAX_CONTENT_BLOCKS} блоков.`
+              : `В уроке может быть не больше ${MAX_CONTENT_BLOCKS} блоков. Дождитесь текущих загрузок или освободите место.`,
+          );
+          picked = picked.slice(0, slots);
+        }
+        if (!picked.length) return [];
+      }
 
       const startNumber =
         state.materials.reduce(
           (max, item) => Math.max(max, item.number || 0),
           0,
         ) + 1;
-      const rects = freeRects(state);
+      const rects = attachToLessonId ? [] : freeRects(state);
       const positions: Record<string, XY> = {};
       const created = picked.map((file, index): DndMaterial => {
         const id = createLocalId('material');
         const tooBig = file.size > MAX_FILE_SIZE_BYTES;
         if (!tooBig) fileRegistry.set(id, file);
-        const desired = position
-          ? {
-              x: position.x,
-              y: position.y + index * (NODE_SIZE.material.height + COLUMN_GAP),
-            }
-          : { x: COLUMN_X.material, y: 0 };
-        const slot = findFreeSlot(desired, NODE_SIZE.material, rects);
-        rects.push({ ...slot, ...NODE_SIZE.material });
-        positions[nodeId.material(id)] = slot;
+        if (!attachToLessonId) {
+          const desired = position
+            ? {
+                x: position.x,
+                y:
+                  position.y + index * (NODE_SIZE.material.height + COLUMN_GAP),
+              }
+            : { x: COLUMN_X.material, y: 0 };
+          const slot = findFreeSlot(desired, NODE_SIZE.material, rects);
+          rects.push({ ...slot, ...NODE_SIZE.material });
+          positions[nodeId.material(id)] = slot;
+        }
         return {
           id,
           fileName: file.name,
@@ -698,17 +729,19 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
           tooBig,
           interrupted: false,
           lessonId: null,
-          attachToLessonId: tooBig ? null : attachToLessonId,
+          attachToLessonId,
         };
       });
 
       set((current) => ({
         materials: [...current.materials, ...created],
         positions: { ...current.positions, ...positions },
-        focusRequest: {
-          ids: created.map((material) => nodeId.material(material.id)),
-          at: Date.now(),
-        },
+        focusRequest: attachToLessonId
+          ? current.focusRequest
+          : {
+              ids: created.map((material) => nodeId.material(material.id)),
+              at: Date.now(),
+            },
       }));
 
       const rejected = created.filter((material) => material.tooBig);
@@ -716,7 +749,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         toast(
           'warning',
           rejected.length === 1
-            ? `«${rejected[0].fileName}» больше ${MAX_FILE_SIZE_LABEL} — файл не отправлен. Остальные материалы обрабатываются.`
+            ? `«${rejected[0].fileName}» больше ${MAX_FILE_SIZE_LABEL} — файл не отправлен.`
             : `${countLabel(rejected.length, ['файл', 'файла', 'файлов'])} больше ${MAX_FILE_SIZE_LABEL} — не отправлены.`,
         );
       }
@@ -742,42 +775,59 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       const key = nodeId.material(id);
       setPending(key, true);
       patchMaterial(id, { status: 'uploading', error: '', interrupted: false });
-      try {
-        const markdown = await uploadDocument(file);
+      const scope = activeScope;
+      const target = material.attachToLessonId;
+      const isCurrent = () =>
+        activeScope === scope && get().materials.some((item) => item.id === id);
+      const process = async () => {
+        if (!isCurrent()) return;
+        let markdown: string;
+        try {
+          const result = await uploadDocument(file);
+          markdown = typeof result === 'string' ? result : toText(result || '');
+          if (target && !markdown.trim())
+            throw new Error('В файле не найден текст.');
+        } catch (error) {
+          if (!isCurrent()) return;
+          setPending(key, false);
+          patchMaterial(id, {
+            status: 'error',
+            error: getApiErrorMessage(error, 'Не удалось обработать документ.'),
+          });
+          toast(
+            'error',
+            `Не удалось обработать документ «${material.fileName}»`,
+          );
+          return;
+        }
+        if (!isCurrent()) return;
         patchMaterial(id, {
           status: 'ready',
-          markdown:
-            typeof markdown === 'string' ? markdown : toText(markdown || ''),
+          markdown,
           error: '',
         });
         setPending(key, false);
         announce(`Материал «${material.fileName}» готов.`);
-        const stillUploading = get().materials.some(
-          (item) => item.status === 'uploading',
-        );
-        if (!stillUploading) toast('success', 'Материал обработан');
-        const target = get().materials.find(
+        const lessonId = get().materials.find(
           (item) => item.id === id,
         )?.attachToLessonId;
-        if (target) {
-          patchMaterial(id, { attachToLessonId: null });
-          if (get().lessons.some((lesson) => lesson.id === target)) {
-            await get().addMaterialsToLesson(target, [id]);
-          }
+        if (lessonId) {
+          await get().addMaterialsToLesson(lessonId, [id]);
+        } else if (
+          !get().materials.some((item) => item.status === 'uploading')
+        ) {
+          toast('success', 'Материал обработан');
         }
-      } catch (error) {
-        setPending(key, false);
-        const message = getApiErrorMessage(
-          error,
-          'Не удалось обработать документ.',
-        );
-        patchMaterial(id, {
-          status: 'error',
-          error: message,
-          attachToLessonId: null,
-        });
-        toast('error', `Не удалось обработать документ «${material.fileName}»`);
-        announce(`Ошибка: не удалось обработать «${material.fileName}».`);
+      };
+      if (!target) return process();
+      const task = (lessonUploads.get(target) ?? Promise.resolve()).then(
+        process,
+      );
+      lessonUploads.set(target, task);
+      try {
+        await task;
+      } finally {
+        if (lessonUploads.get(target) === task) lessonUploads.delete(target);
       }
     },
 
@@ -925,6 +975,12 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         };
       if (picked.some((item) => item.lessonId))
         return { ok: false, reason: 'Материал уже добавлен в урок.' };
+      if (
+        picked.some(
+          (item) => item.attachToLessonId && item.attachToLessonId !== lessonId,
+        )
+      )
+        return { ok: false, reason: 'Файл уже загружается в другой урок.' };
       if (picked.some((item) => pending[nodeId.material(item.id)]))
         return { ok: false, reason: 'Материал ещё сохраняется.' };
       if (lessonId && pending[nodeId.lesson(lessonId)])
@@ -950,23 +1006,26 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
       return { ok: true, materials: picked };
     },
 
-    createLessonFromMaterials: (
-      materialIds,
-      { position = null, title, description } = {},
-    ) => {
+    createLesson: ({ materialIds, position = null, title, description }) => {
       const state = get();
-      if (!state.course?.id) return Promise.resolve(null);
-      const check = state.validateMaterialsForLesson(materialIds);
-      if (!check.ok) {
+      if (!state.course?.id) return null;
+      const manual = materialIds === undefined;
+      const check = manual
+        ? null
+        : state.validateMaterialsForLesson(materialIds);
+      if (check && !check.ok) {
         toast('warning', check.reason);
-        return Promise.resolve(null);
+        return null;
       }
-      const picked = check.materials;
+      const picked = check?.materials ?? [];
       const lessonNumber = state.lessons.length + 1;
-      const lesson = {
+      const lessonTitle = title?.trim() || 'Урок ' + lessonNumber;
+      const lesson: DndLesson = {
         id: createLocalId('lesson'),
-        title: title?.trim() || 'Урок ' + lessonNumber,
-        description: description?.trim() || 'Материалы урока ' + lessonNumber,
+        title: lessonTitle,
+        description:
+          description?.trim() ||
+          (manual ? lessonTitle : 'Материалы урока ' + lessonNumber),
         order: lessonNumber,
         learningObjectives: [],
         estimatedTimeMinutes: null,
@@ -1006,22 +1065,18 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         activeNodeId: lessonNode,
         focusRequest: { ids: [lessonNode], at: Date.now() },
         materialPicker: null,
-        inspector: { open: false, tab: null },
+        inspector: { open: manual, tab: manual ? 'content' : null },
       }));
-      flashEdges(
-        lesson.materialIds.map(
-          (id) => `edge:${nodeId.material(id)}->${lessonNode}`,
-        ),
-      );
-      toast('success', 'Урок создан и добавлен в «Уроки без модуля».');
-      announce(
-        'Урок «' +
-          lesson.title +
-          '» создан. Материалов: ' +
-          picked.length +
-          '.',
-      );
-      return Promise.resolve(lesson.id);
+      if (picked.length) {
+        flashEdges(
+          lesson.materialIds.map(
+            (id) => `edge:${nodeId.material(id)}->${lessonNode}`,
+          ),
+        );
+      }
+      toast('success', 'Урок создан и появился на полотне.');
+      announce(`Урок «${lesson.title}» создан.`);
+      return lesson.id;
     },
 
     addMaterialsToLesson: async (lessonId, materialIds) => {
@@ -1061,7 +1116,9 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
               : item,
           ),
           materials: state.materials.map((item) =>
-            ids.includes(item.id) ? { ...item, lessonId } : item,
+            ids.includes(item.id)
+              ? { ...item, lessonId, attachToLessonId: null }
+              : item,
           ),
         }));
       if (lesson.isLocal) {
@@ -1262,9 +1319,13 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
                 ? { ...module, lessonIds: remaining }
                 : module,
             ),
-            materials: state.materials.map((item) =>
-              item.lessonId === lessonId ? { ...item, lessonId: null } : item,
-            ),
+            materials: state.materials.map((item) => {
+              if (item.lessonId === lessonId)
+                return { ...item, lessonId: null };
+              if (item.attachToLessonId === lessonId)
+                return { ...item, attachToLessonId: null };
+              return item;
+            }),
             positions,
             forms,
             selectedIds: state.selectedIds.filter((id) => id !== key),
@@ -2094,7 +2155,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         inspector: { open: false, tab: null },
         paletteOpen: false,
         materialPicker: {
-          selected: materialIds,
+          selected: materialIds ?? null,
           title: 'Урок ' + (get().lessons.length + 1),
           description: '',
         },

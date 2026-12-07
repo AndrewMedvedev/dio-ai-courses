@@ -11,6 +11,10 @@ import type {
 
 export { MAX_CONTENT_BLOCKS };
 
+export const isFreeMaterial = (
+  material: Pick<DndMaterial, 'lessonId' | 'attachToLessonId'>,
+) => !material.lessonId && !material.attachToLessonId;
+
 export const nodeId = {
   course: () => 'course',
   material: (id: string) => `material:${id}`,

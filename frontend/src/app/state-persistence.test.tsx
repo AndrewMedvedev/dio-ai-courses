@@ -1219,6 +1219,41 @@ void test('Quick Start resumes unfinished creator answers and clears its start m
 });
 
 const editorCourse = 'editor-course';
+
+void test('an empty lesson lets the author write a first block without inserting sample text', async () => {
+  const changes: LessonContentChange[] = [];
+  const page = await render(
+    <LessonContentEditor
+      courseId={editorCourse}
+      lesson={{ id: 'manual-lesson-content', contentBlocks: [] }}
+      allowEmptyLesson
+      showInsertControls="after-last"
+      onChange={(change) => changes.push(change)}
+    />,
+  );
+  try {
+    await click(button(page, 'Написать текст'));
+    assert.equal(changes.length, 0);
+    const textArea = page.root.findByType('textarea');
+    assert.equal(textArea.props.value, '');
+    act(() => {
+      (textArea.props.onChange as (event: unknown) => void)({
+        target: { value: '## Мой урок\n\nТекст автора.' },
+      });
+    });
+    assert.deepEqual(changes[0]?.contentBlocks, [
+      {
+        content_type: 'text',
+        ai_generated: false,
+        md_content: '## Мой урок\n\nТекст автора.',
+      },
+    ]);
+    assert.ok(button(page, 'Добавить блок'));
+  } finally {
+    await unmount(page);
+  }
+});
+
 const editorBlocks = [
   { content_type: 'text', md_content: 'Original first block' },
   { content_type: 'text', md_content: 'Original second block' },

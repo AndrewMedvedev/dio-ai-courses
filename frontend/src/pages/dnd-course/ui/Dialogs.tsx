@@ -5,6 +5,7 @@ import {
   countLabel,
   formatBytes,
   getLessonBlocks,
+  isFreeMaterial,
   MAX_CONTENT_BLOCKS,
   WORDS,
 } from '../lib/helpers';
@@ -16,6 +17,7 @@ import { CompositionList, CompositionPicker } from './CompositionList';
 
 function CreationPanel({
   kind,
+  manual = false,
   title,
   description,
   onTitle,
@@ -28,6 +30,7 @@ function CreationPanel({
   children,
 }: {
   kind: 'lesson' | 'module';
+  manual?: boolean;
   title: string;
   description: string;
   onTitle: (value: string) => void;
@@ -37,19 +40,23 @@ function CreationPanel({
   busy?: boolean;
   ready: boolean;
   error?: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const id = useId();
   const module = kind === 'module';
   return (
     <Modal
-      title={module ? 'Создать модуль' : 'Создать урок'}
+      title={
+        module ? 'Создать модуль' : manual ? 'Урок с нуля' : 'Создать урок'
+      }
       className={module ? 'dnd-create-module' : 'dnd-create-lesson'}
       dimBackdrop={false}
       description={
         module
           ? 'Выберите один или несколько уроков без модуля'
-          : 'Выберите один или несколько неиспользованных материалов'
+          : manual
+            ? undefined
+            : 'Выберите один или несколько неиспользованных материалов'
       }
       placement="workspace"
       icon={kind}
@@ -112,7 +119,9 @@ function CreationPanel({
           <Icon name={kind} size={16} />
           {module
             ? 'Модуль появится на полотне с выбранными уроками.'
-            : 'Урок появится на полотне отдельной карточкой.'}
+            : manual
+              ? 'После создания откроется редактор урока.'
+              : 'Урок появится на полотне отдельной карточкой.'}
         </p>
         {error ? (
           <p role="alert" className="dnd-inline-error">
@@ -175,14 +184,15 @@ export function MaterialPickerDialog() {
   const materials = useDndCourseStore(
     useShallow((state) =>
       state.materials.filter(
-        (item) => item.status === 'ready' && !item.lessonId,
+        (item) => item.status === 'ready' && isFreeMaterial(item),
       ),
     ),
   );
   const update = useDndCourseStore((state) => state.updateMaterialPicker);
   const close = useDndCourseStore((state) => state.closeMaterialPicker);
-  const create = useDndCourseStore((state) => state.createLessonFromMaterials);
+  const create = useDndCourseStore((state) => state.createLesson);
   if (!picker) return null;
+  const { selected } = picker;
   const items = materials.map((item) => ({
     id: item.id,
     title: item.fileName,
@@ -190,46 +200,51 @@ export function MaterialPickerDialog() {
   }));
   const ready = Boolean(
     picker.title.trim() &&
-    picker.selected.length &&
-    picker.selected.length <= MAX_CONTENT_BLOCKS,
+    (selected === null ||
+      (selected.length > 0 && selected.length <= MAX_CONTENT_BLOCKS)),
   );
   return (
     <CreationPanel
       kind="lesson"
+      manual={selected === null}
       title={picker.title}
       description={picker.description}
       onTitle={(title) => update({ title })}
       onDescription={(description) => update({ description })}
       onClose={() => {
         close();
-        useDndCourseStore
-          .getState()
-          .toast(
-            'info',
-            'Создание отменено. Материалы остались на прежних местах.',
-          );
+        if (selected !== null)
+          useDndCourseStore
+            .getState()
+            .toast(
+              'info',
+              'Создание отменено. Материалы остались на прежних местах.',
+            );
       }}
-      onSubmit={async () => {
-        const created = await create(picker.selected, {
+      onSubmit={() => {
+        create({
+          materialIds: selected ?? undefined,
           title: picker.title,
           description: picker.description,
         });
-        if (created) close();
       }}
       ready={ready}
     >
-      <h3 className="tw:m-0 tw:text-[14px]! tw:font-extrabold">
-        Материалы{' '}
-        <span className="dnd-order-num">{picker.selected.length}</span>
-      </h3>
-      <CompositionPicker
-        items={items}
-        selected={picker.selected}
-        icon="file"
-        dragWholeRow
-        max={MAX_CONTENT_BLOCKS}
-        onChange={(selected) => update({ selected })}
-      />
+      {selected !== null && (
+        <>
+          <h3 className="tw:m-0 tw:text-[14px]! tw:font-extrabold">
+            Материалы <span className="dnd-order-num">{selected.length}</span>
+          </h3>
+          <CompositionPicker
+            items={items}
+            selected={selected}
+            icon="file"
+            dragWholeRow
+            max={MAX_CONTENT_BLOCKS}
+            onChange={(selected) => update({ selected })}
+          />
+        </>
+      )}
     </CreationPanel>
   );
 }

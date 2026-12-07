@@ -13,6 +13,7 @@ import type {
   XY,
 } from '../model/types';
 import { freeLessons } from './assembly';
+import { isFreeMaterial } from './helpers';
 
 /** Часть состояния, по которой раскладываются узлы холста. */
 export interface LayoutState {
@@ -142,7 +143,7 @@ export function resolveFreePositions(state: LayoutState): Record<string, XY> {
       { x: COLUMN_X.course, y: -NODE_SIZE.course.height - COLUMN_GAP },
     ],
     ...(state.materials || [])
-      .filter((material) => !material.lessonId)
+      .filter(isFreeMaterial)
       .map((material): [string, Size, XY] => [
         `material:${material.id}`,
         NODE_SIZE.material,
