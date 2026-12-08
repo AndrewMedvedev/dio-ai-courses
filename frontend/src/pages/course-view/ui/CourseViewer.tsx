@@ -21,9 +21,6 @@ import {
   ContentBlocks,
   CourseBasicInfo,
   LessonBasicInfo,
-  LessonList,
-  ModuleBasicInfo,
-  ModuleList,
   type ContentBlock,
   type CourseNode,
   type LearningCourse,
@@ -65,6 +62,11 @@ import {
   toModuleBasicInfoFromLearningBlock,
 } from '../lib/course-view';
 import { CourseProgressBar } from './CourseProgressBar';
+import {
+  CourseOverview,
+  ModuleOverview,
+  primaryActionClass,
+} from './CourseOverviews';
 
 const courseActionClass =
   'btn btn-outline tw:flex-[0_1_auto] tw:max-w-[100%] tw:min-w-[0] tw:whitespace-normal tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[12px_20px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:text-[0.96rem] tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]';
@@ -116,6 +118,7 @@ export function CourseViewer({
     typeof resumePosition === 'string'
       ? resumePosition
       : (resumePosition?.lessonId ?? null);
+  const overviewResumeLessonId = !blockId && !lessonId ? lastLessonId : null;
   const savedLessonTab =
     typeof resumePosition === 'string' ? undefined : resumePosition?.tab;
   const [contentsCollapsed, setContentsCollapsed] = useLocalState(
@@ -131,13 +134,11 @@ export function CourseViewer({
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(
     lessonId ?? null,
   );
-  const [isLearningStarted, setIsLearningStarted] = useState(
-    Boolean(blockId || lessonId),
-  );
   const [contentBlocks, setContentBlocks] = useState<ContentBlock[]>([]);
   const [contentLessonId, setContentLessonId] = useState<string | null>(null);
   const [isEnrolled, setIsEnrolled] = useState(false);
   const [enrollmentError, setEnrollmentError] = useState('');
+  const courseProgramRef = useRef<HTMLDivElement>(null);
   const theoryContainerRef = useRef<HTMLElement>(null);
   const theoryContentRef = useRef<HTMLElement>(null);
   const [isLoadingCourse, setIsLoadingCourse] = useState(true);
@@ -233,11 +234,9 @@ export function CourseViewer({
     (state) => state.setLessonActiveTab,
   );
 
-  const shouldTrackTheorySession =
-    mode === 'view' &&
-    canReadCourseContent &&
-    (isEnrolled || isOwnCourse) &&
-    activeTab === 'theory';
+  const canResumeCourse =
+    !isMetricsMode && canReadCourseContent && (isEnrolled || isOwnCourse);
+  const shouldTrackTheorySession = canResumeCourse && activeTab === 'theory';
 
   // Прогресс ведём только для записанного на курс ученика.
   const isProgressTracked =
@@ -255,21 +254,24 @@ export function CourseViewer({
     completeTheory,
     refreshLesson,
   } = useCourseProgress(course?.id, { enabled: isProgressTracked });
-  const resumeLessonId = isProgressTracked
-    ? getResumeLessonId(
-        progressStructure || course,
-        lessonProgressById,
-        lastLessonId,
-      )
-    : null;
+  const currentProgressStructure =
+    progressStructure?.id === course?.id ? progressStructure : null;
+  const resumeLessonId =
+    canResumeCourse && course?.id === effectiveCourseId
+      ? getResumeLessonId(
+          currentProgressStructure ?? course,
+          isProgressTracked ? lessonProgressById : {},
+          lastLessonId,
+        )
+      : null;
   const progressPending =
     isProgressTracked &&
     !resumeLessonId &&
-    (isProgressLoading || (!progressStructure && !progressError));
+    (isProgressLoading || (!currentProgressStructure && !progressError));
 
   useLayoutEffect(() => {
     if (
-      isProgressTracked &&
+      canResumeCourse &&
       course?.id === effectiveCourseId &&
       lessonId &&
       selectedLesson?.id === lessonId &&
@@ -284,7 +286,7 @@ export function CourseViewer({
       );
     }
   }, [
-    isProgressTracked,
+    canResumeCourse,
     course?.id,
     effectiveCourseId,
     lessonId,
@@ -333,13 +335,15 @@ export function CourseViewer({
   });
 
   useEffect(() => {
-    if (progressStructure && course) {
+    if (currentProgressStructure && course) {
       // mergeCourseLessons возвращает тот же объект, если подставлять нечего.
       setCourse((currentCourse) =>
-        mergeCourseLessons(currentCourse, progressStructure),
+        currentCourse?.id === currentProgressStructure.id
+          ? mergeCourseLessons(currentCourse, currentProgressStructure)
+          : currentCourse,
       );
     }
-  }, [course, progressStructure]);
+  }, [course, currentProgressStructure]);
 
   useEffect(() => {
     if (isProgressTracked && selectedBlock?.id && selectedLesson?.id) {
@@ -427,6 +431,31 @@ export function CourseViewer({
         }
         if (!isMounted) return;
 
+        // Автор читает свой курс без записи ученика, поэтому хук прогресса
+        // не загружает структуру с уроками для проверки сохранённой позиции.
+        if (
+          !isMetricsMode &&
+          canReadCourseContent &&
+          !enrolled &&
+          currentUserId &&
+          getCourseCreatorId(basicCourse) === currentUserId &&
+          isUuid(effectiveCourseId) &&
+          overviewResumeLessonId &&
+          !findBlockByLesson(basicCourse, overviewResumeLessonId)
+        ) {
+          try {
+            const structure =
+              await getCourseLearningStructure(effectiveCourseId);
+            if (!isMounted) return;
+            basicCourse = { ...basicCourse, blocks: structure.blocks };
+          } catch (loadError) {
+            if (!isMounted) return;
+            setError(
+              errorText(loadError, 'Не удалось восстановить последний урок'),
+            );
+          }
+        }
+
         loadedCourseIdRef.current = effectiveCourseId;
         setCourse(basicCourse);
         setIsEnrolled(enrolled);
@@ -441,10 +470,6 @@ export function CourseViewer({
         ) {
           setSelectedModuleId(blockId ?? null);
           setSelectedLessonId(lessonId ?? null);
-          setIsLearningStarted(
-            isMetricsMode ||
-              (Boolean(blockId || lessonId) && canReadCourseContent),
-          );
         }
         loadedRouteRef.current = route;
       } catch (loadError) {
@@ -466,10 +491,12 @@ export function CourseViewer({
   }, [
     blockId,
     canReadCourseContent,
+    currentUserId,
     effectiveCourseId,
     isMetricsMode,
     lessonId,
     loadMyCourses,
+    overviewResumeLessonId,
     effectiveLocalCourse,
     refreshRevision,
   ]);
@@ -529,7 +556,6 @@ export function CourseViewer({
       return;
     }
 
-    setIsLearningStarted(true);
     setSelectedModuleId(null);
     setSelectedLessonId(null);
     void navigate(
@@ -555,9 +581,7 @@ export function CourseViewer({
       return;
     }
 
-    setIsLearningStarted(true);
-    setSelectedModuleId(null);
-    setSelectedLessonId(null);
+    courseProgramRef.current?.scrollIntoView();
   };
 
   const openBlock = async (blockId: string) => {
@@ -681,7 +705,6 @@ export function CourseViewer({
           : currentCourse,
       );
       setIsEnrolled(true);
-      setIsLearningStarted(true);
     } catch (error) {
       setEnrollmentError(
         getErrorMessage(error, 'Не удалось записаться на курс.') ?? '',
@@ -885,78 +908,80 @@ export function CourseViewer({
     );
   }
 
-  if (!isMetricsMode && !isLearningStarted) {
+  if (!isMetricsMode && !selectedLesson) {
     return (
-      <>
-        <Breadcrumbs
-          selectedCourse={course}
-          selectedBlock={selectedBlock}
-          selectedLesson={selectedLesson}
-        />
-        <section className="container section course-viewer course-enrollment-view tw:relative tw:z-[1] tw:flex tw:w-full tw:min-w-0 tw:flex-col tw:gap-[24px] tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:p-[28px] tw:max-760:p-[20px]">
-          {error && (
-            <article
-              className="glass-card course-viewer-error tw:border-(--glass-border) tw:border-solid tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[border-width:1px] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:[.course-viewer_&]:[background:var(--glass-bg)] tw:[.course-viewer_&]:[backdrop-filter:var(--glass-backdrop)] tw:[.course-viewer_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:dark:[*_&]:[background:rgba(89,_56,_16,_0.36)] tw:no-backdrop-filter:[.course-viewer_&]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[.course-viewer_&]:[background:var(--glass-fallback-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[.course-viewer_&]:[&::after]:[content:none] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]"
-              role="alert"
-            >
-              {error}
-            </article>
-          )}
-          <CourseBasicInfo course={course} />
-          <article className="generated-course-enroll-card tw:flex tw:min-w-0 tw:flex-wrap tw:items-center tw:justify-between tw:gap-[20px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:pt-[24px]">
-            <div className="tw:[&:not(.generated-course-actions)]:min-w-[0]">
-              <h2 className="tw:max-w-[100%] tw:wrap-anywhere tw:text-[clamp(1.42rem,_2.4vw,_2rem)] tw:leading-[1.28] tw:tracking-[-0.016em]">
-                {canViewWithoutEnrollment
-                  ? 'Курс доступен для просмотра'
-                  : 'Курс доступен для прохождения'}
-              </h2>
-              <p className="tw:mt-[8px] tw:m-[0] tw:max-w-[100%] tw:wrap-anywhere tw:text-(--muted) tw:text-[1rem] tw:leading-[1.72] tw:tracking-[0.012em]">
-                {canViewWithoutEnrollment
-                  ? 'Нажмите кнопку, чтобы открыть структуру курса для чтения.'
-                  : 'Нажмите кнопку, чтобы открыть структуру курса и начать обучение.'}
-              </p>
-              {isProgressTracked && progressSummary.total > 0 && (
-                <CourseProgressBar summary={progressSummary} />
-              )}
-            </div>
-            <div className="generated-course-actions tw:flex tw:flex-wrap tw:gap-[10px] tw:justify-end tw:max-w-[100%] tw:min-w-[0] tw:max-980:justify-start">
-              <button
-                type="button"
-                className={courseActionClass}
-                onClick={startLearning}
-                disabled={progressPending}
-              >
-                {progressPending
-                  ? 'Загружаем прогресс…'
-                  : resumeLessonId
-                    ? 'Продолжить обучение'
-                    : canViewWithoutEnrollment
-                      ? 'Посмотреть теорию'
-                      : 'Перейти к обучению'}
-              </button>
-              {canUpdateCourse && (
+      <section className="container section generated-course-overview tw:relative tw:z-[1] tw:mx-auto tw:w-full tw:max-w-[1400px] tw:px-[clamp(0px,1vw,20px)]">
+        <Breadcrumbs selectedCourse={course} selectedBlock={selectedBlock} />
+        {error && (
+          <article
+            className="glass-card course-viewer-error tw:border-(--glass-border) tw:border-solid tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[border-width:1px] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:[.course-viewer_&]:[background:var(--glass-bg)] tw:[.course-viewer_&]:[backdrop-filter:var(--glass-backdrop)] tw:[.course-viewer_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:dark:[*_&]:[background:rgba(89,_56,_16,_0.36)] tw:no-backdrop-filter:[.course-viewer_&]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[.course-viewer_&]:[background:var(--glass-fallback-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[.course-viewer_&]:[&::after]:[content:none] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]"
+            role="alert"
+          >
+            {error}
+          </article>
+        )}
+        {moduleBasicInfo ? (
+          <ModuleOverview
+            course={course}
+            module={moduleBasicInfo}
+            progress={isProgressTracked ? lessonProgressById : null}
+            onBack={openCourseOverview}
+            onSelectModule={openBlock}
+            onSelectLesson={openLesson}
+          />
+        ) : (
+          <>
+            <CourseOverview
+              course={course}
+              programRef={courseProgramRef}
+              onSelectModule={openBlock}
+              progress={moduleProgressById}
+              actions={
                 <>
                   <button
                     type="button"
-                    className={courseActionClass}
-                    onClick={openCourseEditor}
+                    className={primaryActionClass}
+                    disabled={progressPending}
+                    onClick={startLearning}
                   >
-                    Редактировать курс
+                    {progressPending
+                      ? 'Загружаем прогресс…'
+                      : resumeLessonId
+                        ? 'Продолжить обучение'
+                        : canViewWithoutEnrollment
+                          ? 'Посмотреть теорию'
+                          : 'Перейти к обучению'}
                   </button>
-                  <button
-                    type="button"
-                    className={courseActionClass}
-                    onClick={openCourseMetrics}
-                  >
-                    Посмотреть метрики
-                  </button>
+                  {canUpdateCourse && (
+                    <>
+                      <button
+                        type="button"
+                        className={courseActionClass}
+                        onClick={openCourseEditor}
+                      >
+                        Редактировать курс
+                      </button>
+                      <button
+                        type="button"
+                        className={courseActionClass}
+                        onClick={openCourseMetrics}
+                      >
+                        Посмотреть метрики
+                      </button>
+                    </>
+                  )}
+                  {inviteControls}
                 </>
-              )}
-              {inviteControls}
-            </div>
-          </article>
-        </section>
-      </>
+              }
+            />
+            {isProgressTracked && progressSummary.total > 0 && (
+              <div className="tw:mt-[24px] tw:flex">
+                <CourseProgressBar summary={progressSummary} />
+              </div>
+            )}
+          </>
+        )}
+      </section>
     );
   }
 
@@ -1049,7 +1074,7 @@ export function CourseViewer({
 
         <article
           ref={theoryContainerRef}
-          className="glass-card lesson-main-card generated-course-main-card tw:min-w-0 tw:w-full"
+          className={`glass-card lesson-main-card generated-course-main-card tw:min-w-0 tw:w-full ${!isMetricsMode && activeTab === 'theory' ? 'tw:[&_.lesson-basic-info]:select-none tw:[&_.lesson-basic-info]:caret-transparent tw:[&_.lesson-theory-content]:select-none tw:[&_.lesson-theory-content]:caret-transparent' : ''}`}
           onScroll={(event) => {
             event.currentTarget.classList.toggle(
               'is-scrolled',
@@ -1070,28 +1095,7 @@ export function CourseViewer({
                   onOpenStudent={openStudentMetrics}
                 />
               )
-            ) : !selectedBlock ? (
-              <>
-                <CourseBasicInfo course={course} />
-                <ModuleList
-                  modules={course.blocks}
-                  selectedModuleId=""
-                  disabled={false}
-                  onSelectModule={openBlock}
-                  progressById={moduleProgressById}
-                />
-              </>
-            ) : !selectedLesson ? (
-              <>
-                <ModuleBasicInfo module={moduleBasicInfo} />
-                <LessonList
-                  lessons={moduleBasicInfo?.lessons || []}
-                  selectedLessonId=""
-                  onSelectLesson={openLesson}
-                  progressById={isProgressTracked ? lessonProgressById : null}
-                />
-              </>
-            ) : (
+            ) : selectedBlock && selectedLesson ? (
               <>
                 <LessonBasicInfo
                   lesson={lessonBasicInfo}
@@ -1151,7 +1155,7 @@ export function CourseViewer({
                   </div>
                 )}
               </>
-            )}
+            ) : null}
           </div>
         </article>
       </LessonChatWorkspace>

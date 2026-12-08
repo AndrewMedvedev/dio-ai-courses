@@ -1,5 +1,6 @@
 // Страница выбранного блока курса с уроками и практикой
 import { Fragment, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { SectionTop } from '@/shared/ui/section-top';
 import {
   CourseNavigationTree,
@@ -12,7 +13,6 @@ import {
   resetAgentInterview,
 } from '@/features/agent-interview';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
-import { useGoBack } from '@/shared/lib/ui-layout';
 import {
   generationJobKey,
   useGenerationJobsStore,
@@ -211,11 +211,6 @@ export function BlockPage({
       </li>
     );
   };
-  const goBack = useGoBack({
-    fallbackPath: isCourseEditMode
-      ? `/course/${selectedCourse.id}/edit`
-      : `/course/${selectedCourse.id}`,
-  });
 
   const addLesson = async () => {
     if (!addLessonToBlock || isAddingLesson) return;
@@ -256,15 +251,15 @@ export function BlockPage({
       className={`container section block-view tw:relative tw:z-[1] tw:w-[min(1600px,_98vw)] tw:max-w-[100%] tw:mt-[8px] tw:m-[0_auto] tw:[&.is-course-edit-layout]:w-[min(1720px,_98vw)] tw:[--muted:#4f493f] tw:[--ink-accent:#564556] tw:[--glass-bg:rgba(250,_247,_241,_0.74)] tw:[--glass-bg-strong:rgba(252,_250,_246,_0.92)] tw:[--glass-blur:18px] tw:[--glass-backdrop:blur(var(--glass-blur))_saturate(140%)] tw:dark:[--muted:#c4b9a7] tw:dark:[--eyebrow:#a0c4ff] tw:dark:[--ink-accent:#dfd2bf] tw:dark:[--info-text:#b7ab99] tw:dark:[--glass-bg:rgba(34,_34,_34,_0.74)] tw:dark:[--glass-bg-strong:rgba(44,_44,_44,_0.92)] tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)] ${isCourseEditMode ? 'is-course-edit-layout' : ''}`}
     >
       <SectionTop label="Блок" title={selectedBlock.title} />
-      <button
-        type="button"
+      <Link
+        to={`/course/${selectedCourse.id}/edit`}
+        replace
         className="btn btn-outline back-btn tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[0] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:m-[0] tw:w-[44px] tw:h-[44px] tw:text-[0.96rem] tw:leading-[1.45] tw:absolute tw:top-[18px] tw:right-[0] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
-        onClick={goBack}
         aria-label="Назад к курсу"
         title="Назад к курсу"
       >
         &lt;
-      </button>
+      </Link>
       {/* Та же сетка, что в режиме обучения: дерево курса слева, модуль справа. */}
       <div className="course-edit-grid tw:grid-cols-[300px_minmax(0,_1fr)] tw:gap-[18px] tw:mt-[16px] tw:grid tw:between-1101-1300:grid-cols-[280px_minmax(0,_1fr)] tw:max-1100:grid-cols-[1fr] tw:[align-items:start] tw:[&_>_*]:min-w-[0]">
         <CourseNavigationTree
