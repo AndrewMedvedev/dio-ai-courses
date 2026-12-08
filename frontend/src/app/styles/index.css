@@ -1,1 +1,2 @@
 @import './base.css' layer(base);
+@import 'katex/dist/katex.min.css' layer(base);

@@ -1,5 +1,6 @@
 // Страница деталей выбранного курса с описанием, блоками и лидербордом
 import { Fragment, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { SectionTop } from '@/shared/ui/section-top';
 import {
   CourseNavigationTree,
@@ -14,7 +15,6 @@ import {
   resetAgentInterview,
 } from '@/features/agent-interview';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
-import { useGoBack } from '@/shared/lib/ui-layout';
 import {
   generationJobKey,
   useGenerationJobsStore,
@@ -108,7 +108,6 @@ export function CoursePage({
     (state) =>
       state.jobs[generationJobKey('module', selectedCourse.id, '')] || null,
   );
-  const goBack = useGoBack({ fallbackPath: '/courses' });
 
   if (!canReadCourse) {
     return (
@@ -119,13 +118,13 @@ export function CoursePage({
             Курс недоступен для вашего аккаунта. Обратитесь к администратору
             организации, чтобы получить доступ.
           </p>
-          <button
-            type="button"
+          <Link
+            to="/courses"
+            replace
             className="btn btn-outline tw:p-[12px_20px] tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
-            onClick={goBack}
           >
             Вернуться к каталогу
-          </button>
+          </Link>
         </article>
       </section>
     );
@@ -314,15 +313,15 @@ export function CoursePage({
           currentUserId={currentUserId}
         />
       ) : null}
-      <button
-        type="button"
+      <Link
+        to="/courses"
+        replace
         className="btn btn-outline back-btn tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[0] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:m-[0] tw:w-[44px] tw:h-[44px] tw:text-[0.96rem] tw:leading-[1.45] tw:absolute tw:top-[18px] tw:right-[0] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
-        onClick={goBack}
         aria-label="Назад к каталогу"
         title="Назад к каталогу"
       >
         &lt;
-      </button>
+      </Link>
       {/* Та же сетка, что в режиме обучения: дерево курса слева, содержимое справа. */}
       <div className="course-edit-grid tw:grid-cols-[300px_minmax(0,_1fr)] tw:gap-[18px] tw:mt-[16px] tw:grid tw:between-1101-1300:grid-cols-[280px_minmax(0,_1fr)] tw:max-1100:grid-cols-[1fr] tw:[align-items:start] tw:[&_>_*]:min-w-[0]">
         <CourseNavigationTree
