@@ -1,5 +1,13 @@
 import { toText } from '@/shared/lib/text';
-import { forwardRef, useId, useState, type ReactNode, type Ref } from 'react';
+import {
+  forwardRef,
+  lazy,
+  Suspense,
+  useId,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { RawApiRecord } from '@/shared/api';
@@ -13,6 +21,8 @@ import { SyntaxHighlightedCode } from '@/shared/ui/syntax-highlighted-code';
 import { normalizeQuizQuestions } from '../lib/quiz';
 import { ContentBlockSources } from './ContentBlockSources';
 import { hasSources } from './content-block-sources';
+
+const LessonFormula = lazy(() => import('./LessonFormula'));
 
 /** Блок урока в любом из форматов бэкенда. */
 type BlockData = RawApiRecord;
@@ -382,7 +392,11 @@ function FormulaBlock({ block, index, label }: BlockProps & { label: string }) {
       <div className="course-viewer-eyebrow tw:text-(--ink-accent) tw:text-[0.78rem] tw:font-[700] tw:tracking-[0.08em] tw:uppercase tw:dark:[.page_.generated-course-learning-grid_.content-block-card_&]:text-[#f7dca8]">
         Блок {index + 1} · {label}
       </div>
-      {block.formula ? (
+      {block.formula && block.content_type === 'math_formula' ? (
+        <Suspense fallback={<p role="status">Загружаем формулу…</p>}>
+          <LessonFormula source={toText(block.formula)} />
+        </Suspense>
+      ) : block.formula ? (
         <pre className="content-block-pre tw:rounded-[16px] tw:block tw:leading-[1.65] tw:m-[14px_0_0] tw:max-h-[520px] tw:overflow-auto tw:p-[16px] tw:whitespace-pre-wrap tw:text-[inherit] tw:[word-break:break-word] tw:[background:rgba(111,_119,_255,_0.07)] tw:[font-family:inherit] tw:dark:[.page_.generated-course-learning-grid_&]:text-[#f4ead8] tw:dark:[.page_.generated-course-learning-grid_&]:[background:rgba(0,_0,_0,_0.28)] tw:dark:[.page_.generated-course-learning-grid_&]:[border:1px_solid_rgba(247,_220,_168,_0.24)]">
           {toText(block.formula)}
         </pre>
@@ -391,13 +405,11 @@ function FormulaBlock({ block, index, label }: BlockProps & { label: string }) {
           Формула не указана.
         </p>
       )}
-      {toText(
-        block.explanation && (
-          <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
-            {toText(block.explanation)}
-          </p>
-        ),
-      )}
+      {block.explanation ? (
+        <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
+          {toText(block.explanation)}
+        </p>
+      ) : null}
     </article>
   );
 }

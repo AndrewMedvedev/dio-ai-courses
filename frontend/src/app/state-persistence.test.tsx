@@ -16,6 +16,7 @@ import { apiFetch, attachmentsApi, requestJson } from '@/shared/api';
 import { getMediaUrl, MEDIA_FOLDERS } from '@/shared/lib/media';
 import { fetchModelsPage } from '@/entities/ai-model';
 import {
+  ContentBlocks,
   getCourseLearningStructure,
   getLessonById,
   getLessonContentBlocks,
@@ -1219,6 +1220,53 @@ void test('Quick Start resumes unfinished creator answers and clears its start m
 });
 
 const editorCourse = 'editor-course';
+
+void test('lesson formulas render multiple LaTeX expressions and retain Markdown explanations', async () => {
+  const formula = [
+    '**Расчёт**',
+    '',
+    String.raw`\[\begin{aligned} SLI &= \frac{N_{good}}{N_{valid}} \\[4pt] B &= 1 - SLO \end{aligned}\]`,
+    '',
+    String.raw`В примере \(SLO = 0{,}999\).`,
+    '',
+    '```latex',
+    String.raw`\[ B = 0{,}001 \]`,
+    '```',
+  ].join('\n');
+  const renderer = await render(
+    <ContentBlocks
+      blocks={[
+        {
+          content_type: 'math_formula',
+          formula,
+          explanation: 'Бюджет ошибок.',
+        },
+      ]}
+    />,
+  );
+  try {
+    assert.equal(
+      renderer.root.findAllByProps({ className: 'katex' }).length,
+      3,
+    );
+    assert.equal(
+      renderer.root.findAllByProps({ className: 'katex-display' }).length,
+      2,
+    );
+    assert.ok(
+      renderer.root
+        .findAllByType('strong')
+        .some((item) => item.children.includes('Расчёт')),
+    );
+    assert.ok(
+      renderer.root
+        .findAllByType('p')
+        .some((item) => item.children.includes('Бюджет ошибок.')),
+    );
+  } finally {
+    await unmount(renderer);
+  }
+});
 
 void test('an empty lesson lets the author write a first block without inserting sample text', async () => {
   const changes: LessonContentChange[] = [];
