@@ -5,7 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
-from src.courses.api.dependencies.access import course_access
+from src.courses.api.dependencies.access import check_access
 from src.courses.api.dependencies.enrollment.member import sign_course
 from src.courses.api.dependencies.repos import CourseRepoDep, MemberRepoDep, get_course_repo
 from src.courses.application.catalog.dtos import CourseResponse
@@ -37,7 +37,7 @@ async def sign_up(
         member_repo=member_repo,
         course_repo=course_repo,
         session=session,
-        user_id=identity.id,
+        identity=identity,
         course_id=course_id,
     )
 
@@ -53,7 +53,9 @@ async def get_courses(
     identity: CurrentIdentity,
     pagination: Annotated[Pagination, Query()],
 ) -> Page[CourseResponse]:
-    result = await repo.find_member_courses(identity.id, pagination)
+    result = await repo.find_member_courses(
+        identity.id, pagination, organization_id=identity.organization_id
+    )
     return result.to_response(CourseResponse.model_validate)
 
 
@@ -62,7 +64,7 @@ async def get_courses(
     summary="Получить список студентов курса",
     description="Возвращает постраничный список пользователей, записанных на указанный курс.",
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(UPDATE, get_course_repo))],
+    dependencies=[Depends(check_access(UPDATE, get_course_repo))],
 )
 async def get_course_students(
     uid: UUID,

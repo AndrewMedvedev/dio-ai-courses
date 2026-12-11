@@ -59,8 +59,8 @@ class InterviewerAgent:
                     tool_limits={
                         **self._tool_limits,
                         "get_table_of_contents": 3,
-                        "get_titles": 6,
-                        "get_content": 12,
+                        "get_titles": 3,
+                        "get_content": 3,
                     }
                 ),
                 StopInterview(),

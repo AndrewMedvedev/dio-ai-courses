@@ -9,9 +9,10 @@ from pydantic import BaseModel, Field, NonNegativeFloat
 from src.core.qdrant import qdrant_client
 from src.courses.ai.schemas.contexts import CourseContext
 from src.courses.api.dependencies.repos import (
+    sparse_model,
     splitter,
 )
-from src.courses.infra.database.repos.vector_repo import QdrantRepository
+from src.courses.infra.knowledge.database.repos.vector_repo import QdrantRepository
 from src.llm_service import Runtime, tool
 
 logger = logging.getLogger(__name__)
@@ -86,7 +87,11 @@ async def save_knowledge(
         "quality_score": schema.quality_score,
     }
 
-    await QdrantRepository(client=qdrant_client, splitter=splitter).create(
+    await QdrantRepository(
+        client=qdrant_client,
+        splitter=splitter,
+        sparse_model=sparse_model,
+    ).create(
         text=indexed_text,
         metadata=metadata,
         document_id=document_id,
@@ -122,9 +127,11 @@ async def knowledge_search(
         logger.info("Searching knowledge by query `%s`", schema.search_query[:100])
 
     try:
-        docs = await QdrantRepository(client=qdrant_client, splitter=splitter).read(
-            query=schema.search_query, metadata_filters=meta_filter
-        )
+        docs = await QdrantRepository(
+            client=qdrant_client,
+            splitter=splitter,
+            sparse_model=sparse_model,
+        ).read(query=schema.search_query, metadata_filters=meta_filter)
         if not docs:
             return (
                 f"По запросу '{schema.search_query}' (категория: {schema.category or 'любая'}) "

@@ -1,14 +1,14 @@
 from uuid import UUID
 
+from ddf.infra.database.sqlalchemy.base import Base, EntityMixin
 from sqlalchemy import Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from src.core.database import Base
 from src.shared.infra.database.types import DatetimeNull, DatetimeTz, StrUnique
 
 
-class OrganizationOrm(Base):
+class OrganizationOrm(Base, EntityMixin):
     __tablename__ = "organizations"
 
     name: Mapped[str]
@@ -17,7 +17,7 @@ class OrganizationOrm(Base):
     is_active: Mapped[bool]
 
 
-class InvitationOrm(Base):
+class InvitationOrm(Base, EntityMixin):
     __tablename__ = "organization_invitations"
 
     email: Mapped[str]

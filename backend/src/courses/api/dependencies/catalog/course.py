@@ -2,6 +2,7 @@ from typing import Annotated
 
 from uuid import UUID
 
+from ddf.application.utils import get_or_raise_not_found
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,16 +12,22 @@ from src.courses.application.catalog.dtos.course import (
     CreateCourseDTO,
     UpdateCourseDTO,
 )
+from src.courses.application.catalog.dtos.settings import (
+    AssignmentSettingsDTO,
+    AssignmentSettingsUpdateDTO,
+    CourseSettingsDTO,
+    CourseSettingsUpdateDTO,
+)
 from src.courses.application.catalog.repos import CourseRepository
 from src.courses.domain.catalog.entities import Course
 from src.courses.domain.catalog.enums import CourseStatus
 from src.iam.application.dtos import Identity
 from src.shared.application.crud import Crud
-from src.shared.dependencies import TransactionDep
-from src.shared.domain.repos import get_or_raise_404
+from src.shared.dependencies import DBSession, TransactionDep
+from src.shared.domain.exceptions import NotFoundError
 
 CourseCrud = Crud[
-    Course,
+    Course,  # pyright: ignore[reportInvalidTypeArguments]
     CourseResponse,
     CreateCourseDTO,
     UpdateCourseDTO,
@@ -35,11 +42,16 @@ async def create_handler(
     dto: CreateCourseDTO,
     identity: Identity,
 ) -> Course:
-
     return Course(
         creator_id=identity.id,
         organization_id=identity.organization_id,
-        **dto.model_dump(),
+        version=1,
+        title=dto.title,
+        description=dto.description,
+        difficulty=dto.difficulty,
+        tags=dto.tags,
+        course_settings=CourseSettingsDTO().model_dump(mode="json"),
+        assignment_settings=AssignmentSettingsDTO().model_dump(mode="json"),
     )
 
 
@@ -78,7 +90,7 @@ async def change_course_status(
     repository: CourseRepository,
     session: AsyncSession,
 ) -> None:
-    course = await get_or_raise_404(repository.read, course_id, Course)
+    course = await get_or_raise_not_found(repository.read, course_id, Course)
     course.change_status(status)
     await repository.update(course)
     await session.commit()
@@ -98,7 +110,72 @@ def get_course_crud(
     )
 
 
+async def get_course_settings(
+    repository: CourseRepository,
+    course_id: UUID,
+) -> CourseSettingsDTO:
+    result = await repository.read_course_settings(course_id)
+    if result is None:
+        raise NotFoundError
+    return result
+
+
+async def get_assignment_settings(
+    repository: CourseRepository,
+    course_id: UUID,
+) -> AssignmentSettingsDTO:
+    result = await repository.read_assignment_settings(course_id)
+    if result is None:
+        raise NotFoundError
+    return result
+
+
 CourseCrudDep = Annotated[
     CourseCrud,
     Depends(get_course_crud),
+]
+
+
+async def update_settings(
+    uid: UUID,
+    dto: CourseSettingsUpdateDTO,
+    repo: CourseRepoDep,
+    session: DBSession,
+) -> CourseSettingsDTO:
+    course = await get_or_raise_not_found(repo.read, uid, Course)
+    current = CourseSettingsDTO.model_validate(course.course_settings)
+    updated = CourseSettingsDTO.model_validate(
+        current.model_dump() | dto.model_dump(exclude_unset=True)
+    )
+    course.edit(course_settings=updated.model_dump(mode="json"))
+    await repo.update(course)
+    await session.commit()
+    return updated
+
+
+async def update_assignment_settings(
+    uid: UUID,
+    dto: AssignmentSettingsUpdateDTO,
+    repo: CourseRepoDep,
+    session: DBSession,
+) -> AssignmentSettingsDTO:
+    course = await get_or_raise_not_found(repo.read, uid, Course)
+    current = AssignmentSettingsDTO.model_validate(course.assignment_settings)
+    updated = AssignmentSettingsDTO.model_validate(
+        current.model_dump() | dto.model_dump(exclude_unset=True)
+    )
+    course.edit(assignment_settings=updated.model_dump(mode="json"))
+    await repo.update(course)
+    await session.commit()
+    return updated
+
+
+UpdateSettingsDep = Annotated[
+    CourseSettingsDTO,
+    Depends(update_settings),
+]
+
+UpdateAssignmentSettingsDep = Annotated[
+    AssignmentSettingsDTO,
+    Depends(update_assignment_settings),
 ]

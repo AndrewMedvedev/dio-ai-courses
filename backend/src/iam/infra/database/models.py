@@ -2,11 +2,11 @@ from typing import Any
 
 from uuid import UUID
 
+from ddf.infra.database.sqlalchemy.base import Base, EntityMixin
 from sqlalchemy import ForeignKey, Index, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from src.core.database import Base
 from src.shared.infra.database.types import (
     DatetimeNull,
     DatetimeTz,
@@ -16,7 +16,7 @@ from src.shared.infra.database.types import (
 )
 
 
-class UserOrm(Base):
+class UserOrm(Base, EntityMixin):
     __tablename__ = "users"
 
     email: Mapped[StrUnique]
@@ -26,12 +26,12 @@ class UserOrm(Base):
     password_hash: Mapped[StrUnique]
     is_active: Mapped[bool]
 
-    memberships: Mapped[list["MembershipOrm"]] = relationship(back_populates="user")
+    memberships: Mapped[list[MembershipOrm]] = relationship(back_populates="user")
 
     __table_args__ = (Index("ix_users_is_active", "is_active"),)
 
 
-class ServiceAccountOrm(Base):
+class ServiceAccountOrm(Base, EntityMixin):
     __tablename__ = "service_accounts"
 
     name: Mapped[str]
@@ -53,7 +53,7 @@ class ServiceAccountOrm(Base):
     )
 
 
-class MembershipOrm(Base):
+class MembershipOrm(Base, EntityMixin):
     __tablename__ = "memberships"
 
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), unique=False)
@@ -62,7 +62,7 @@ class MembershipOrm(Base):
     expires_at: Mapped[DatetimeNull]
     is_active: Mapped[bool]
 
-    user: Mapped["UserOrm"] = relationship(back_populates="memberships")
+    user: Mapped[UserOrm] = relationship(back_populates="memberships")
 
     __table_args__ = (
         Index("ix_memberships_organization_id", "organization_id"),
@@ -70,7 +70,7 @@ class MembershipOrm(Base):
     )
 
 
-class PermissionOrm(Base):
+class PermissionOrm(Base, EntityMixin):
     __tablename__ = "permissions"
 
     resource: Mapped[str]
@@ -84,7 +84,7 @@ class PermissionOrm(Base):
     __table_args__ = (UniqueConstraint("resource", "action", name="uq_resource_action"),)
 
 
-class RoleOrm(Base):
+class RoleOrm(Base, EntityMixin):
     __tablename__ = "roles"
 
     name: Mapped[str]
@@ -98,7 +98,7 @@ class RoleOrm(Base):
     organization_id: Mapped[UUID | None] = mapped_column(nullable=True)
 
 
-class InvitationOrm(Base):
+class InvitationOrm(Base, EntityMixin):
     __tablename__ = "invitations"
 
     email: Mapped[str]

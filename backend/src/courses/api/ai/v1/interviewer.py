@@ -12,7 +12,7 @@ from src.courses.ai.schemas.contexts import (
     Context,
     GenerationContext,
 )
-from src.courses.api.dependencies.access import course_access
+from src.courses.api.dependencies.access import check_access
 from src.courses.api.dependencies.agents import (
     CourseInterviewerAgentDep,
     LessonInterviewerAgentDep,
@@ -65,7 +65,7 @@ async def chat_with_course_interviewer(
 @router.post(
     "/modules/interviewer/{uid}",
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(UPDATE, get_course_repo))],
+    dependencies=[Depends(check_access(UPDATE, get_course_repo))],
 )
 async def chat_with_module_interviewer(
     uid: UUID,
@@ -103,7 +103,7 @@ async def chat_with_module_interviewer(
                 identity=get_identity_id,
             )
         ),
-        Depends(course_access(UPDATE, get_course_repo)),
+        Depends(check_access(UPDATE, get_course_repo)),
     ],
 )
 async def chat_with_lesson_interviewer(

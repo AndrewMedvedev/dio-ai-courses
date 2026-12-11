@@ -5,7 +5,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
 
-from src.courses.api.dependencies.access import course_access
+from src.courses.api.dependencies.access import check_access
+from src.courses.api.dependencies.catalog.lesson import require_lesson_access
 from src.courses.api.dependencies.repos import TheorySessionRepoDep, get_lesson_repo
 from src.courses.application.learning.dtos.theory_session import (
     LessonTheorySessionFilters,
@@ -15,8 +16,7 @@ from src.courses.application.learning.dtos.theory_session import (
 from src.courses.domain.learning.entities import (
     LessonTheorySession,
 )
-from src.courses.domain.permissions.courses import READ as READ_COURSE
-from src.courses.domain.permissions.theory_session import READ
+from src.courses.domain.permissions.courses import READ
 from src.iam.dependencies.identity import CurrentIdentity
 from src.shared.dependencies import DBSession
 from src.shared.domain.exceptions import ForbiddenError, NotFoundError
@@ -31,7 +31,10 @@ router = APIRouter(prefix="/theory-sessions", tags=["Theory Sessions"])
     summary="Создать сессию изучения теории",
     description="Создаёт сессию изучения теории для текущего пользователя и указанного урока.",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(course_access(READ_COURSE, get_lesson_repo))],
+    dependencies=[
+        Depends(check_access(READ, get_lesson_repo)),
+        Depends(require_lesson_access),
+    ],
 )
 async def create(
     identity: CurrentIdentity,
@@ -62,6 +65,7 @@ async def update(
         raise NotFoundError
     if theory_session.user_id != identity.id:
         raise ForbiddenError
+
     theory_session.edit(**dto.model_dump(exclude_none=True))
     await repo.update(theory_session)
     await session.commit()
@@ -73,7 +77,7 @@ async def update(
     summary="Получить сессии изучения теории пользователя",
     description="Возвращает историю сессий изучения указанного урока выбранным пользователем с учётом фильтров по дате.",
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(READ, get_lesson_repo))],
+    dependencies=[Depends(check_access(READ, get_lesson_repo))],
 )
 async def get(
     user_id: UUID,

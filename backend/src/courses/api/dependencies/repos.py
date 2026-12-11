@@ -1,11 +1,16 @@
 from typing import Annotated
 
 from fastapi import Depends
+from fastembed.sparse import SparseTextEmbedding
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from src.core.qdrant import qdrant_client
-from src.courses.application.assessment.repos import PracticeRepository
+from src.courses.application.assessment.repos.assignment import AssignmentRepository
+from src.courses.application.assessment.repos.attempt import AttemptRepository
+from src.courses.application.assessment.repos.evaluation import EvaluationRepository
+from src.courses.application.assessment.repos.version import VersionRepository
 from src.courses.application.catalog.repos import (
+    BasicCourseRepository,
     CourseRepository,
     LessonRepository,
     ModuleRepository,
@@ -20,23 +25,35 @@ from src.courses.application.learning.repos import (
     LessonTheorySessionRepository,
     ModuleProgressRepository,
 )
-from src.courses.infra.database.repos.chat import SqlChatRepository
-from src.courses.infra.database.repos.course import SqlCourseRepository
-from src.courses.infra.database.repos.course_progress import SqlCourseProgressRepository
-from src.courses.infra.database.repos.document import SqlDocumentRepository
-from src.courses.infra.database.repos.generation_session import SqlGenerationSessionRepository
-from src.courses.infra.database.repos.invitation import SqlInvitationRepository
-from src.courses.infra.database.repos.lesson import SqlLessonRepository
-from src.courses.infra.database.repos.lesson_progress import SqlLessonProgressRepository
-from src.courses.infra.database.repos.member import SqlMemberRepository
-from src.courses.infra.database.repos.module import SqlModuleRepository
-from src.courses.infra.database.repos.module_progress import SqlModuleProgressRepository
-from src.courses.infra.database.repos.practice import SqlPracticeRepository
-from src.courses.infra.database.repos.theory_session import SqlLessonTheorySessionRepository
-from src.courses.infra.database.repos.vector_repo import QdrantRepository
+from src.courses.domain.assessment.enums import UnitType
+from src.courses.infra.assessment.database.repos.assignment import SqlAssignmentRepository
+from src.courses.infra.assessment.database.repos.attempt import SqlAssignmentAttemptRepository
+from src.courses.infra.assessment.database.repos.evaluation import (
+    SqlAssignmentEvaluationRepository,
+)
+from src.courses.infra.assessment.database.repos.version import SqlAssignmentVersionRepository
+from src.courses.infra.catalog.database.repos.course import SqlCourseRepository
+from src.courses.infra.catalog.database.repos.lesson import SqlLessonRepository
+from src.courses.infra.catalog.database.repos.module import SqlModuleRepository
+from src.courses.infra.conversations.database.repos.chat import SqlChatRepository
+from src.courses.infra.enrollment.database.repos.invitation import SqlInvitationRepository
+from src.courses.infra.enrollment.database.repos.member import SqlMemberRepository
+from src.courses.infra.generation.database.repos.generation_session import (
+    SqlGenerationSessionRepository,
+)
+from src.courses.infra.knowledge.database.repos.document import SqlDocumentRepository
+from src.courses.infra.knowledge.database.repos.vector_repo import QdrantRepository
+from src.courses.infra.learning.database.repos.course_progress import SqlCourseProgressRepository
+from src.courses.infra.learning.database.repos.lesson_progress import SqlLessonProgressRepository
+from src.courses.infra.learning.database.repos.module_progress import SqlModuleProgressRepository
+from src.courses.infra.learning.database.repos.theory_session import (
+    SqlLessonTheorySessionRepository,
+)
 from src.shared.dependencies.database import DBSession
 
 splitter = RecursiveCharacterTextSplitter(chunk_size=3072, chunk_overlap=150, length_function=len)
+
+sparse_model = SparseTextEmbedding(model_name="Qdrant/bm25")
 
 
 def get_lesson_repo(session: DBSession) -> LessonRepository:
@@ -61,10 +78,6 @@ def get_module_repo(session: DBSession) -> ModuleRepository:
 
 def get_course_repo(session: DBSession) -> CourseRepository:
     return SqlCourseRepository(session)
-
-
-def get_practice_repo(session: DBSession) -> PracticeRepository:
-    return SqlPracticeRepository(session)
 
 
 def get_chat_repo(session: DBSession) -> ChatRepository:
@@ -92,7 +105,39 @@ def get_generation_session_repo(session: DBSession) -> GenerationSessionReposito
 
 
 def get_vector_repo() -> QdrantRepository:
-    return QdrantRepository(qdrant_client, splitter)
+    return QdrantRepository(qdrant_client, splitter, sparse_model=sparse_model)
+
+
+def get_assignment_repo(session: DBSession) -> AssignmentRepository:
+    return SqlAssignmentRepository(session)
+
+
+def get_assignment_version_repo(session: DBSession) -> VersionRepository:
+    return SqlAssignmentVersionRepository(session)
+
+
+def get_assignment_attempt_repo(session: DBSession) -> AttemptRepository:
+    return SqlAssignmentAttemptRepository(session)
+
+
+def get_assignment_evaluation_repo(session: DBSession) -> EvaluationRepository:
+    return SqlAssignmentEvaluationRepository(session)
+
+
+def get_unit_repo(
+    unit_type: UnitType,
+    course_repo: CourseRepoDep,
+    module_repo: ModuleRepoDep,
+    lesson_repo: LessonRepoDep,
+) -> BasicCourseRepository:
+    return {
+        UnitType.COURSE: course_repo,
+        UnitType.MODULE: module_repo,
+        UnitType.LESSON: lesson_repo,
+    }[unit_type]
+
+
+UnitRepoDep = Annotated[BasicCourseRepository, Depends(get_unit_repo)]
 
 
 LessonRepoDep = Annotated[LessonRepository, Depends(get_lesson_repo)]
@@ -101,7 +146,7 @@ ModuleProgressRepoDep = Annotated[ModuleProgressRepository, Depends(get_module_p
 CourseProgressRepoDep = Annotated[CourseProgressRepository, Depends(get_course_progress_repo)]
 ModuleRepoDep = Annotated[ModuleRepository, Depends(get_module_repo)]
 CourseRepoDep = Annotated[CourseRepository, Depends(get_course_repo)]
-PracticeRepoDep = Annotated[PracticeRepository, Depends(get_practice_repo)]
+
 ChatRepoDep = Annotated[ChatRepository, Depends(get_chat_repo)]
 DocumentRepoDep = Annotated[DocumentRepository, Depends(get_document_repo)]
 TheorySessionRepoDep = Annotated[LessonTheorySessionRepository, Depends(get_theory_session_repo)]
@@ -111,3 +156,8 @@ GenerationSessionRepoDep = Annotated[
     GenerationSessionRepository, Depends(get_generation_session_repo)
 ]
 VectorRepoDep = Annotated[QdrantRepository, Depends(get_vector_repo)]
+AssignmentRepoDep = Annotated[AssignmentRepository, Depends(get_assignment_repo)]
+VersionRepoDep = Annotated[VersionRepository, Depends(get_assignment_version_repo)]
+AttemptRepoDep = Annotated[AttemptRepository, Depends(get_assignment_attempt_repo)]
+
+EvaluationRepoDep = Annotated[EvaluationRepository, Depends(get_assignment_evaluation_repo)]

@@ -145,3 +145,10 @@ export {
   COURSE_ROLE_LABEL,
   type CourseMemberRole,
 } from './model/member-roles';
+
+export { CourseSettingsFields } from './ui/CourseSettingsFields';
+export {
+  toCourseSettings,
+  type CourseSettingsDraft,
+  type CourseSettingsInput,
+} from './model/course-settings';

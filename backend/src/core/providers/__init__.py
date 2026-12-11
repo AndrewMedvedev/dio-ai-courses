@@ -9,11 +9,19 @@ ai_tunnel_client = AsyncOpenAI(
     timeout=340,
 )
 
+
+# ai_tunnel_client = AsyncOpenAI(
+#     api_key="nigga",
+#     base_url="http://10.1.50.65:1234/v1",
+#     max_retries=0,
+#     timeout=3400,
+# )
+
 proxy_api_client = AsyncOpenAI(
     api_key=proxy_api_config.key,
     base_url=proxy_api_config.base_url,
     max_retries=0,
-    timeout=340,
+    timeout=3400,
 )
 
 __all__ = [

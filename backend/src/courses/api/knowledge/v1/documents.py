@@ -7,7 +7,7 @@ from fastapi import APIRouter, File, HTTPException, UploadFile, status
 
 from src.courses.api.dependencies.knowledge.document import create_document
 from src.courses.api.dependencies.repos import DocumentRepoDep
-from src.courses.infra.docs_processing import (
+from src.courses.infra.knowledge.documents import (
     convert_document_to_md_async,
     document_pipeline,
     read_upload_with_limit,

@@ -107,7 +107,6 @@ class SqlAlchemyRepository[EntityT: Entity, ModelT: Base]:
         self._session = session
 
     async def create(self, entity: EntityT) -> EntityT:
-
         model = self.model_mapper.to_model(entity)
         self._session.add(model)
         return self.model_mapper.from_model(model)

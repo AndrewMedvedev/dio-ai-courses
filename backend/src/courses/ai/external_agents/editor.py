@@ -8,12 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.courses.ai.agents.theorist import generate_image, generate_text
 from src.courses.ai.prompts.summarize import PROMPT_SUMMARIZE_CHAT
 from src.courses.ai.schemas.contexts import Context
+from src.courses.application.catalog.dtos import AnyContentBlock
 from src.courses.application.conversations.dtos import EditorChatDTO
 from src.courses.application.conversations.repos import ChatRepository
 from src.courses.domain.catalog.enums import (
     ContentType,
 )
-from src.courses.domain.catalog.vo import AnyContentBlock
 from src.llm_service import Runtime
 
 from ..middlewares import (

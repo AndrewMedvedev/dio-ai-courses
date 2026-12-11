@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from uuid import UUID
 
+from src.courses.application.catalog.dtos.course import AssignmentSettingsDTO, CourseSettingsDTO
 from src.courses.domain.enrollment.vo import MemberRole
 from src.courses.domain.permissions.courses import DELETE, UPDATE
 from src.courses.domain.permissions.courses import READ as READ_COURSE
@@ -14,6 +15,13 @@ from src.iam.domain.vo import PermissionScope
 @dataclass(kw_only=True, slots=True)
 class ManageCourseOptions:
     creator_id: UUID
+    member_role: MemberRole | None
+
+
+@dataclass(kw_only=True, slots=True)
+class ManageNavigationOptions:
+    course_settings: CourseSettingsDTO
+    assignment_settings: AssignmentSettingsDTO
     member_role: MemberRole | None
 
 
@@ -48,12 +56,3 @@ def can_take_action(identity: Identity, resource: ManageCourseOptions) -> bool:
         return False
 
     return resource.member_role in {MemberRole.TEACHER, MemberRole.MODERATOR}
-
-
-__all__ = (
-    "ManageCourseOptions",
-    "can_delete_course",
-    "can_read_course",
-    "can_take_action",
-    "can_update_course",
-)

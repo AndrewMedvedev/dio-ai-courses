@@ -27,6 +27,3 @@ def can_invite_in_course(identity: Identity, resource: InviteCourseOptions) -> b
         return False
 
     return resource.member.role.can_assign(resource.role)
-
-
-__all__ = ("InviteCourseOptions", "can_invite_in_course")

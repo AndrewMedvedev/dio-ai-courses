@@ -10,6 +10,3 @@ from src.iam.domain.vo import PermissionScope
 @register_policy(READ_THEORY_SESSION, PermissionScope.COURSE)
 def can_read_theory_session(identity: Identity, resource: ManageCourseOptions) -> bool:
     return can_take_action(identity, resource)
-
-
-__all__ = ("can_read_theory_session",)

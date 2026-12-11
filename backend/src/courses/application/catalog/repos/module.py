@@ -3,11 +3,11 @@ from typing import Protocol
 from uuid import UUID
 
 from src.courses.application.catalog.dtos import BasicInfoDTO, ModuleBasicInfoDTO
-from src.courses.application.catalog.repos import BasicInfoProtocol
+from src.courses.application.catalog.repos import BasicCourseRepository
 from src.courses.domain.catalog.entities import Module
 
 
-class ModuleRepository(BasicInfoProtocol[Module, ModuleBasicInfoDTO], Protocol):
+class ModuleRepository(BasicCourseRepository[Module, ModuleBasicInfoDTO], Protocol):
     async def select_lessons_by_id_module(self, module_id: UUID) -> list[BasicInfoDTO]:
         """Выбирает краткие данные уроков, входящих в указанный модуль."""
         ...

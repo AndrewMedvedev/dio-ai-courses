@@ -1,4 +1,9 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
+import {
+  CourseSettingsFields,
+  toCourseSettings,
+  type CourseSettingsDraft,
+} from '@/entities/course';
 import { DIFFICULTY_OPTIONS } from '../config/constants';
 import { Icon, Spinner } from './icons';
 import { useDndCourseStore } from '../model/store';
@@ -34,6 +39,7 @@ export function StartScreen() {
   const setCourseForm = useDndCourseStore((state) => state.setCourseForm);
   const createCourse = useDndCourseStore((state) => state.createCourse);
   const id = useId();
+  const [settings, setSettings] = useState<CourseSettingsDraft>({});
   const errorId = `${id}-error`;
   const titleMissing = Boolean(error) && !form.title.trim();
   const descriptionMissing = Boolean(error) && !form.description.trim();
@@ -101,9 +107,14 @@ export function StartScreen() {
         aria-describedby={error ? errorId : undefined}
         onSubmit={(event) => {
           event.preventDefault();
-          void createCourse();
+          void createCourse(toCourseSettings(settings));
         }}
       >
+        <CourseSettingsFields
+          value={settings}
+          onChange={setSettings}
+          disabled={busy}
+        />
         <div
           className={`dnd-field tw:grid tw:gap-[6px] tw:min-w-[0] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[.page_.dnd-builder_&.has-error_input]:border-(--dnd-error) tw:[.page_.dnd-builder_&.has-error_textarea]:border-(--dnd-error) ${titleMissing ? 'has-error' : ''}`}
         >

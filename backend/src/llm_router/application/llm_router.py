@@ -16,12 +16,11 @@ from tenacity import (
 from src.core.providers import aitunnel_config
 from src.core.settings import settings
 from src.llm_router.application.repos import AIModelRepository, CacheAIModelsRepository
-from src.llm_router.application.schemas import ClassificationInput, ClassificationState
+from src.llm_router.application.schemas import ClassificationInput
 from src.llm_router.application.track_invocation import (
     track_image_invocation,
     track_text_invocation,
 )
-from src.llm_router.domain.enums import Complexity
 from src.llm_router.domain.events import LLMInvocationCreated
 from src.llm_router.infra.external_apis import MediaClient
 from src.llm_router.infra.parse_response import parse_llm_response, to_langsmith_llm_output
@@ -32,7 +31,6 @@ from src.llm_service.schemas import (
     LLMTextRequest,
     LLMTextResponse,
 )
-from src.shared.application.dtos import Pagination
 from src.shared.domain.events import EventPublisher
 
 logger = logging.getLogger(__name__)
@@ -151,7 +149,6 @@ class LLMRouter:
             response=result,
             input_messages=schema.messages,
             text_format=schema.text,
-            final_tool_name=schema.final_tool_name,
         )
 
 
@@ -176,36 +173,40 @@ class LLMTextRouter(LLMRouter):
         schema: LLMTextRequest,
         model: str | None = None,
     ) -> LLMTextResponse:
-        models = (
-            await self._wrapper(
-                func=self._ai_model_repos.read_fields, params=Pagination(size=PAGINATION_SIZE)
-            )
-        ).items
-        if model is None:
-            classification = await self._classification_task(
-                ClassificationInput(
-                    model="gpt-6-luna-decisions",
-                    state=ClassificationState(
-                        messages=schema.messages,
-                        instructions=schema.instructions,
-                        tools=schema.tools,
-                        output=schema.text,
-                    ),
-                )
-            )
-            selected_model = [
-                item["name"] for item in models if item["complexity"] == classification
-            ]
+        # models = (
+        #     await self._wrapper(
+        #         func=self._ai_model_repos.read_fields, params=Pagination(size=PAGINATION_SIZE)
+        #     )
+        # ).items
+        # if model is None:
+        #     classification = await self._classification_task(
+        #         ClassificationInput(
+        #             model="gpt-6-luna-decisions",
+        #             state=ClassificationState(
+        #                 messages=schema.messages,
+        #                 instructions=schema.instructions,
+        #                 tools=schema.tools,
+        #                 output=schema.text,
+        #             ),
+        #         )
+        #     )
+        #     selected_model = [
+        #         item["name"] for item in models if item["complexity"] == classification
+        #     ]
 
-            return await self._invoke(
-                model=selected_model[0],
-                schema=schema,
-            )
-        selected_model = [
-            model["name"] for model in models if model["complexity"] == Complexity.MEDIUM
-        ]
+        #     return await self._invoke(
+        #         model=selected_model[0],
+        #         schema=schema,
+        #     )
+        # selected_model = [
+        #     model["name"] for model in models if model["complexity"] == Complexity.MEDIUM
+        # ]
+        # return await self._invoke(
+        #     model=selected_model[0],
+        #     schema=schema,
+        # )
         return await self._invoke(
-            model=selected_model[0],
+            model="qwen3.7-flash",
             schema=schema,
         )
 

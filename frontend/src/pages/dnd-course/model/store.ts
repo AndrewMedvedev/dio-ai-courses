@@ -545,7 +545,7 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         courseError: '',
       })),
 
-    createCourse: async () => {
+    createCourse: async (settings) => {
       const { courseForm, pending, course } = get();
       if (pending.course || course?.id) return;
       const title = courseForm.title.trim();
@@ -554,11 +554,16 @@ export const useDndCourseStore = create<DndState>()((set, get) => {
         set({ courseError: 'Заполните название и описание курса.' });
         return;
       }
+      if (!settings) {
+        set({ courseError: 'Задайте все настройки курса и заданий.' });
+        return;
+      }
       const tags = parseTags(courseForm.tags);
       setPending('course', true);
       set({ courseError: '' });
       try {
         const created = await createCourseApi({
+          ...settings,
           title,
           description,
           difficulty: courseForm.difficulty || 'beginner',

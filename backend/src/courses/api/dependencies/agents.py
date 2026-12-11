@@ -6,7 +6,7 @@ from fastapi import Depends
 from langgraph.graph.state import CompiledStateGraph
 
 from src.core import database
-from src.courses.ai.external_agents import editor, interviewer, mentor, practicer, tester
+from src.courses.ai.external_agents import editor, interviewer, mentor
 from src.courses.ai.generation import (
     CourseAgent,
     CourseAgentState,
@@ -31,15 +31,14 @@ from src.courses.ai.tools import (
     send_lesson_for_generation,
     send_module_for_generation,
 )
-from src.courses.infra.database.repos.lesson import SqlLessonRepository
-from src.courses.infra.database.repos.module import SqlModuleRepository
-from src.shared.dependencies.database import DBSession, TransactionDep
+from src.courses.infra.catalog.database.repos.lesson import SqlLessonRepository
+from src.courses.infra.catalog.database.repos.module import SqlModuleRepository
+from src.iam.dependencies import CurrentIdentity
+from src.shared.dependencies.database import DBSession
 
 from .repos import (
     ChatRepoDep,
     CourseRepoDep,
-    LessonRepoDep,
-    PracticeRepoDep,
     VectorRepoDep,
 )
 
@@ -116,32 +115,10 @@ def get_editor_agent(session: DBSession, repo: ChatRepoDep) -> editor.EditorAgen
     return editor.EditorAgent(repo=repo, session=session)
 
 
-def get_mentor_agent(session: DBSession, repo: ChatRepoDep) -> mentor.MentorAgent:
-    return mentor.MentorAgent(repo=repo, session=session)
-
-
-def get_practicer_agent(
-    practice_repo: PracticeRepoDep,
-    lesson_repo: LessonRepoDep,
-    transaction: TransactionDep,
-) -> practicer.PracticerAgent:
-    return practicer.PracticerAgent(
-        practice_repo=practice_repo,
-        lesson_repo=lesson_repo,
-        transaction=transaction,
-    )
-
-
-def get_tester_agent(
-    practice_repo: PracticeRepoDep,
-    lesson_repo: LessonRepoDep,
-    transaction: TransactionDep,
-) -> tester.TesterAgent:
-    return tester.TesterAgent(
-        practice_repo=practice_repo,
-        lesson_repo=lesson_repo,
-        transaction=transaction,
-    )
+def get_mentor_agent(
+    session: DBSession, repo: ChatRepoDep, courses: CourseRepoDep, identity: CurrentIdentity
+) -> mentor.MentorAgent:
+    return mentor.MentorAgent(repo=repo, session=session, courses=courses, identity=identity)
 
 
 def get_lesson_agent(
@@ -190,7 +167,3 @@ CourseAgentDep = Annotated[CompiledStateGraph[CourseAgentState], Depends(get_cou
 EditorAgentDep = Annotated[editor.EditorAgent, Depends(get_editor_agent)]
 
 MentorAgentDep = Annotated[mentor.MentorAgent, Depends(get_mentor_agent)]
-
-TesterAgentDep = Annotated[tester.TesterAgent, Depends(get_tester_agent)]
-
-PracticeAgentDep = Annotated[practicer.PracticerAgent, Depends(get_practicer_agent)]

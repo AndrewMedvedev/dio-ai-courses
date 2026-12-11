@@ -3,9 +3,8 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from src.courses.domain.catalog.vo import AnyContentBlock
-
 from .position import RelativePosition
+from .theory import AnyContentBlock
 
 
 class LessonResponse(BaseModel):

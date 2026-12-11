@@ -6,7 +6,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.courses.api.dependencies.repos import ModuleRepoDep
-from src.courses.application.catalog.dtos.basic_info import ModuleBasicInfoDTO
+from src.courses.application.catalog.dtos.basic import ModuleBasicInfoDTO
 from src.courses.application.catalog.dtos.module import (
     CreateModuleDTO,
     ModuleResponse,

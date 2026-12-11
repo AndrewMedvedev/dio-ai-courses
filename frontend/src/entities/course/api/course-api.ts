@@ -95,6 +95,8 @@ export async function createCourse(
       description: data.description || '',
       difficulty: data.difficulty || 'beginner',
       status: data.status || 'draft',
+      courseSettings: data.courseSettings,
+      assignmentSettings: data.assignmentSettings,
       tags: Array.isArray(data.tags) ? data.tags : [],
     },
     options,

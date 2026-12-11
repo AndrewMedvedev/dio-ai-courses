@@ -1,17 +1,27 @@
 import logging
-from datetime import datetime
-
-from pydantic import BaseModel, Field
 
 from src.courses.ai.middlewares import ToolOutputCompressionMiddleware
 from src.courses.ai.middlewares.tool_limit import ToolCallLimitMiddleware
 from src.courses.ai.prompts.generation.planning import CRITIC_PROMPT, REASONER_PROMPT
-from src.courses.ai.prompts.generation.research import RESEARCHER_PROMPT
+from src.courses.ai.prompts.generation.research import (
+    EXTERNAL_RESEARCHER_PROMPT,
+    INNER_RESEARCHER_PROMPT,
+    ResearchInput,
+    ResearchResult,
+)
 from src.courses.ai.schemas.contexts import Context
-from src.courses.ai.tools import browse_page, save_knowledge, web_search
+from src.courses.ai.tools import (
+    browse_page,
+    get_content,
+    get_table_of_contents,
+    get_titles,
+    save_knowledge,
+    web_search,
+)
 from src.courses.ai.tools.rag import knowledge_search
 from src.courses.infra.services import course_client
-from src.llm_service import LLMTextService, Runtime, tool
+from src.llm_service import LLMTextResponse, LLMTextService, Runtime, tool
+from src.llm_service.output import ToolOutputStrategy
 
 logger = logging.getLogger(__name__)
 
@@ -28,44 +38,101 @@ async def call_critique_agent(runtime: Runtime[Context, None]) -> dict:
     return {"role": "assistant", "content": result.raw_text}
 
 
-class ResearchInput(BaseModel):
-    task: str = Field(description="Задача для исследования")
-
-
-class ResearchFact(BaseModel):
-    claim: str = Field(
-        description="Краткое утверждение, которое можно включить в учебный материал"
-    )
-    evidence: str = Field(
-        description="Выдержка или конкретное содержание источника, подтверждающее утверждение"
-    )
-    source_title: str = Field(description="Название документа или страницы")
-    source_organization: str | None = Field(
-        default=None,
-        description="Организация — автор или издатель источника",
-    )
-    source_url: str = Field(description="Прямая ссылка на источник")
-    date_publication: datetime | None = Field(
-        default=None,
-        description="Дата публикации или обновления, только если она явно найдена",
+def format_research_result(
+    research: ResearchResult,
+    *,
+    research_name: str,
+) -> str:
+    facts_content = "\n\n".join(
+        (
+            f"Утверждение: {fact.claim}\n"
+            f"Подтверждение: {fact.evidence}\n"
+            f"Название источника: {fact.source_title}\n"
+            f"Организация-издатель: "
+            f"{fact.source_organization or 'не указана'}\n"
+            f"URL источника: {fact.source_url or 'не указан'}\n"
+            f"Дата публикации/обновления: "
+            f"{fact.date_publication.isoformat() if fact.date_publication else 'не установлена'}"
+        )
+        for fact in research.facts
     )
 
+    result_header = (
+        f"Исследование: {research_name}\n"
+        f"status={research.status}\n"
+        f"facts_count={len(research.facts)}"
+    )
 
-class ResearchResult(BaseModel):
-    facts: list[ResearchFact]
+    if research.status == "found":
+        summary = "Поиск завершён, подтверждённые факты найдены."
+    elif research.status == "not_found":
+        summary = "Поиск завершён, подтверждённые факты не найдены."
+    else:
+        summary = (
+            "Поиск завершён частично из-за ошибки, недоступности источников "
+            "или лимита инструментов. Результат нельзя считать not_found."
+        )
+
+    sections = [result_header, summary]
+
+    if facts_content:
+        sections.append(f"Факты:\n{facts_content}")
+
+    return "\n\n".join(sections)
 
 
-@tool(name="call_researcher_agent", description="Вызвать агента исследователя")
-async def call_researcher_agent(
+@tool(name="call_inner_researcher_agent", description="Вызвать агента внутреннего исследователя")
+async def call_inner_researcher_agent(
     runtime: Runtime[Context, None],
     schema: ResearchInput,
-) -> dict:
+) -> dict[str, str]:
+    logger.info("Call inner researcher agent")
+    researcher_agent = LLMTextService(
+        client=course_client,
+        system_prompt=INNER_RESEARCHER_PROMPT,
+        tools={
+            "knowledge_search": knowledge_search,
+            "get_table_of_contents": get_table_of_contents,
+            "get_titles": get_titles,
+            "get_content": get_content,
+        },
+        runtime=Runtime(context=runtime.context, state=runtime.state),
+        middlewares=[
+            ToolOutputCompressionMiddleware(),
+            ToolCallLimitMiddleware(
+                tool_limits={
+                    "knowledge_search": 3,
+                    "get_table_of_contents": 3,
+                    "get_titles": 5,
+                    "get_content": 5,
+                }
+            ),
+        ],
+        output_strategy=ToolOutputStrategy(ResearchResult),
+    )
+    result: LLMTextResponse[ResearchResult] = await researcher_agent.invoke(
+        messages=[{"role": "user", "content": schema.task}],
+    )
+    if result.output is None:
+        raise ValueError
+    content = format_research_result(
+        result.output,
+        research_name="Внутреннее исследование",
+    )
+
+    return {"role": "assistant", "content": content}
+
+
+@tool(name="call_external_researcher_agent", description="Вызвать агента внешнего исследователя")
+async def call_external_researcher_agent(
+    runtime: Runtime[Context, None],
+    schema: ResearchInput,
+) -> dict[str, str]:
     logger.info("Call researcher agent")
     researcher_agent = LLMTextService(
         client=course_client,
-        system_prompt=RESEARCHER_PROMPT,
+        system_prompt=EXTERNAL_RESEARCHER_PROMPT,
         tools={
-            "knowledge_search": knowledge_search,
             "web_search": web_search,
             "browse_page": browse_page,
             "save_knowledge": save_knowledge,
@@ -77,28 +144,21 @@ async def call_researcher_agent(
                 tool_limits={
                     "web_search": 4,
                     "browse_page": 5,
-                    "knowledge_search": 5,
                     "save_knowledge": 4,
                 }
             ),
         ],
+        output_strategy=ToolOutputStrategy(ResearchResult),
     )
-    result = await researcher_agent.invoke(
+    result: LLMTextResponse[ResearchResult] = await researcher_agent.invoke(
         messages=[{"role": "user", "content": schema.task}],
         schema=ResearchResult,
     )
-    research = ResearchResult.model_validate(result.output)
-    content = "\n\n".join(
-        (
-            f"Утверждение: {fact.claim}\n"
-            f"Подтверждение: {fact.evidence}\n"
-            f"Название источника: {fact.source_title}\n"
-            f"Организация-издатель: {fact.source_organization or 'не указана'}\n"
-            f"URL источника: {fact.source_url}\n"
-            f"Дата публикации/обновления: "
-            f"{fact.date_publication.isoformat() if fact.date_publication else 'не установлена'}"
-        )
-        for fact in research.facts
+    if result.output is None:
+        raise ValueError
+    content = format_research_result(
+        result.output,
+        research_name="Внешнее исследование",
     )
 
     return {"role": "assistant", "content": content}
@@ -109,12 +169,19 @@ def reasoner_agent(runtime: Runtime[Context, None]) -> LLMTextService:
         client=course_client,
         system_prompt=REASONER_PROMPT.format(prompt=runtime.context.prompt),
         tools={
-            "call_researcher_agent": call_researcher_agent,
+            "call_inner_researcher_agent": call_inner_researcher_agent,
+            "call_external_researcher_agent": call_external_researcher_agent,
             "call_critique_agent": call_critique_agent,
         },
         middlewares=[
             ToolOutputCompressionMiddleware(),
-            ToolCallLimitMiddleware(tool_limits={"call_researcher_agent": 2}),
+            ToolCallLimitMiddleware(
+                tool_limits={
+                    "call_inner_researcher_agent": 2,
+                    "call_external_researcher_agent": 2,
+                    "call_critique_agent": 3,
+                }
+            ),
         ],
         runtime=runtime,
     )

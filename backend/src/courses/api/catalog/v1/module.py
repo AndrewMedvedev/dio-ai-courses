@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 
-from src.courses.api.dependencies.access import course_access
+from src.courses.api.dependencies.access import check_access
 from src.courses.api.dependencies.catalog import ModuleCrudDep
 from src.courses.api.dependencies.catalog.module import (
     delete_module,
@@ -12,7 +12,7 @@ from src.courses.api.dependencies.catalog.module import (
 )
 from src.courses.api.dependencies.repos import ModuleRepoDep, get_course_repo, get_module_repo
 from src.courses.application.catalog.dtos import MoveModuleDTO
-from src.courses.application.catalog.dtos.basic_info import ModuleBasicInfoDTO
+from src.courses.application.catalog.dtos.basic import ModuleBasicInfoDTO
 from src.courses.application.catalog.dtos.module import (
     CreateModuleDTO,
     ModuleResponse,
@@ -31,7 +31,7 @@ router = APIRouter(prefix="/modules", tags=["Modules"])
     summary="Создать модуль",
     description="Создаёт модуль курса. При передаче идентификатора курса сразу связывает модуль с этим курсом.",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(course_access(CREATE, get_course_repo))],
+    dependencies=[Depends(check_access(CREATE, get_course_repo))],
 )
 async def create(
     crud: ModuleCrudDep,
@@ -46,7 +46,7 @@ async def create(
     summary="Получить информацию о модуле",
     description="Возвращает основную информацию о модуле и входящих в него уроках.",
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(READ, get_module_repo))],
+    dependencies=[Depends(check_access(READ, get_module_repo))],
 )
 async def get_basic_info(
     repo: ModuleRepoDep,
@@ -60,7 +60,7 @@ async def get_basic_info(
     summary="Обновить модуль",
     description="Обновляет переданные поля модуля. Неуказанные поля остаются без изменений.",
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(UPDATE, get_module_repo))],
+    dependencies=[Depends(check_access(UPDATE, get_module_repo))],
 )
 async def edit_module(
     crud: ModuleCrudDep,
@@ -75,7 +75,7 @@ async def edit_module(
     summary="Переставить модуль",
     description="Меняет расположение модуля в курсе",
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(UPDATE, get_module_repo))],
+    dependencies=[Depends(check_access(UPDATE, get_module_repo))],
 )
 async def move_module_placement(
     uid: UUID,
@@ -91,7 +91,7 @@ async def move_module_placement(
     summary="Удалить модуль",
     description="Удаляет модуль и его связь с курсом.",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(course_access(UPDATE, get_module_repo))],
+    dependencies=[Depends(check_access(UPDATE, get_module_repo))],
 )
 async def delete(
     repo: ModuleRepoDep,

@@ -15,24 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import session_factory
 from src.courses.ai.generation.lesson import LessonAgentState
-from src.courses.ai.prompts.few_shots import MODULE_STRUCTURE_FEW_SHOT
 from src.courses.ai.prompts.generation.structure import MODULE_STRUCTURE_PROMPT
 from src.courses.ai.prompts.models import ModuleStructure
 from src.courses.ai.schemas.contexts import Context
 from src.courses.application.catalog.repos import (
     ModuleRepository,
 )
-from src.courses.application.generation.contracts import (
-    LessonDict,
-    ModuleDict,
-    ModuleStructureDict,
-)
-from src.courses.application.generation.mapping import (
-    dict_to_module,
-    model_to_typed_dict,
-    module_to_dict,
-)
 from src.courses.domain.catalog.entities import (
+    Lesson,
     Module,
 )
 from src.courses.domain.catalog.ranking import (
@@ -40,6 +30,7 @@ from src.courses.domain.catalog.ranking import (
 )
 from src.courses.infra.services import course_client
 from src.llm_service import LLMTextService
+from src.llm_service.output import ToolOutputStrategy
 
 from ..helper import invoke_or_resume
 
@@ -54,8 +45,8 @@ class ModuleAgentState(TypedDict):
     learning_objectives: list[str]  # Цели обучения курса
     rank: str
     module_description: str  # Описание модуля из структуры курса
-    module_structure: NotRequired[ModuleStructureDict]  # Структура/сценарий модуля
-    module: NotRequired[ModuleDict]  # Сгенерированный модуль
+    module_structure: NotRequired[ModuleStructure]  # Структура/сценарий модуля
+    module: NotRequired[Module]  # Сгенерированный модуль
 
 
 class ModuleAgent:
@@ -70,17 +61,18 @@ class ModuleAgent:
     ):
         self._module_repo = module_repo
         self._lesson_agent = lesson_agent
-        self.semaphore = Semaphore(max_parallel)
+        self.semaphore = Semaphore(1)
 
     async def plan_module_structure(
         self,
         state: ModuleAgentState,
-    ) -> dict[str, ModuleStructureDict | ModuleDict]:
+    ) -> dict[str, ModuleStructure | Module]:
         """Планирование структуры модуля"""
 
         module_structure_planner = LLMTextService(
             client=course_client,
             system_prompt=MODULE_STRUCTURE_PROMPT,
+            output_strategy=ToolOutputStrategy(ModuleStructure),
         )
         prompt_template = f"""\
         Спроектируй структуру текущего учебного модуля.
@@ -125,33 +117,30 @@ class ModuleAgent:
             state["module_description"][:100],
         )
         result = await module_structure_planner.invoke(
-            messages=[
-                *MODULE_STRUCTURE_FEW_SHOT,
-                {"role": "user", "content": prompt_template},
-            ],
-            schema=ModuleStructure,
+            messages=[{"role": "user", "content": prompt_template}],
         )
 
-        module_structure = ModuleStructure.model_validate(result.output)
         logger.info(
             "Module structure is done, start filling `title`, `description`, `learning_objectives`"
         )
+        if result.output is None:
+            raise ValueError
         module = Module(
             course_id=state["generation_context"].course_id,
-            title=module_structure.title,
-            description=module_structure.description,
-            learning_objectives=module_structure.learning_objectives,
+            title=result.output.title,
+            description=result.output.description,
+            learning_objectives=result.output.learning_objectives,
             rank=state["rank"],
         )
         return {
-            "module_structure": model_to_typed_dict(module_structure),
-            "module": module_to_dict(module),
+            "module_structure": result.output,
+            "module": module,
         }
 
     async def save_module(self, state: ModuleAgentState) -> None:
         """Сохраняет модуль, чтобы результат был доступен после завершения операции."""
 
-        module = dict_to_module(state["module"])  # type: ignore
+        module = state["module"]  # type: ignore
         async with session_factory() as session:
             try:
                 repo = self._module_repo(session)
@@ -171,7 +160,7 @@ class ModuleAgent:
         module_id: UUID,
         audience_description: str,
         learning_objectives: list[str],
-    ) -> LessonDict:
+    ) -> Lesson:
         lesson_thread_id = (
             f"course:{generation_context.course_id}:module:{module_id}:lesson:{rank}"
         )
@@ -199,12 +188,12 @@ class ModuleAgent:
     async def generate_lessons(
         self,
         state: ModuleAgentState,
-    ) -> dict[str, ModuleDict]:
+    ) -> dict[str, Module]:
         """Генерация уроков по структуре модуля"""
 
         module_structure, module = state["module_structure"], state["module"]  # type: ignore
         start_time = time.monotonic()
-        total_lessons = len(module_structure["lessons_descriptions"])
+        total_lessons = len(module_structure.lessons_descriptions)
         ranks = generate_ranks(total_lessons)
         logger.info("Start generate %s lessons ...", total_lessons)
         async with TaskGroup() as tg:
@@ -214,21 +203,21 @@ class ModuleAgent:
                         rank=rank,
                         lesson_description=description,
                         generation_context=state["generation_context"],
-                        module_id=module["id"],
+                        module_id=module.id,
                         audience_description=state["audience_description"],
-                        learning_objectives=module_structure["learning_objectives"],
+                        learning_objectives=module_structure.learning_objectives,
                     )
                 )
                 for description, rank in zip(
-                    module_structure["lessons_descriptions"], ranks, strict=True
+                    module_structure.lessons_descriptions, ranks, strict=True
                 )
             ]
 
         lessons = sorted(
             (task.result() for task in tasks),
-            key=lambda lesson: lesson["rank"],
+            key=lambda lesson: lesson.rank,
         )
-        module["lessons"].extend(lessons)
+        module.extend_lessons(lessons)
 
         logger.info(
             "Successfully generated %s lessons, spent time %s seconds",

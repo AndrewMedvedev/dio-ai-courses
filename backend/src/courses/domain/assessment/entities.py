@@ -1,39 +1,154 @@
-from typing import Any
+from __future__ import annotations
+
+from typing import Annotated, Any
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from uuid import UUID
 
-from src.courses.domain.assessment.enums import PracticeStatus
-from src.shared.domain.entities import Entity
+from ddf.domain.models import Entity
+from typing_extensions import Doc
+
+from src.courses.domain.assessment.enums import (
+    AssignmentSource,
+    AssignmentStatus,
+    AssignmentType,
+    AttemptStatus,
+    EvaluationResult,
+    EvaluationStatus,
+    ExaminerType,
+    UnitType,
+)
+from src.courses.domain.assessment.events import AiEvaluationCreated, AttemptSubmitted
+from src.shared.domain.exceptions import InvalidStateError
 
 
 @dataclass(kw_only=True, slots=True)
-class Practice(Entity):
-    user_id: UUID
-    module_id: UUID
-    lesson_id: UUID
-    status: PracticeStatus = PracticeStatus.NOT_STARTED
+class Assignment(Entity):
+    type: Annotated[AssignmentType, Doc("Тип задания: практика или тест.")]
+    source: Annotated[AssignmentSource, Doc("Кем создано задание: ИИ или преподавателем.")]
+    status: Annotated[AssignmentStatus, Doc("Текущее состояние задания.")]
 
-    practice: list[dict[str, Any]] = field(default_factory=list)
+    unit_type: Annotated[UnitType, Doc("К чему привязано задание: к курсу, модулю или уроку.")]
+    unit_id: Annotated[UUID, Doc("Идентификатор курса, модуля или урока, указанного в unit_type.")]
+
+    def change_status(self, status: AssignmentStatus) -> None:
+        self.status = status
+
+
+@dataclass(kw_only=True, slots=True)
+class AssignmentVersion(Entity):
+    assignment_id: Annotated[UUID, Doc("Идентификатор задания, которому принадлежит версия.")]
+
+    version: Annotated[int, Doc("Номер версии в рамках задания.")]
+
+    title: Annotated[str, Doc("Название задания в этой версии.")]
+    description: Annotated[str, Doc("Описание задания в этой версии.")]
+
+    content: Annotated[dict[str, Any], Doc("Структурированное содержимое этой версии задания.")]
+    rules: Annotated[dict[str, Any], Doc("Правила, действующие для этой версии задания.")]
+
+
+@dataclass(kw_only=True, slots=True)
+class AssignmentAttempt(Entity):
+    assignment_id: Annotated[UUID, Doc("Идентификатор выполняемого задания.")]
+    version_id: Annotated[UUID, Doc("Идентификатор версии задания, которую выполняет участник.")]
+    member_id: Annotated[UUID, Doc("Идентификатор участника курса, которому принадлежит попытка.")]
+
+    attempt: Annotated[int, Doc("Порядковый номер попытки участника по этому заданию.")]
+    status: Annotated[AttemptStatus, Doc("Текущее состояние попытки.")]
+
+    answers: Annotated[dict[str, Any], Doc("Ответы участника в этой попытке.")] = field(
+        default_factory=dict
+    )
+
+    expires_at: Annotated[
+        datetime | None,
+        Doc(
+            "Момент, начиная с которого попытку нельзя сдать. None — у попытки нет собственного срока."
+        ),
+    ] = None
+
+    def deadline_reached(self, *, at: datetime, due_at: datetime | None = None) -> bool:
+        return any(
+            at >= deadline for deadline in (self.expires_at, due_at) if deadline is not None
+        )
+
+    def submit(
+        self,
+        *,
+        at: datetime,
+        due_at: datetime | None = None,
+        answers: dict[str, Any],
+    ) -> None:
+        if self.status != AttemptStatus.IN_PROGRESS:
+            raise InvalidStateError("Attempt is not in progress")
+
+        if self.deadline_reached(at=at, due_at=due_at):
+            self.expire()
+            return
+
+        self.answers = answers
+        self.status = AttemptStatus.SUBMITTED
+
+        self.register_event(
+            AttemptSubmitted(
+                attempt_id=self.id,
+                assignment_id=self.assignment_id,
+                version_id=self.version_id,
+                member_id=self.member_id,
+            )
+        )
+
+    def expire(self) -> None:
+        self.status = AttemptStatus.EXPIRED
+
+
+@dataclass(kw_only=True, slots=True)
+class AssignmentEvaluation(Entity):
+    attempt_id: Annotated[UUID, Doc("Идентификатор попытки, к которой относится оценка.")]
+    examiner_type: Annotated[ExaminerType, Doc("Способ проверки: ИИ, преподаватель или оба.")]
+    examiner_id: Annotated[UUID | None, Doc("Идентификатор проверяющего.")]
+    status: Annotated[EvaluationStatus, Doc("Текущее состояние процесса проверки.")]
+    result: Annotated[
+        EvaluationResult, Doc("Вывод по попытке: зачтена, не зачтена или требует доработки.")
+    ]
+    score: Annotated[float, Doc("Количество баллов, выставленных за попытку.")]
+    feedback: Annotated[str, Doc("Текстовый комментарий проверяющего к попытке.")]
+    completed_at: Annotated[
+        datetime | None,
+        Doc("Момент завершения проверки. None — время завершения не указано."),
+    ] = None
 
     def edit(
         self,
         *,
-        status: PracticeStatus | None = None,
-        practice: dict[str, Any] | None = None,
+        result: EvaluationResult | None = None,
+        score: float | None = None,
+        feedback: str | None = None,
     ) -> None:
-        if status is not None:
-            self.status = status
+        if result is not None:
+            self.result = result
 
-        if practice is not None:
-            self.practice = practice
+        if score is not None:
+            self.score = score
 
+        if feedback is not None:
+            self.feedback = feedback
 
-@dataclass(kw_only=True, slots=True)
-class MemberPractice(Entity):
-    user_id: UUID
-    course_id: UUID
-    messages: list[dict] = field(default_factory=list)
+    def change_status(self, status: EvaluationStatus) -> None:
+        self.status = status
 
-    def replace_messages(self, messages: list[dict]) -> None:
-        self.messages = messages.copy()
+    def register_ai_evaluation_created(self, attempt: AssignmentAttempt) -> None:
+        if self.attempt_id != attempt.id:
+            raise InvalidStateError("Evaluation belongs to another attempt")
+
+        self.register_event(
+            AiEvaluationCreated(
+                evaluation_id=self.id,
+                attempt_id=self.attempt_id,
+                assignment_id=attempt.assignment_id,
+                version_id=attempt.version_id,
+                member_id=attempt.member_id,
+            )
+        )

@@ -1,29 +1,36 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from uuid import UUID
 
+from ddf.application.utils import get_or_raise_not_found
 from fastapi import Depends
 
-from src.courses.api.dependencies.repos import LessonRepoDep
-from src.courses.application.catalog.dtos.basic_info import LessonBasicInfoDTO
+from src.courses.api.dependencies.repos import (
+    CourseRepoDep,
+    LessonProgressRepoDep,
+    LessonRepoDep,
+    MemberRepoDep,
+)
+from src.courses.application.catalog.dtos.basic import LessonBasicInfoDTO
 from src.courses.application.catalog.dtos.lesson import (
     CreateLessonDTO,
     LessonResponse,
     MoveLessonDTO,
     UpdateLessonDTO,
 )
+from src.courses.application.catalog.enums import NavigationPolicy
 from src.courses.application.catalog.repos import LessonRepository
 from src.courses.domain.catalog.entities import Lesson
 from src.courses.domain.catalog.ranking import rank_between
-from src.courses.domain.catalog.vo import AnyContentBlock
+from src.courses.domain.enrollment.vo import MemberRole
+from src.iam.dependencies import CurrentIdentity
 from src.shared.application.crud import Crud
 from src.shared.application.transaction import Transaction
 from src.shared.dependencies import DBSession, TransactionDep
-from src.shared.domain.exceptions import NotFoundError
-from src.shared.domain.repos import get_or_raise_404
+from src.shared.domain.exceptions import ForbiddenError, NotFoundError
 
 LessonCrud = Crud[
-    Lesson,
+    Lesson,  # pyright: ignore[reportInvalidTypeArguments]
     LessonResponse,
     CreateLessonDTO,
     UpdateLessonDTO,
@@ -77,7 +84,11 @@ async def update_handler(
         description=dto.description,
         learning_objectives=dto.learning_objectives,
         estimated_time_minutes=dto.estimated_time_minutes,
-        content_blocks=dto.content_blocks,
+        content_blocks=(
+            [block.model_dump(mode="json") for block in dto.content_blocks]
+            if dto.content_blocks is not None
+            else None
+        ),
     )
     return lesson
 
@@ -89,7 +100,7 @@ async def get_lesson_basic_info(repo: LessonRepository, lesson_id: UUID) -> Less
     return result
 
 
-async def read_content_blocks(repo: LessonRepository, lesson_id: UUID) -> list[AnyContentBlock]:
+async def read_content_blocks(repo: LessonRepository, lesson_id: UUID) -> list[dict[str, Any]]:
     lesson_exists = await repo.exists(lesson_id)
     if not lesson_exists:
         raise NotFoundError(f"Lesson with id {lesson_id} not found")
@@ -136,7 +147,7 @@ async def move_lesson(
     repository: LessonRepoDep,
     transaction: Transaction,
 ) -> LessonResponse:
-    lesson = await get_or_raise_404(
+    lesson = await get_or_raise_not_found(
         repository.read,
         lesson_id,
         Lesson,
@@ -150,7 +161,7 @@ async def move_lesson(
     )
 
     # Перечитываем после получения блокировок.
-    lesson = await get_or_raise_404(
+    lesson = await get_or_raise_not_found(
         repository.read,
         lesson_id,
         Lesson,
@@ -182,3 +193,45 @@ LessonCrudDep = Annotated[
     LessonCrud,
     Depends(get_lesson_crud),
 ]
+
+
+async def require_lesson_access(
+    uid: UUID,
+    identity: CurrentIdentity,
+    lesson_repo: LessonRepoDep,
+    course_repo: CourseRepoDep,
+    lesson_progress_repo: LessonProgressRepoDep,
+    member_repo: MemberRepoDep,
+) -> None:
+    ownership = await lesson_repo.read_course_ownership(uid)
+    if ownership is None:
+        raise NotFoundError("Lesson not found")
+    course_id, _, _ = ownership
+
+    role = await member_repo.read_role(identity.id, course_id)
+    if role in (MemberRole.TEACHER, MemberRole.MODERATOR):
+        return
+
+    settings = await course_repo.read_course_settings(course_id)
+    if settings.navigation_policy == NavigationPolicy.FREE:
+        return
+
+    previous_id = await lesson_repo.read_previous_lesson_id(course_id, uid)
+    if previous_id is None:
+        return  # Первый урок курса доступен при любом порядке прохождения.
+
+    previous = await lesson_progress_repo.get_by_user(identity.id, previous_id)
+    if previous is None:
+        raise ForbiddenError("Start the previous lesson first")
+
+    if settings.navigation_policy == NavigationPolicy.SEQUENTIAL:
+        return
+
+    if previous.theory_completed_at is None:
+        raise ForbiddenError("Complete the theory of the previous lesson first")
+
+    assignment_settings = await course_repo.read_assignment_settings(course_id)
+    if assignment_settings.practice_enabled and previous.practice_completed_at is None:
+        raise ForbiddenError("Complete the practice of the previous lesson first")
+    if assignment_settings.tests_enabled and previous.test_completed_at is None:
+        raise ForbiddenError("Complete the test of the previous lesson first")

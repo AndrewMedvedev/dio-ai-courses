@@ -1,5 +1,6 @@
+from ddf.domain.models import Entity
+
 from src.activity.recorder import ActivityRecorder
-from src.shared.domain.entities import Entity
 from src.shared.domain.events import EventPublisher
 
 from .uow import UnitOfWork

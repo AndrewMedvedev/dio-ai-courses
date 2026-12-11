@@ -1,4 +1,5 @@
 // Данные конструктора курса: курс, материалы, уроки, модули и состояние холста.
+import type { CourseSettingsInput } from '@/entities/course';
 import type { RawApiRecord } from '@/shared/api';
 
 export type CourseDifficulty =
@@ -191,7 +192,7 @@ export interface DndActions {
   announce: (text: string) => void;
   verifyCourse: () => Promise<unknown>;
   setCourseForm: (patch: Partial<CourseForm>) => void;
-  createCourse: () => Promise<unknown>;
+  createCourse: (settings?: CourseSettingsInput | null) => Promise<unknown>;
   saveCourse: () => Promise<unknown>;
   addFiles: (
     fileList: FileList | File[] | null | undefined,

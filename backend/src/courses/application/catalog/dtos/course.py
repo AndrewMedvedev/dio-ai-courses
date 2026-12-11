@@ -4,7 +4,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from src.courses.application.catalog.dtos import BasicInfoDTO
-from src.courses.application.enrollment.dtos import MemberResponse
+from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO, CourseSettingsDTO
 from src.courses.domain.catalog.enums import CourseStatus, DifficultyLevel
 
 
@@ -27,19 +27,8 @@ class CourseResponse(BaseModel):
     image_url: str | None = None
     learning_objectives: list[str] = Field(default_factory=list)
     modules: list[BasicInfoDTO] = Field(default_factory=list)
-    members: list[MemberResponse] = Field(default_factory=list)
-
-
-class CreateCourseDTO(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-        alias_generator=to_camel,
-        from_attributes=True,
-    )
-    title: str
-    description: str
-    difficulty: DifficultyLevel = DifficultyLevel.BEGINNER
-    tags: list[str]
+    course_settings: CourseSettingsDTO
+    assignment_settings: AssignmentSettingsDTO
 
 
 class UpdateCourseDTO(BaseModel):
@@ -52,3 +41,16 @@ class UpdateCourseDTO(BaseModel):
     description: str | None = None
     difficulty: DifficultyLevel | None = None
     tags: list[str] | None = None
+
+
+class CreateCourseDTO(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=to_camel,
+        from_attributes=True,
+    )
+
+    title: str
+    description: str
+    difficulty: DifficultyLevel = DifficultyLevel.BEGINNER
+    tags: list[str]

@@ -3,7 +3,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
-from .basic_info import BasicInfoDTO
+from .basic import BasicInfoDTO
 from .position import RelativePosition
 
 

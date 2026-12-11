@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 
 from .ai.v1 import router as ai_router
+from .assessment.v1 import router as assessment_router
 from .catalog.v1 import router as catalog_router
 from .enrollment.v1 import router as enrollment_router
 from .generation.v1.sessions import router as generation_router
@@ -10,8 +11,10 @@ from .learning.v1 import router as learning_router
 router = APIRouter()
 
 router.include_router(ai_router)
+router.include_router(assessment_router)
 router.include_router(catalog_router)
 router.include_router(enrollment_router)
 router.include_router(generation_router)
 router.include_router(knowledge_router)
 router.include_router(learning_router)
+router.include_router(assessment_router)

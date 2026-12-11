@@ -2,7 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 
-from src.courses.api.dependencies.access import course_access
+from src.courses.api.dependencies.access import check_access
 from src.courses.api.dependencies.learning.module_progress import create
 from src.courses.api.dependencies.repos import (
     CourseProgressRepoDep,
@@ -26,7 +26,7 @@ router = APIRouter(tags=["Module Learning Progress"])
     summary="Создать прогресс модуля",
     description="Создаёт запись прогресса текущего ученика по модулю. Прогресс курса создаётся автоматически, если его ещё нет.",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(course_access(READ, get_course_repo))],
+    dependencies=[Depends(check_access(READ, get_course_repo))],
 )
 async def create_module_progress(
     module_id: UUID,
@@ -50,7 +50,7 @@ async def create_module_progress(
     "/modules/{uid}",
     summary="Получить прогресс модуля",
     description="Возвращает сохранённую запись прогресса текущего ученика по указанному модулю.",
-    dependencies=[Depends(course_access(READ, get_module_repo))],
+    dependencies=[Depends(check_access(READ, get_module_repo))],
 )
 async def read_module_progress(
     uid: UUID,

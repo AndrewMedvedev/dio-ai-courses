@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, status
 from src.courses.ai.schemas.contexts import (
     Context,
 )
-from src.courses.api.dependencies.access import course_access
+from src.courses.api.dependencies.access import check_access
 from src.courses.api.dependencies.agents import (
     EditorAgentDep,
     MentorAgentDep,
@@ -45,7 +45,7 @@ router = APIRouter(
                 identity=get_identity_id,
             )
         ),
-        Depends(course_access(UPDATE, get_course_repo)),
+        Depends(check_access(UPDATE, get_course_repo)),
     ],
 )
 async def chat_with_editor(
@@ -84,7 +84,7 @@ async def chat_with_editor(
                 identity=get_identity_id,
             )
         ),
-        Depends(course_access(READ, get_course_repo)),
+        Depends(check_access(READ, get_course_repo)),
     ],
 )
 async def chat_with_mentor(

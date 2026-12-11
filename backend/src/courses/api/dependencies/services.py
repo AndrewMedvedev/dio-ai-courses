@@ -11,9 +11,9 @@ from src.courses.api.dependencies.repos import (
     MemberRepoDep,
 )
 from src.courses.application.enrollment.repos import IAMRepository, OrganizationRepository
-from src.courses.application.enrollment.services.invitations import InvitationService
+from src.courses.application.enrollment.services import InvitationService
 from src.courses.application.learning.repos import ProgressRepository
-from src.courses.infra.external_apis import IAMClient, invite_user_in_organization
+from src.courses.infra.enrollment.external_apis import IAMClient, invite_user_in_organization
 from src.courses.infra.services import course_client
 from src.iam.dependencies import CurrentIdentity
 from src.shared.dependencies.database import TransactionDep

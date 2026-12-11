@@ -2,13 +2,13 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 
-from src.courses.api.dependencies.access import course_access
+from src.courses.api.dependencies.access import check_access
+from src.courses.api.dependencies.catalog.lesson import require_lesson_access
 from src.courses.api.dependencies.learning.lesson_progress import create, update
 from src.courses.api.dependencies.repos import (
     LessonProgressRepoDep,
     ModuleProgressRepoDep,
     get_lesson_repo,
-    get_module_repo,
 )
 from src.courses.api.dependencies.services import get_progress
 from src.courses.application.learning.dtos.progress import (
@@ -23,27 +23,30 @@ router = APIRouter(tags=["Lesson Learning Progress"])
 
 
 @router.post(
-    "/module/{uid}/lessons/{lesson_id}",
+    "/module/{module_id}/lessons/{uid}",
     summary="Создать прогресс урока",
-    description="Создаёт запись прогресса текущего ученика по уроку. Прогресс модуля и курса создаётся автоматически, если его ещё нет.",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(course_access(READ, get_module_repo))],
+    dependencies=[
+        Depends(check_access(READ, get_lesson_repo)),
+        Depends(require_lesson_access),
+    ],
 )
 async def create_lesson_progress(
-    lesson_id: UUID,
+    module_id: UUID,
     uid: UUID,
     identity: CurrentIdentity,
     repo: LessonProgressRepoDep,
     session: DBSession,
     module_progress_repo: ModuleProgressRepoDep,
 ) -> LessonProgressResponse:
+
     return await create(
         repo=repo,
         session=session,
         module_progress_repo=module_progress_repo,
         user_id=identity.id,
-        module_id=uid,
-        lesson_id=lesson_id,
+        module_id=module_id,
+        lesson_id=uid,
     )
 
 
@@ -51,7 +54,10 @@ async def create_lesson_progress(
     "/lessons/{uid}",
     summary="Получить прогресс урока",
     description="Возвращает сохранённую запись прогресса текущего ученика по указанному уроку.",
-    dependencies=[Depends(course_access(READ, get_lesson_repo))],
+    dependencies=[
+        Depends(check_access(READ, get_lesson_repo)),
+        Depends(require_lesson_access),
+    ],
 )
 async def read_lesson_progress(
     uid: UUID,
@@ -66,7 +72,10 @@ async def read_lesson_progress(
     "/lessons/{uid}",
     summary="Отметить теорию урока пройденной",
     description="Сохраняет время завершения теории. Практика и тест обновляются только после серверной проверки через событие.",
-    dependencies=[Depends(course_access(READ, get_lesson_repo))],
+    dependencies=[
+        Depends(check_access(READ, get_lesson_repo)),
+        Depends(require_lesson_access),
+    ],
 )
 async def mark_lesson_theory_completed(
     uid: UUID,
