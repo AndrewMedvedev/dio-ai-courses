@@ -211,7 +211,7 @@ export function CourseMetricsSummary({
           </h3>
           <p className="cm-panel-hint tw:text-(--muted) tw:m-[0] tw:tracking-[0.012em] tw:[&&&]:text-[0.84rem] tw:[&&&]:leading-[1.4]">
             Сортировка по прогрессу. Нажмите на студента, чтобы открыть его
-            метрики по урокам.
+            статистику по урокам.
           </p>
           {isLoading && rows.length === 0 ? (
             <p className="cm-empty tw:m-[0] tw:text-(--muted) tw:text-[0.95rem] tw:leading-[1.5] tw:tracking-[0.012em]">

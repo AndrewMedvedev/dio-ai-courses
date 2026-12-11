@@ -40,14 +40,14 @@ const guides = [
   },
   {
     id: 'dnd',
-    label: 'Drag & Drop',
+    label: 'Конструктор',
     title: 'Соберите курс из файлов',
     description:
-      'Загрузите материалы на холст и объедините их в уроки и модули в Drag & Drop.',
+      'Загрузите материалы на холст и объедините их в уроки и модули.',
     note: 'Ваши документы',
     action: 'Открыть конструктор',
     target: '/drag-and-drop-course',
-    targetLabel: 'Перейти в Drag & Drop',
+    targetLabel: 'Перейти в конструктор',
     path: 'm12 3 10 6-10 6L2 9Zm-10 10 10 6 10-6M2 17l10 6 10-6',
   },
   {
@@ -100,7 +100,7 @@ export function QuickStartPage() {
                 {guide.label}
               </span>
             </div>
-            <h2 className="tw:mt-[16px] tw:text-[22px]! tw:leading-[1.4] tw:[font-family:Unbounded,sans-serif]">
+            <h2 className="tw:mt-[16px] tw:text-[22px]! tw:leading-[1.4] tw:[font-family:Inter,sans-serif]">
               {guide.title}
             </h2>
             <p className="tw:mt-[14px] tw:mb-[20px] tw:text-(--muted) tw:leading-[1.6]">

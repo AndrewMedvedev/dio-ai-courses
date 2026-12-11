@@ -34,9 +34,9 @@ export interface CourseCatalogProps {
 }
 
 export function CourseCatalog({
-  title = 'Рейтинг курсов, созданных в AI Course Lab',
-  intro = 'Выбирайте готовые программы по разным темам, смотрите оценки сообщества и начинайте обучение сразу.',
-  emptyMessage = 'Курсы пока не найдены.',
+  title = 'Каталог',
+  intro = 'Найдите готовый курс по теме или уровню подготовки.',
+  emptyMessage = 'В каталоге пока нет курсов.',
   showCreateCta = true,
   coursesData,
   openCourse,
@@ -115,7 +115,7 @@ export function CourseCatalog({
       className="container section courses-tab tw:relative tw:z-[1] tw:mx-auto tw:w-full tw:max-w-[1400px] tw:px-[clamp(0px,1vw,20px)]"
       id="courses-tab"
     >
-      <h1 className="tw:max-w-[1000px] tw:text-[36px]! tw:leading-[1.35] tw:[font-family:Unbounded,sans-serif] tw:max-760:text-[23px]!">
+      <h1 className="tw:max-w-[1000px] tw:text-[36px]! tw:leading-[1.35] tw:[font-family:Inter,sans-serif] tw:max-760:text-[23px]!">
         {title}
       </h1>
       <p className="courses-catalog-intro tw:mt-[18px] tw:mb-0 tw:max-w-[820px] tw:text-(--muted) tw:text-[1rem] tw:leading-[1.72]">
@@ -193,7 +193,7 @@ export function CourseCatalog({
             <div className={panelClass}>
               <p className="tw:mt-0">
                 {hasFilters
-                  ? 'По выбранным условиям курсы не найдены.'
+                  ? 'Курсы не найдены. Измените запрос или сбросьте фильтры.'
                   : emptyMessage}
               </p>
               {hasFilters && (
@@ -283,7 +283,7 @@ export function CourseCatalog({
             <p className="tw:mt-0 tw:mb-[10px] tw:text-[12px] tw:font-bold tw:uppercase tw:text-(--eyebrow)">
               Не нашли подходящий курс?
             </p>
-            <h2 className="tw:text-[22px]! tw:[font-family:Unbounded,sans-serif]">
+            <h2 className="tw:text-[22px]! tw:[font-family:Inter,sans-serif]">
               Создайте программу под свою цель
             </h2>
           </div>

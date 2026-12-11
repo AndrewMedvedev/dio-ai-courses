@@ -77,8 +77,8 @@ export function TopBar({
           <Icon name="arrowLeft" size={18} />
         </button>
         <div className="tw:grid tw:min-w-0 tw:gap-[2px]">
-          <h1 className="tw:m-0 tw:text-[16px]! tw:leading-snug! tw:font-bold tw:tracking-[-0.02em]! tw:text-(--dnd-heading) tw:[font-family:Unbounded,Manrope,sans-serif]! tw:max-700:text-[14px]!">
-            Drag &amp; Drop курс
+          <h1 className="tw:m-0 tw:text-[16px]! tw:leading-snug! tw:font-bold tw:tracking-[-0.02em]! tw:text-(--dnd-heading) tw:[font-family:Inter,Inter,sans-serif]! tw:max-700:text-[14px]!">
+            Конструктор
           </h1>
           <span
             className="tw:truncate tw:text-[13px] tw:leading-snug tw:text-(--dnd-muted)"
@@ -153,7 +153,7 @@ export function TopBar({
           onClick={openFinish}
         >
           {finishing ? <Spinner size={15} /> : <Icon name="flag" size={15} />}
-          {finishing ? 'Открываем курс…' : 'Завершить'}
+          {finishing ? 'Открываем курс…' : 'Проверить курс'}
         </button>
         {!isMobile ? (
           <button

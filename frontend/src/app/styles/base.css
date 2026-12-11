@@ -2,7 +2,32 @@
  * Базовые стили: переменные темы (светлая и тёмная), сброс box-sizing, html/body и заголовки.
  * Слой base ниже утилит: любой tw:-класс на элементе сильнее.
  */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/inter-v4.1.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/inter-italic-v4.1.woff2') format('woff2');
+}
+
 :root {
+  --home-bg: var(--canvas-bg);
+  --home-panel: #f3f4f1;
+  --home-raised: #e9ece6;
+  --home-line: #d3d9cf;
+  --home-marker: #8c5d8f;
+  --home-practice-bg: #e0ead8;
+  --home-practice-text: #22251f;
+  --home-demo-bg: #151716;
+  --home-demo-text: #f2ebd9;
   color-scheme: light;
   --app-header-height: 66px;
   --scrollbar-thumb: #b9ab97;
@@ -63,6 +88,12 @@
 }
 
 :root[data-theme='dark'] {
+  --home-bg: var(--canvas-bg);
+  --home-panel: #242624;
+  --home-raised: #2d302d;
+  --home-line: #424640;
+  --home-marker: #d3b4d4;
+  --home-practice-bg: #bbceae;
   color-scheme: dark;
   --scrollbar-thumb: #626262;
   --scrollbar-track: #282828;
@@ -131,9 +162,17 @@ html {
 
 body {
   margin: 0;
-  font-family: 'Manrope', sans-serif;
+  font-family: 'Inter', sans-serif;
+  font-optical-sizing: auto;
   color: var(--text);
   background: linear-gradient(180deg, var(--bg) 0%, var(--bg-dark) 100%);
+}
+
+button,
+input,
+textarea,
+select {
+  font-family: inherit;
 }
 
 h1,
