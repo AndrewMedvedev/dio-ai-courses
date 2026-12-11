@@ -14,11 +14,11 @@ export interface BreadcrumbsProps {
 }
 
 const staticRoutes: Record<string, string> = {
-  courses: 'Курсы',
+  courses: 'Каталог',
   'my-courses': 'Мои курсы',
   'quick-start': 'Быстрый старт',
   creator: 'Создание курса',
-  'drag-and-drop-course': 'Drag & Drop курс',
+  'drag-and-drop-course': 'Конструктор',
   profile: 'Личный кабинет',
   invitations: 'Приглашения',
   organizations: 'Организации',
@@ -80,14 +80,14 @@ export function Breadcrumbs({
     const courseRoute = courseId ? `/course/${courseId}` : location.pathname;
     const modeRoute = mode && courseId ? `${courseRoute}/${mode}` : '';
 
-    crumbs.push({ label: 'Курсы', to: '/courses' });
+    crumbs.push({ label: 'Каталог', to: '/courses' });
     crumbs.push({
       label: currentCourse?.title || 'Курс',
       to: mode === 'edit' ? modeRoute : courseRoute,
     });
 
     if (mode === 'metrics') {
-      crumbs.push({ label: 'Метрики', to: modeRoute });
+      crumbs.push({ label: 'Статистика курса', to: modeRoute });
     }
 
     if (contentType === 'block') {

@@ -179,7 +179,7 @@ function ExistingAuthPage({ mode = 'login' }: { mode?: AuthMode }) {
         className={`auth-layout tw:w-[min(1120px,_100%)] tw:m-[0_auto] tw:grid tw:items-center tw:max-1100:grid-cols-[1fr] tw:max-1100:gap-[28px] tw:max-760:gap-[22px] ${loginStep === 'organization' ? 'tw:grid-cols-[minmax(0,_0.95fr)_minmax(400px,_480px)] tw:gap-[72px]' : 'tw:grid-cols-[minmax(0,_1fr)_minmax(400px,_480px)] tw:gap-[64px]'}`}
       >
         <div className="auth-intro tw:max-w-[540px] tw:min-w-[0] tw:max-1100:max-w-[620px]">
-          <span className="section-top-label">AI Course Lab</span>
+          <span className="section-top-label">Ai Course Lab</span>
           <h1 className="tw:max-w-[100%] tw:m-[14px_0_16px] tw:text-[clamp(1.8rem,_3.4vw,_2.75rem)] tw:leading-[1.18] tw:wrap-anywhere tw:tracking-[-0.025em] tw:[font-family:'Unbounded',_sans-serif]">
             {isRegister
               ? 'Создайте учебный профиль'
@@ -279,7 +279,7 @@ function ExistingAuthPage({ mode = 'login' }: { mode?: AuthMode }) {
                 className="btn btn-solid auth-submit tw:w-[100%] tw:min-h-[54px] tw:justify-center tw:mt-[4px] tw:text-[0.96rem] tw:inline-flex tw:items-center tw:rounded-[999px] tw:p-[12px_20px] tw:border-solid tw:border-(--cta) tw:font-[700] tw:tracking-[0.01em] tw:text-(--text-solid) tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:var(--cta)] tw:hover:[transform:translateY(-1px)]"
                 disabled={isLoading || !selectedMembershipId}
               >
-                {isLoading ? 'Получаем токены...' : 'Продолжить'}
+                {isLoading ? 'Входим…' : 'Продолжить'}
               </button>
               <button
                 type="button"
@@ -337,7 +337,7 @@ function ExistingAuthPage({ mode = 'login' }: { mode?: AuthMode }) {
                 className="btn btn-solid auth-submit tw:w-[100%] tw:min-h-[54px] tw:justify-center tw:mt-[4px] tw:text-[0.96rem] tw:inline-flex tw:items-center tw:rounded-[999px] tw:p-[12px_20px] tw:border-solid tw:border-(--cta) tw:font-[700] tw:tracking-[0.01em] tw:text-(--text-solid) tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:var(--cta)] tw:hover:[transform:translateY(-1px)]"
                 disabled={isLoading}
               >
-                {isLoading ? 'Вход...' : 'Войти'}
+                {isLoading ? 'Входим…' : 'Войти'}
               </button>
             </form>
           )}

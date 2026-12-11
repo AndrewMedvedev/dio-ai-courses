@@ -19,7 +19,6 @@ import {
   formatDuration,
   formatShortDate,
   percentTone,
-  pluralRu,
   toDateInputValue,
 } from '../lib/metrics-format';
 
@@ -35,8 +34,6 @@ const PERIODS: PeriodOption[] = [
   { id: 'all', label: 'Всё время' },
   { id: 'custom', label: 'Период…' },
 ];
-
-const SESSION_FORMS = ['сессия', 'сессии', 'сессий'] as const;
 
 function periodRange(days: number) {
   const to = new Date();
@@ -190,7 +187,7 @@ export function LessonMetricsDashboard({
       <p className="cm-empty cm-empty-large tw:m-[0] tw:text-(--muted) tw:p-[36px_20px] tw:rounded-[18px] tw:text-center tw:[border:1px_dashed_var(--cm-border)]">
         {isStudentsLoading
           ? 'Загружаем студентов…'
-          : 'На курс пока никто не записан — метрик нет.'}
+          : 'На курс пока никто не записан.'}
       </p>
     );
   } else if (isDateRangeInvalid) {
@@ -214,7 +211,7 @@ export function LessonMetricsDashboard({
   } else if (isSessionsLoading && sessions.length === 0) {
     body = (
       <p className="cm-empty cm-empty-large tw:m-[0] tw:text-(--muted) tw:p-[36px_20px] tw:rounded-[18px] tw:text-center tw:[border:1px_dashed_var(--cm-border)]">
-        Загружаем метрики…
+        Загружаем статистику…
       </p>
     );
   } else if (sessions.length === 0) {
@@ -229,7 +226,7 @@ export function LessonMetricsDashboard({
         <div className="cm-kpis tw:grid tw:grid-cols-[repeat(4,_minmax(0,_1fr))] tw:gap-[12px] tw:max-980:grid-cols-[repeat(2,_minmax(0,_1fr))] tw:max-520:grid-cols-[minmax(0,_1fr)]">
           <article className="cm-kpi tw:flex tw:flex-col tw:items-start tw:gap-[3px] tw:min-w-[0] tw:p-[14px_16px] tw:rounded-[16px] tw:[border:1px_solid_var(--cm-border)] tw:[background:var(--cm-panel)]">
             <span className="tw:first:text-(--muted) tw:first:text-[0.82rem] tw:first:font-[700]">
-              Сессий
+              Открытий теории
             </span>
             <strong className="tw:text-(--heading) tw:text-[1.75rem] tw:leading-[1.15]">
               {sessions.length}
@@ -251,13 +248,13 @@ export function LessonMetricsDashboard({
           </article>
           <article className="cm-kpi tw:flex tw:flex-col tw:items-start tw:gap-[3px] tw:min-w-[0] tw:p-[14px_16px] tw:rounded-[16px] tw:[border:1px_solid_var(--cm-border)] tw:[background:var(--cm-panel)]">
             <span className="tw:first:text-(--muted) tw:first:text-[0.82rem] tw:first:font-[700]">
-              Глубина просмотра
+              Просмотрено
             </span>
             <strong className="tw:text-(--heading) tw:text-[1.75rem] tw:leading-[1.15]">
               {stats.bestDepth}%
             </strong>
             <small className="tw:text-(--muted) tw:text-[0.8rem]">
-              лучшая сессия
+              Максимум за одно открытие
             </small>
           </article>
           <article className="cm-kpi tw:flex tw:flex-col tw:items-start tw:gap-[3px] tw:min-w-[0] tw:p-[14px_16px] tw:rounded-[16px] tw:[border:1px_solid_var(--cm-border)] tw:[background:var(--cm-panel)]">
@@ -272,8 +269,7 @@ export function LessonMetricsDashboard({
                 : 'Не пройдена'}
             </span>
             <small className="tw:text-(--muted) tw:text-[0.8rem]">
-              {stats.completedCount} из {sessions.length}{' '}
-              {pluralRu(sessions.length, SESSION_FORMS)} завершены
+              Завершено: {stats.completedCount} из {sessions.length}
             </small>
           </article>
         </div>
@@ -281,7 +277,7 @@ export function LessonMetricsDashboard({
         <section className="cm-panel tw:flex-[2_1_300px] tw:min-w-[0] tw:flex tw:flex-col tw:gap-[6px] tw:p-[16px_18px] tw:rounded-[18px] tw:[border:1px_solid_var(--cm-border)] tw:[background:var(--cm-panel)]">
           <div className="cm-panel-head tw:flex tw:flex-wrap tw:items-baseline tw:gap-[6px_16px]">
             <h3 className="tw:text-[1rem] tw:flex-[1_1_auto] tw:leading-[1.3] tw:tracking-[-0.008em]">
-              Сессии по дням
+              Открытия теории
             </h3>
             <span className="cm-legend tw:inline-flex tw:items-center tw:gap-[6px] tw:text-(--muted) tw:text-[0.78rem]">
               <i className="is-good tw:w-[10px] tw:h-[10px] tw:rounded-[3px] tw:[&:is(.cm-bar_i,i.cm-chart-bar,.cm-legend_i)]:[background:var(--cm-good)]" />{' '}
@@ -289,7 +285,7 @@ export function LessonMetricsDashboard({
             </span>
             <span className="cm-legend tw:inline-flex tw:items-center tw:gap-[6px] tw:text-(--muted) tw:text-[0.78rem]">
               <i className="is-depth tw:w-[10px] tw:h-[10px] tw:rounded-[50%] tw:[background:var(--cm-depth)]" />{' '}
-              Глубина просмотра, %
+              Просмотрено, %
             </span>
             <span className="cm-panel-hint tw:text-(--muted) tw:text-[0.84rem] tw:leading-[1.4]">
               Наведите на столбец, чтобы увидеть точные значения
@@ -358,7 +354,7 @@ export function LessonMetricsDashboard({
 
         <section className="cm-panel tw:flex-[2_1_300px] tw:min-w-[0] tw:flex tw:flex-col tw:gap-[6px] tw:p-[16px_18px] tw:rounded-[18px] tw:[border:1px_solid_var(--cm-border)] tw:[background:var(--cm-panel)]">
           <h3 className="tw:text-[1rem] tw:leading-[1.3] tw:tracking-[-0.008em]">
-            Все сессии
+            История открытий
           </h3>
           <div className="cm-table-scroll tw:overflow-x-auto">
             <table className="cm-table tw:w-[100%] tw:min-w-[520px] tw:text-[0.92rem] tw:[border-collapse:collapse]">
@@ -380,7 +376,7 @@ export function LessonMetricsDashboard({
                     className="tw:p-[8px_6px] tw:text-(--muted) tw:text-[0.74rem] tw:font-[800] tw:tracking-[0.05em] tw:text-left tw:uppercase tw:[border-bottom:1px_solid_var(--cm-line)]"
                     scope="col"
                   >
-                    Глубина просмотра
+                    Просмотрено
                   </th>
                   <th
                     className="tw:p-[8px_6px] tw:text-(--muted) tw:text-[0.74rem] tw:font-[800] tw:tracking-[0.05em] tw:text-left tw:uppercase tw:[border-bottom:1px_solid_var(--cm-line)]"

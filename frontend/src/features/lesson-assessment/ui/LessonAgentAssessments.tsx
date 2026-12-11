@@ -166,7 +166,7 @@ export function LessonTestAgent({
       setQuestionIndex(0);
       if (!response.practiceId) {
         setError(
-          'Backend не вернул идентификатор практики для проверки теста.',
+          'Не удалось подготовить проверочные вопросы. Попробуйте ещё раз.',
         );
       }
     } catch (error) {
@@ -206,7 +206,7 @@ export function LessonTestAgent({
       setError(
         getErrorMessage(
           error,
-          'Не удалось проверить тест. Попробуйте ещё раз.',
+          'Не удалось проверить ответы. Попробуйте ещё раз.',
         ),
       );
     } finally {
@@ -237,7 +237,7 @@ export function LessonTestAgent({
             onClick={startTest}
             disabled={isLoading || !moduleId || !lessonId}
           >
-            {isLoading ? 'Готовим вопросы...' : 'Подготовить вопросы'}
+            {isLoading ? 'Готовим вопросы...' : 'Получить вопросы'}
           </button>
           <BackToTheory onBack={onBackToTheory} />
         </div>
@@ -373,8 +373,8 @@ export function LessonTestAgent({
               ? 'Проверяем...'
               : isSubmitted
                 ? isPassed
-                  ? 'Тест сдан'
-                  : 'Тест не сдан'
+                  ? 'Зачтено'
+                  : 'Не зачтено'
                 : 'Проверить ответы'}
           </button>
         )}
@@ -385,7 +385,7 @@ export function LessonTestAgent({
             onClick={startTest}
             disabled={isLoading || isChecking}
           >
-            {isLoading ? 'Готовим вопросы...' : 'Новое задание'}
+            {isLoading ? 'Готовим вопросы...' : 'Получить новые вопросы'}
           </button>
         )}
         <BackToTheory onBack={onBackToTheory} />
@@ -562,7 +562,7 @@ export function LessonPracticeAgent({
             onClick={startPractice}
             disabled={isLoading || !filesReady || !moduleId || !lessonId}
           >
-            {isLoading ? 'Готовим задание...' : 'Подготовить задание'}
+            {isLoading ? 'Готовим задание...' : 'Получить задание'}
           </button>
           <BackToTheory onBack={onBackToTheory} />
         </div>
@@ -714,7 +714,7 @@ export function LessonPracticeAgent({
             onClick={startPractice}
             disabled={isLoading || isChecking || !filesReady}
           >
-            {isLoading ? 'Готовим задание...' : 'Новое задание'}
+            {isLoading ? 'Готовим задание...' : 'Получить новое задание'}
           </button>
         )}
         <BackToTheory onBack={onBackToTheory} />

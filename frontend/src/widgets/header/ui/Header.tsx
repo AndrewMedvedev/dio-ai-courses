@@ -82,6 +82,10 @@ export function Header({
   const navClass = ({ isActive }: { isActive: boolean }) =>
     `nav-link tw:relative tw:flex tw:min-h-[54px] tw:items-center tw:gap-[16px] tw:rounded-[16px] tw:px-[16px] tw:text-(--muted) tw:no-underline tw:text-[17px] tw:leading-[1.45] tw:font-semibold tw:hover:bg-(--surface) tw:focus-visible:outline-2 tw:focus-visible:outline-(--contrast) ${isActive ? 'is-active tw:bg-(--surface) tw:text-(--text) tw:before:absolute tw:before:left-0 tw:before:h-[24px] tw:before:w-[3px] tw:before:rounded-full tw:before:bg-(--contrast)' : ''}`;
   const labelClass = collapsed ? 'tw:hidden' : 'tw:max-980:hidden';
+  const courseTitle = currentCourse?.title?.trim();
+  const resumeLabel = courseTitle
+    ? `Продолжить обучение: ${courseTitle}`
+    : 'Продолжить обучение';
   return (
     <>
       <aside
@@ -96,8 +100,8 @@ export function Header({
           <Link
             to="/"
             onClick={onLogoClick}
-            data-tip="Главная страница AI Course Lab"
-            aria-label="AI Course Lab — главная"
+            data-tip="На главную"
+            aria-label="Ai Course Lab — главная"
             className={`tw:flex tw:w-full tw:min-w-0 tw:items-center tw:gap-[12px] tw:text-(--heading) tw:no-underline tw:transition-[padding-left] tw:duration-200 tw:ease-in-out tw:motion-reduce:transition-none tw:max-980:pl-[11px] ${collapsed ? 'tw:pl-[11px]' : 'tw:pl-0'}`}
           >
             <img
@@ -110,7 +114,7 @@ export function Header({
             <span
               className={`${labelClass} tw:min-w-0 tw:truncate tw:text-[15px] tw:font-bold tw:[font-family:Unbounded,sans-serif]`}
             >
-              AI Course Lab
+              Ai Course Lab
             </span>
           </Link>
         </div>
@@ -134,7 +138,7 @@ export function Header({
             to="/quick-start"
             className={navClass}
             aria-label="Быстрый старт"
-            data-tip="Быстрый старт: знакомство с платформой и повтор подсказок."
+            data-tip="Познакомьтесь с платформой или пройдите подсказки ещё раз."
           >
             <NavigationIcon name="bolt" />
             <span className={labelClass}>Быстрый старт</span>
@@ -145,8 +149,8 @@ export function Header({
             aria-label={accessToken ? 'Профиль' : 'Войти'}
             data-tip={
               accessToken
-                ? 'Профиль: данные аккаунта и аватар.'
-                : 'Войти в аккаунт AI Course Lab.'
+                ? 'Посмотрите данные аккаунта или смените аватар.'
+                : 'Войти в аккаунт Ai Course Lab.'
             }
           >
             <NavigationIcon name="profile" />
@@ -154,37 +158,39 @@ export function Header({
               {accessToken ? 'Профиль' : 'Войти'}
             </span>
           </NavLink>
-          {currentCourse && canReadCourse && (
-            <div className="tw:my-[14px] tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:pb-[24px]">
-              <p
-                className={`${labelClass} tw:text-[11px] tw:uppercase tw:text-(--muted) tw:mb-[12px]`}
-              >
-                Текущий курс
-              </p>
-              <NavLink
-                to={`/course/${currentCourse.id}`}
-                aria-label={currentCourse.title}
-                data-tip={`Текущий курс: ${currentCourse.title || 'продолжить обучение'}`}
-                className={navClass}
-              >
+          {currentCourse?.id && canReadCourse && (
+            <NavLink
+              to={`/course/${currentCourse.id}`}
+              aria-label={resumeLabel}
+              data-tip="Ваш активный курс"
+              className={(state) =>
+                `${navClass(state)} tw:my-[8px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:py-[10px] tw:hover:border-(--contrast)`
+              }
+            >
+              <span className="tw:flex tw:shrink-0 tw:text-(--eyebrow)">
                 <NavigationIcon name="play" />
-                <span
-                  className={`${labelClass} tw:min-w-0 tw:line-clamp-3 tw:text-[15px] tw:leading-[1.5] tw:[overflow-wrap:break-word] tw:[text-wrap:pretty]`}
-                >
-                  {currentCourse.title}
+              </span>
+              <span className={`${labelClass} tw:min-w-0`}>
+                <span className="tw:block tw:text-[14px] tw:font-semibold tw:text-(--text)">
+                  Продолжить обучение
                 </span>
-              </NavLink>
-            </div>
+                {courseTitle && (
+                  <span className="tw:mt-[3px] tw:line-clamp-2 tw:text-[13px] tw:font-normal tw:text-(--muted) tw:wrap-anywhere">
+                    {courseTitle}
+                  </span>
+                )}
+              </span>
+            </NavLink>
           )}
           {canReadCourse && (
             <NavLink
               to="/courses"
               className={navClass}
-              aria-label="Курсы"
-              data-tip="Курсы: найдите готовую программу и начните обучение."
+              aria-label="Каталог"
+              data-tip="Найдите готовый курс по теме или уровню подготовки."
             >
               <NavigationIcon name="courses" />
-              <span className={labelClass}>Курсы</span>
+              <span className={labelClass}>Каталог</span>
             </NavLink>
           )}
           {accessToken && (
@@ -192,7 +198,7 @@ export function Header({
               to="/my-courses"
               className={navClass}
               aria-label="Мои курсы"
-              data-tip="Мои курсы: созданные программы и сохранённый прогресс обучения."
+              data-tip="Откройте свои курсы и посмотрите прогресс обучения."
             >
               <NavigationIcon name="saved" />
               <span className={labelClass}>Мои курсы</span>
@@ -203,20 +209,20 @@ export function Header({
               <NavLink
                 to="/drag-and-drop-course"
                 className={navClass}
-                aria-label="Drag & Drop курс"
-                data-tip="Drag & Drop: соберите курс из своих файлов на холсте."
+                aria-label="Конструктор"
+                data-tip="Соберите курс из своих файлов на холсте."
               >
                 <NavigationIcon name="grid" />
-                <span className={labelClass}>Drag &amp; Drop курс</span>
+                <span className={labelClass}>Конструктор</span>
               </NavLink>
               <NavLink
                 to="/creator"
                 className={navClass}
-                aria-label="Создать курс"
-                data-tip="Создать курс: расскажите ИИ, чему хотите научиться."
+                aria-label="Создать с ИИ"
+                data-tip="Расскажите ИИ, чему хотите научиться."
               >
                 <NavigationIcon name="plus" />
-                <span className={labelClass}>Создать курс</span>
+                <span className={labelClass}>Создать с ИИ</span>
               </NavLink>
             </>
           )}
