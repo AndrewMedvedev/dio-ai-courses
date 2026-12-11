@@ -8,7 +8,7 @@ const action =
 const primary = `${action} tw:border-(--cta) tw:bg-(--cta) tw:text-(--text-solid) tw:hover:brightness-95`;
 const secondary = `${action} tw:border-(--home-line) tw:bg-(--home-panel) tw:text-(--heading) tw:hover:border-(--eyebrow)`;
 const heading =
-  'tw:tracking-[-0.025em] tw:leading-[1.25] tw:[font-family:Unbounded,sans-serif]';
+  'tw:tracking-[-0.025em] tw:leading-[1.25] tw:[font-family:Inter,sans-serif]';
 export interface HomePageProps {
   openCreator: () => void;
   openCourses: () => void;

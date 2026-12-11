@@ -14,7 +14,7 @@ const panelClass =
 const heroClass =
   'tw:grid tw:min-w-0 tw:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] tw:items-center tw:gap-[24px] tw:rounded-[24px] tw:border tw:border-solid tw:border-(--line) tw:p-[clamp(20px,3vw,36px)] tw:[background:linear-gradient(115deg,var(--panel-bg)_48%,color-mix(in_srgb,var(--panel-bg)_78%,var(--contrast)))] tw:dark:[background:linear-gradient(115deg,var(--panel-bg)_48%,color-mix(in_srgb,var(--panel-bg)_92%,var(--contrast)))] tw:max-1100:grid-cols-1';
 const headingClass =
-  'tw:m-0 tw:wrap-anywhere tw:text-(--heading) tw:[font-family:Unbounded,sans-serif]';
+  'tw:m-0 tw:wrap-anywhere tw:text-(--heading) tw:[font-family:Inter,sans-serif]';
 const eyebrowClass =
   'tw:m-0 tw:mb-[14px] tw:text-[12px] tw:font-bold tw:tracking-[0.12em] tw:uppercase tw:text-(--ink-accent)';
 const primaryActionClass =

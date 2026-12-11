@@ -180,7 +180,7 @@ function ExistingAuthPage({ mode = 'login' }: { mode?: AuthMode }) {
       >
         <div className="auth-intro tw:max-w-[540px] tw:min-w-[0] tw:max-1100:max-w-[620px]">
           <span className="section-top-label">Ai Course Lab</span>
-          <h1 className="tw:max-w-[100%] tw:m-[14px_0_16px] tw:text-[clamp(1.8rem,_3.4vw,_2.75rem)] tw:leading-[1.18] tw:wrap-anywhere tw:tracking-[-0.025em] tw:[font-family:'Unbounded',_sans-serif]">
+          <h1 className="tw:max-w-[100%] tw:m-[14px_0_16px] tw:text-[clamp(1.8rem,_3.4vw,_2.75rem)] tw:leading-[1.18] tw:wrap-anywhere tw:tracking-[-0.025em] tw:[font-family:'Inter',_sans-serif]">
             {isRegister
               ? 'Создайте учебный профиль'
               : loginStep === 'organization'

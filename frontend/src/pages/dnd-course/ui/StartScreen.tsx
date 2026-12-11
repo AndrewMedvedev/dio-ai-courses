@@ -52,7 +52,7 @@ export function StartScreen() {
           Конструктор
         </span>
         <h1
-          className="tw:mt-[24px] tw:mb-[20px] tw:text-[28px]! tw:leading-[1.35] tw:[font-family:Unbounded,sans-serif]!"
+          className="tw:mt-[24px] tw:mb-[20px] tw:text-[28px]! tw:leading-[1.35] tw:[font-family:Inter,sans-serif]!"
           id={`${id}-title`}
         >
           Создайте основу курса

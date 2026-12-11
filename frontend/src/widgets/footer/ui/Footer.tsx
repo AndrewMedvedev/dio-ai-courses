@@ -20,7 +20,7 @@ export function Footer({
             to="/"
             className="logo tw:inline-flex tw:flex-col tw:text-(--muted) tw:[text-decoration:none] tw:hover:text-(--accent)"
           >
-            <span className="logo-main tw:text-[clamp(1rem,_1.25vw,_1.2rem)] tw:text-(--text) tw:whitespace-nowrap tw:[font-family:'Unbounded',_sans-serif]">
+            <span className="logo-main tw:text-[clamp(1rem,_1.25vw,_1.2rem)] tw:text-(--text) tw:whitespace-nowrap tw:[font-family:'Inter',_sans-serif]">
               Ai Course Lab
             </span>
             <span className="logo-sub tw:mt-[4px] tw:text-[clamp(0.62rem,_0.75vw,_0.74rem)] tw:tracking-[0.06em] tw:uppercase tw:text-(--muted) tw:whitespace-nowrap">
@@ -33,14 +33,14 @@ export function Footer({
           </p>
         </div>
         <div className="footer-column tw:flex tw:flex-col tw:items-start tw:gap-[11px] tw:[&_a]:text-(--muted) tw:[&_a]:[text-decoration:none]">
-          <strong className="tw:mb-[3px] tw:text-(--heading) tw:text-[0.82rem] tw:[font-family:'Unbounded',_sans-serif]">
+          <strong className="tw:mb-[3px] tw:text-(--heading) tw:text-[0.82rem] tw:[font-family:'Inter',_sans-serif]">
             Продукт
           </strong>
           {canReadCourse && <Link to="/courses">Каталог курсов</Link>}
           {canCreateCourse && <Link to="/creator">Создать курс</Link>}
         </div>
         <div className="footer-column tw:flex tw:flex-col tw:items-start tw:gap-[11px] tw:[&_a]:text-(--muted) tw:[&_a]:[text-decoration:none]">
-          <strong className="tw:mb-[3px] tw:text-(--heading) tw:text-[0.82rem] tw:[font-family:'Unbounded',_sans-serif]">
+          <strong className="tw:mb-[3px] tw:text-(--heading) tw:text-[0.82rem] tw:[font-family:'Inter',_sans-serif]">
             Аккаунт
           </strong>
           <Link to="/profile">Личный кабинет</Link>
@@ -48,7 +48,7 @@ export function Footer({
           <Link to="/register">Регистрация</Link>
         </div>
         <div className="footer-column tw:flex tw:flex-col tw:items-start tw:gap-[11px] tw:[&_a]:text-(--muted) tw:[&_a]:[text-decoration:none]">
-          <strong className="tw:mb-[3px] tw:text-(--heading) tw:text-[0.82rem] tw:[font-family:'Unbounded',_sans-serif]">
+          <strong className="tw:mb-[3px] tw:text-(--heading) tw:text-[0.82rem] tw:[font-family:'Inter',_sans-serif]">
             Поддержка
           </strong>
           <a

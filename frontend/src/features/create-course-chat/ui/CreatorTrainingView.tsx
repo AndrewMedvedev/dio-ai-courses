@@ -153,7 +153,7 @@ export function CreatorTrainingView() {
         <p className="tw:mt-0 tw:mb-[24px] tw:text-[12px] tw:font-bold tw:uppercase tw:text-(--progress-done)">
           Знакомство завершено
         </p>
-        <h2 className="tw:text-[30px] tw:leading-[1.4] tw:[font-family:Unbounded,sans-serif]">
+        <h2 className="tw:text-[30px] tw:leading-[1.4] tw:[font-family:Inter,sans-serif]">
           Вы готовы к своему курсу
         </h2>
         <p className="tw:my-[24px] tw:leading-[1.7]">
@@ -226,7 +226,7 @@ export function CreatorTrainingView() {
           className="creator-training tw:flex tw:h-[calc(100dvh_-_260px)] tw:min-h-[480px] tw:flex-col tw:overflow-hidden tw:rounded-[22px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg)"
         >
           <header className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[12px] tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:px-[22px] tw:py-[18px]">
-            <h2 className="tw:m-0 tw:text-[20px] tw:[font-family:Unbounded,sans-serif]">
+            <h2 className="tw:m-0 tw:text-[20px] tw:[font-family:Inter,sans-serif]">
               Создание курса с ИИ
             </h2>
             <span className="tw:text-[12px] tw:text-(--eyebrow)">

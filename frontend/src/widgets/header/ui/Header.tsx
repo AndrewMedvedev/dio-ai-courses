@@ -112,7 +112,7 @@ export function Header({
               className="tw:block tw:h-[36px] tw:w-[30px] tw:shrink-0 tw:object-contain"
             />
             <span
-              className={`${labelClass} tw:min-w-0 tw:truncate tw:text-[15px] tw:font-bold tw:[font-family:Unbounded,sans-serif]`}
+              className={`${labelClass} tw:min-w-0 tw:truncate tw:text-[15px] tw:font-bold tw:[font-family:Inter,sans-serif]`}
             >
               Ai Course Lab
             </span>

@@ -54,7 +54,7 @@ export function HomeCarousel() {
         <p className="tw:mt-0 tw:mb-[28px] tw:text-[13px] tw:font-bold tw:text-(--eyebrow)">
           {current.label}
         </p>
-        <h3 className="tw:mt-0 tw:mb-[28px] tw:text-[clamp(26px,2.7vw,38px)] tw:leading-[1.3] tw:tracking-[-0.025em] tw:[font-family:Unbounded,sans-serif]">
+        <h3 className="tw:mt-0 tw:mb-[28px] tw:text-[clamp(26px,2.7vw,38px)] tw:leading-[1.3] tw:tracking-[-0.025em] tw:[font-family:Inter,sans-serif]">
           {current.title}
         </h3>
         <p className="tw:mt-0 tw:mb-[36px] tw:text-[18px] tw:leading-[1.7] tw:text-(--muted)">

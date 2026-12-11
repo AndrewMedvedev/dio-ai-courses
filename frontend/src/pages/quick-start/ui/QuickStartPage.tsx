@@ -100,7 +100,7 @@ export function QuickStartPage() {
                 {guide.label}
               </span>
             </div>
-            <h2 className="tw:mt-[16px] tw:text-[22px]! tw:leading-[1.4] tw:[font-family:Unbounded,sans-serif]">
+            <h2 className="tw:mt-[16px] tw:text-[22px]! tw:leading-[1.4] tw:[font-family:Inter,sans-serif]">
               {guide.title}
             </h2>
             <p className="tw:mt-[14px] tw:mb-[20px] tw:text-(--muted) tw:leading-[1.6]">
