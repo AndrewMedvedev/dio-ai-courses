@@ -1,12 +1,14 @@
 # pyright: reportArgumentType=false, reportAttributeAccessIssue=false
 
+
+from ddf.infra.database.sqlalchemy import DataMapper
+
 from src.courses.domain.conversations.entities import Chat
-from src.shared.infra.database.mappers import ModelMapper
 
 from .models import ChatOrm
 
 
-class ChatMapper(ModelMapper[Chat, ChatOrm]):
+class ChatMapper(DataMapper[Chat, ChatOrm]):
     @staticmethod
     def from_model(model: ChatOrm) -> Chat:
 

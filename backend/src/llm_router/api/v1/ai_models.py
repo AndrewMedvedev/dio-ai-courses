@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from ddf.application.dtos import OffsetPagination, Page, Sort
 from fastapi import APIRouter, Depends, status
 
 from src.iam.dependencies import require_permissions
@@ -10,7 +11,6 @@ from src.llm_router.api.dependencies.repos import AIModelsRepoDep
 from src.llm_router.application.schemas import AIModelSchema
 from src.llm_router.domain.entities import AIModel
 from src.llm_router.domain.permissions.ai_models import CREATE, DELETE
-from src.shared.application.dtos import Page, Pagination
 from src.shared.dependencies import DBSession
 
 router = APIRouter(prefix="/ai-models", tags=["AI Models"])
@@ -42,11 +42,11 @@ async def add_model(
     status_code=status.HTTP_200_OK,
 )
 async def get_models(
-    params: Pagination,
+    params: OffsetPagination,
     repository: AIModelsRepoDep,
     _identity: CurrentIdentity,
 ) -> Page[AIModel]:
-    return await repository.find(params)
+    return await repository.find(params, sort=Sort(field="created_at", direction="asc"))
 
 
 @router.delete(

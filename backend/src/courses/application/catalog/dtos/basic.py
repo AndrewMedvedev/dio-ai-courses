@@ -47,6 +47,7 @@ class CourseBasicInfoDTO(BaseModel):
     description: str
     difficulty: DifficultyLevel
     tags: list[str]
+    version: int
     learning_objectives: list[str] = Field(default_factory=list)
     modules: list[BasicInfoDTO] = Field(default_factory=list)  # [{"id": UUID, "rank": str}, ...]
     course_settings: CourseSettingsDTO

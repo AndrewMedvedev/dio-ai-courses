@@ -5,17 +5,18 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID
 
+from ddf.domain.exceptions import InvariantViolationError
+from ddf.domain.models import Entity
+from ddf.domain.utils import apply_changes
+from ddf.domain.vo import Email
 from typing_extensions import Doc
 
 from src.core.settings import settings
-from src.shared.domain.entities import Entity
-from src.shared.domain.exceptions import InvariantViolationError
-from src.shared.domain.helpers import apply_changes
 from src.shared.utils.time import current_datetime, get_expiration_time
 
 from .events import UserInvited
 from .types import RoleId
-from .vo import Email, FullName, PermissionGrant, PermissionScope, SecretHash, Username
+from .vo import FullName, PermissionGrant, PermissionScope, SecretHash, Username
 
 INVITATION_EXPIRES_IN_DAYS = 7
 
@@ -285,6 +286,9 @@ class Invitation(Entity):
 
     used_at: datetime | None = None
     is_used: bool = False
+
+    def delete(self, at: datetime) -> None:
+        self.deleted_at = at
 
     @property
     def is_valid(self) -> bool:

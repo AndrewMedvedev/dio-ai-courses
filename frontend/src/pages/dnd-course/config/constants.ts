@@ -33,28 +33,27 @@ export const NODE_SIZE: Record<
   'course' | 'material' | 'lesson' | 'upload',
   Size
 > = {
-  course: { width: 400, height: 330 },
-  material: { width: 350, height: 178 },
-  lesson: { width: 372, height: 162 },
+  course: { width: 560, height: 152 },
+  material: { width: 350, height: 94 },
+  lesson: { width: 400, height: 74 },
   upload: { width: 350, height: 134 },
 };
 
 export const MODULE_LAYOUT = {
-  width: 420,
-  header: 172,
-  lessonGap: 14,
-  padding: 24,
-  footer: 82,
+  width: 432,
+  header: 88,
+  lessonGap: 10,
+  footer: 58,
 };
 
 export const COLUMN_X: Record<
   'material' | 'lesson' | 'module' | 'course',
   number
 > = {
-  material: 0,
-  lesson: 460,
+  material: 26,
+  lesson: 486,
   module: 950,
-  course: 1500,
+  course: 26,
 };
 
 export const COLUMN_GAP = 18;
@@ -81,5 +80,3 @@ export const FILTERS = [
   { id: 'modules', label: 'Модули' },
   { id: 'incomplete', label: 'Незавершённые элементы' },
 ];
-
-export const DRAG_MIME = 'application/x-dnd-course';

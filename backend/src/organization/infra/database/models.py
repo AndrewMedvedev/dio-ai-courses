@@ -1,11 +1,10 @@
 from uuid import UUID
 
-from ddf.infra.database.sqlalchemy.base import Base, EntityMixin
+from ddf.infra.database.sqlalchemy import Base, EntityMixin
+from ddf.infra.database.sqlalchemy.types import DatatimeTz, DatetimeTzNull, StrUnique
 from sqlalchemy import Index
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
-
-from src.shared.infra.database.types import DatetimeNull, DatetimeTz, StrUnique
 
 
 class OrganizationOrm(Base, EntityMixin):
@@ -26,9 +25,9 @@ class InvitationOrm(Base, EntityMixin):
     invited_by: Mapped[UUID]
     granted_roles: Mapped[list[UUID]] = mapped_column(JSONB)
     organization_id: Mapped[UUID]
-    expires_at: Mapped[DatetimeTz]
+    expires_at: Mapped[DatatimeTz]
 
-    used_at: Mapped[DatetimeNull]
+    used_at: Mapped[DatetimeTzNull]
     is_used: Mapped[bool]
 
     __table_args__ = (

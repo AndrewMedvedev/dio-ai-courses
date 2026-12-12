@@ -2,6 +2,7 @@ import base64
 import logging
 
 from aiohttp import ClientSession
+from ddf.application.events import EventPublisher
 from langsmith import traceable
 from openai import (
     AsyncOpenAI,
@@ -31,7 +32,6 @@ from src.llm_service.schemas import (
     LLMTextRequest,
     LLMTextResponse,
 )
-from src.shared.domain.events import EventPublisher
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ class LLMRouter:
     ) -> None:
         """Публикует событие для асинхронного сохранения мониторинга."""
         try:
-            await self._event_publisher.publish(event)
+            await self._event_publisher([event])
             logger.info(
                 "LLM invocation published",
                 extra={
@@ -173,26 +173,6 @@ class LLMTextRouter(LLMRouter):
         schema: LLMTextRequest,
         model: str | None = None,
     ) -> LLMTextResponse:
-        # models = (
-        #     await self._wrapper(
-        #         func=self._ai_model_repos.read_fields, params=Pagination(size=PAGINATION_SIZE)
-        #     )
-        # ).items
-        # if model is None:
-        #     classification = await self._classification_task(
-        #         ClassificationInput(
-        #             model="gpt-6-luna-decisions",
-        #             state=ClassificationState(
-        #                 messages=schema.messages,
-        #                 instructions=schema.instructions,
-        #                 tools=schema.tools,
-        #                 output=schema.text,
-        #             ),
-        #         )
-        #     )
-        #     selected_model = [
-        #         item["name"] for item in models if item["complexity"] == classification
-        #     ]
 
         #     return await self._invoke(
         #         model=selected_model[0],

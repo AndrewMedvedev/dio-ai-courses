@@ -3,8 +3,9 @@ from typing import Any
 import logging
 from uuid import UUID
 
-from ddf.infra.database.sqlalchemy.repository import SqlAlchemyRepository
-from sqlalchemy import ColumnElement, String, case, func, select
+from ddf.application.exceptions import NotFoundError
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
+from sqlalchemy import ColumnElement, String, case, exists, func, select
 from sqlalchemy.dialects.postgresql import array
 
 from src.courses.application.catalog.dtos.basic import BasicInfoDTO, ModuleBasicInfoDTO
@@ -13,7 +14,6 @@ from src.courses.domain.catalog.entities import (
     Module,
 )
 from src.courses.infra.assessment.database.models import AssignmentOrm, AssignmentVersionOrm
-from src.shared.domain.exceptions import NotFoundError
 
 from ..mappers import (
     ModuleMapper,
@@ -25,7 +25,11 @@ logger = logging.getLogger(__name__)
 
 class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
     model = ModuleOrm
-    data_mapper = ModuleMapper  # type: ignore
+    data_mapper = ModuleMapper
+
+    async def exists(self, uid: UUID) -> bool:
+        stmt = select(exists().where(self.model.id == uid))
+        return bool(await self._session.scalar(stmt))
 
     async def find_rank_bounds(
         self,

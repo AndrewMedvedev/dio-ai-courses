@@ -57,9 +57,6 @@ class CreateAssignmentDTO(BaseModel):
     )
 
     type: AssignmentType
-
-    unit_type: UnitType
-    unit_id: UUID
     version: int
     title: str
     description: str

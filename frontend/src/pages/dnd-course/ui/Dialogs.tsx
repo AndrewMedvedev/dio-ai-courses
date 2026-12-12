@@ -1,30 +1,143 @@
-import { useId, useMemo } from 'react';
+import { useId, useMemo, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
+import { freeLessons } from '../lib/assembly';
 import {
   countLabel,
+  formatBytes,
   getLessonBlocks,
+  isFreeMaterial,
   MAX_CONTENT_BLOCKS,
   WORDS,
 } from '../lib/helpers';
 import { Icon, Spinner } from './icons';
 import { canFinish, getProblems, getStats } from '../model/selectors';
 import { useDndCourseStore } from '../model/store';
-import { Modal } from './common';
+import { Modal, PanelField } from './common';
+import { CompositionList, CompositionPicker } from './CompositionList';
+
+function CreationPanel({
+  kind,
+  manual = false,
+  title,
+  description,
+  onTitle,
+  onDescription,
+  onClose,
+  onSubmit,
+  busy,
+  ready,
+  error,
+  children,
+}: {
+  kind: 'lesson' | 'module';
+  manual?: boolean;
+  title: string;
+  description: string;
+  onTitle: (value: string) => void;
+  onDescription: (value: string) => void;
+  onClose: () => void;
+  onSubmit: () => void;
+  busy?: boolean;
+  ready: boolean;
+  error?: string;
+  children?: ReactNode;
+}) {
+  const id = useId();
+  const module = kind === 'module';
+  return (
+    <Modal
+      title={
+        module ? 'Создать модуль' : manual ? 'Урок с нуля' : 'Создать урок'
+      }
+      className={module ? 'dnd-create-module' : 'dnd-create-lesson'}
+      dimBackdrop={false}
+      description={
+        module
+          ? 'Выберите один или несколько уроков без модуля'
+          : manual
+            ? undefined
+            : 'Выберите один или несколько неиспользованных материалов'
+      }
+      placement="workspace"
+      icon={kind}
+      initialFocusSelector="input"
+      onClose={onClose}
+      closeDisabled={busy}
+      footer={
+        <>
+          <button
+            type="button"
+            className="dnd-btn dnd-btn--ghost"
+            disabled={busy}
+            onClick={onClose}
+          >
+            Отмена
+          </button>
+          <button
+            type="submit"
+            form={id}
+            className="dnd-btn dnd-btn--accent"
+            disabled={busy || !ready}
+          >
+            {busy ? <Spinner size={15} /> : <Icon name="plus" size={16} />}
+            {module ? 'Создать модуль' : 'Создать урок'}
+          </button>
+        </>
+      }
+    >
+      <form
+        id={id}
+        className="tw:grid tw:min-w-0 tw:gap-[11px]"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (ready && !busy) onSubmit();
+        }}
+      >
+        <PanelField
+          label={module ? 'Название модуля' : 'Название урока'}
+          required
+        >
+          <input
+            value={title}
+            onChange={(event) => onTitle(event.target.value)}
+            required
+            disabled={busy}
+            maxLength={200}
+          />
+        </PanelField>
+        <PanelField label="Описание">
+          <textarea
+            className="tw:resize-y"
+            rows={2}
+            value={description}
+            onChange={(event) => onDescription(event.target.value)}
+            disabled={busy}
+          />
+        </PanelField>
+        {children}
+        <p className="tw:m-0 tw:flex tw:items-center tw:gap-[7px] tw:rounded-[8px] tw:bg-(--dnd-panel-2) tw:p-[8px] tw:text-[12px]! tw:text-(--dnd-muted)">
+          <Icon name={kind} size={16} />
+          {module
+            ? 'Модуль появится на полотне с выбранными уроками.'
+            : manual
+              ? 'После создания откроется редактор урока.'
+              : 'Урок появится на полотне отдельной карточкой.'}
+        </p>
+        {error ? (
+          <p role="alert" className="dnd-inline-error">
+            <Icon name="alert" size={16} />
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </Modal>
+  );
+}
 
 export function ModuleDialog() {
   const dialog = useDndCourseStore((state) => state.moduleDialog);
-  const allLessons = useDndCourseStore((state) => state.lessons);
-  const allModules = useDndCourseStore((state) => state.modules);
-  const lessons = useMemo(
-    () =>
-      allLessons.map((lesson) => ({
-        id: lesson.id,
-        title: lesson.title,
-        moduleTitle:
-          allModules.find((module) => module.lessonIds.includes(lesson.id))
-            ?.title || null,
-      })),
-    [allLessons, allModules],
+  const lessons = useDndCourseStore(
+    useShallow((state) => freeLessons(state.lessons, state.modules)),
   );
   const busy = useDndCourseStore((state) =>
     Boolean(state.pending['create-module']),
@@ -32,190 +145,37 @@ export function ModuleDialog() {
   const update = useDndCourseStore((state) => state.updateModuleDialog);
   const close = useDndCourseStore((state) => state.closeModuleDialog);
   const submit = useDndCourseStore((state) => state.submitModuleDialog);
-  const id = useId();
   if (!dialog) return null;
-
-  const selected = dialog.lessonIds;
-  const visibleLessons = dialog.pick
-    ? lessons
-    : lessons.filter((lesson) => selected.includes(lesson.id));
-  const toggle = (lessonId: string) =>
-    update({
-      lessonIds: selected.includes(lessonId)
-        ? selected.filter((item) => item !== lessonId)
-        : [...selected, lessonId],
-    });
-  const titleMissing = Boolean(dialog.error) && !dialog.title.trim();
-  const descriptionMissing =
-    Boolean(dialog.error) && !dialog.description.trim();
-
+  const items = lessons.map((lesson) => ({
+    id: lesson.id,
+    title: lesson.title,
+    detail: countLabel(getLessonBlocks(lesson).length, WORDS.block),
+  }));
   return (
-    <Modal
-      title="Новый модуль"
-      description="Модуль объединяет уроки. После создания выбранные уроки будут перенесены в него."
+    <CreationPanel
+      kind="module"
+      title={dialog.title}
+      description={dialog.description}
+      onTitle={(title) => update({ title })}
+      onDescription={(description) => update({ description })}
       onClose={close}
-      closeDisabled={busy}
-      footer={
-        <>
-          <button
-            type="button"
-            className="dnd-btn dnd-btn--ghost tw:text-[0.875rem] tw:leading-[1.45] tw:inline-flex tw:items-center tw:justify-center tw:gap-[8px] tw:min-h-[38px] tw:p-[0_16px] tw:rounded-[10px] tw:border-solid tw:border-(--dnd-border) tw:text-(--dnd-text) tw:font-[650] tw:cursor-pointer tw:whitespace-nowrap tw:[border-width:1px] tw:[background:transparent] tw:disabled:cursor-not-allowed tw:[transition:background_0.15s,_border-color_0.15s,_transform_0.15s,_box-shadow_0.15s] tw:disabled:opacity-[0.55] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&]:text-[0.875rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&]:text-[0.875rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.875rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit] tw:[&:hover:not(:disabled)]:border-(--dnd-border-strong) tw:[&:hover:not(:disabled)]:[background:var(--dnd-panel-2)] tw:[&:active:not(:disabled)]:[transform:translateY(1px)]"
-            onClick={close}
-            disabled={busy}
-          >
-            Отмена
-          </button>
-          <button
-            type="submit"
-            form={`${id}-form`}
-            className="dnd-btn dnd-btn--solid tw:text-[0.875rem] tw:leading-[1.45] tw:inline-flex tw:items-center tw:justify-center tw:gap-[8px] tw:min-h-[38px] tw:p-[0_16px] tw:rounded-[10px] tw:border-solid tw:border-(--dnd-text) tw:text-(--dnd-panel) tw:font-[650] tw:cursor-pointer tw:whitespace-nowrap tw:[border-width:1px] tw:[background:var(--dnd-text)] tw:disabled:cursor-not-allowed tw:[transition:background_0.15s,_border-color_0.15s,_transform_0.15s,_box-shadow_0.15s] tw:disabled:opacity-[0.55] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&]:text-[0.875rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&]:text-[0.875rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.875rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit] tw:[&:hover:not(:disabled)]:border-(--dnd-text) tw:[&:hover:not(:disabled)]:[&&]:border-(--dnd-text) tw:[&:hover:not(:disabled)]:[&&&]:border-(--dnd-text) tw:[&:hover:not(:disabled)]:[&&&&]:border-(--dnd-text) tw:[&:active:not(:disabled)]:[transform:translateY(1px)] tw:[&:hover:not(:disabled)]:[box-shadow:0_4px_12px_rgba(0,_0,_0,_0.16)]"
-            disabled={busy || !selected.length}
-            aria-busy={busy}
-          >
-            {busy ? <Spinner size={14} /> : <Icon name="check" size={16} />}
-            {busy ? 'Создаём модуль…' : 'Создать модуль'}
-          </button>
-        </>
-      }
+      onSubmit={() => void submit()}
+      busy={busy}
+      ready={Boolean(dialog.title.trim() && dialog.lessonIds.length)}
+      error={dialog.error}
     >
-      <form
-        id={`${id}-form`}
-        className="dnd-stack tw:grid tw:gap-[14px] tw:min-w-[0] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          void submit();
-        }}
-      >
-        <div
-          className={`dnd-field tw:grid tw:gap-[6px] tw:min-w-[0] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[.page_.dnd-builder_&.has-error_input]:border-(--dnd-error) tw:[.page_.dnd-builder_&.has-error_textarea]:border-(--dnd-error) ${titleMissing ? 'has-error' : ''}`}
-        >
-          <label
-            className="tw:text-[0.8rem] tw:font-[700] tw:text-(--dnd-text) tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.8rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]"
-            htmlFor={`${id}-title`}
-          >
-            Название
-            <span
-              className="tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]"
-              aria-hidden="true"
-            >
-              {' '}
-              *
-            </span>
-          </label>
-          <input
-            className="tw:text-[0.88rem] tw:leading-[1.45] tw:w-[100%] tw:min-h-[40px] tw:p-[9px_12px] tw:rounded-[10px] tw:border-solid tw:border-(--dnd-border) tw:text-(--dnd-text) tw:[font-family:inherit] tw:[border-width:1px] tw:focus:border-(--dnd-focus) tw:[background:var(--dnd-node)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-weight:inherit] tw:[font-stretch:inherit] tw:[transition:border-color_0.15s,_box-shadow_0.15s] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus:[outline:none] tw:focus-visible:[outline-offset:2px] tw:focus:[box-shadow:0_0_0_3px_var(--dnd-focus-ring)] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.88rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:leading-[1.45] tw:focus:focus-visible:[&&&]:[outline:none]"
-            id={`${id}-title`}
-            value={dialog.title}
-            onChange={(event) => update({ title: event.target.value })}
-            aria-required="true"
-            aria-invalid={titleMissing || undefined}
-            aria-describedby={dialog.error ? `${id}-error` : undefined}
-            disabled={busy}
-            maxLength={200}
-          />
-        </div>
-        <div
-          className={`dnd-field tw:grid tw:gap-[6px] tw:min-w-[0] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[.page_.dnd-builder_&.has-error_input]:border-(--dnd-error) tw:[.page_.dnd-builder_&.has-error_textarea]:border-(--dnd-error) ${descriptionMissing ? 'has-error' : ''}`}
-        >
-          <label
-            className="tw:text-[0.8rem] tw:font-[700] tw:text-(--dnd-text) tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.8rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]"
-            htmlFor={`${id}-description`}
-          >
-            Описание
-            <span
-              className="tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]"
-              aria-hidden="true"
-            >
-              {' '}
-              *
-            </span>
-          </label>
-          <textarea
-            className="tw:text-[0.88rem] tw:leading-[1.45] tw:w-[100%] tw:min-h-[40px] tw:p-[9px_12px] tw:rounded-[10px] tw:border-solid tw:border-(--dnd-border) tw:text-(--dnd-text) tw:resize-y tw:[font-family:inherit] tw:[border-width:1px] tw:focus:border-(--dnd-focus) tw:[background:var(--dnd-node)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-weight:inherit] tw:[font-stretch:inherit] tw:[transition:border-color_0.15s,_box-shadow_0.15s] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus:[outline:none] tw:focus-visible:[outline-offset:2px] tw:focus:[box-shadow:0_0_0_3px_var(--dnd-focus-ring)] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.88rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:leading-[1.45] tw:focus:focus-visible:[&&&]:[outline:none]"
-            id={`${id}-description`}
-            rows={3}
-            value={dialog.description}
-            onChange={(event) => update({ description: event.target.value })}
-            aria-required="true"
-            aria-invalid={descriptionMissing || undefined}
-            aria-describedby={dialog.error ? `${id}-error` : undefined}
-            disabled={busy}
-          />
-        </div>
-        <div className="dnd-field tw:grid tw:gap-[6px] tw:min-w-[0] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[.page_.dnd-builder_&.has-error_input]:border-(--dnd-error) tw:[.page_.dnd-builder_&.has-error_textarea]:border-(--dnd-error)">
-          <label
-            className="tw:text-[0.8rem] tw:font-[700] tw:text-(--dnd-text) tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.8rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]"
-            htmlFor={`${id}-goals`}
-          >
-            Цели обучения
-          </label>
-          <textarea
-            className="tw:text-[0.88rem] tw:leading-[1.45] tw:w-[100%] tw:min-h-[40px] tw:p-[9px_12px] tw:rounded-[10px] tw:border-solid tw:border-(--dnd-border) tw:text-(--dnd-text) tw:resize-y tw:[font-family:inherit] tw:[border-width:1px] tw:focus:border-(--dnd-focus) tw:[background:var(--dnd-node)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-weight:inherit] tw:[font-stretch:inherit] tw:[transition:border-color_0.15s,_box-shadow_0.15s] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus:[outline:none] tw:focus-visible:[outline-offset:2px] tw:focus:[box-shadow:0_0_0_3px_var(--dnd-focus-ring)] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.88rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:leading-[1.45] tw:focus:focus-visible:[&&&]:[outline:none]"
-            id={`${id}-goals`}
-            rows={3}
-            value={dialog.learningObjectives}
-            onChange={(event) =>
-              update({ learningObjectives: event.target.value })
-            }
-            placeholder="Каждая цель с новой строки"
-            disabled={busy}
-          />
-        </div>
-        <fieldset className="dnd-fieldset tw:m-[0] tw:p-[0] tw:grid tw:gap-[8px] tw:min-w-[0] tw:[border:0] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
-          <legend className="tw:text-[0.8rem] tw:font-[700] tw:text-(--dnd-text) tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.8rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]">
-            Уроки модуля ({selected.length})
-          </legend>
-          {visibleLessons.length ? (
-            <ul className="dnd-check-list nowheel tw:m-[0] tw:p-[0] tw:grid tw:gap-[4px] tw:max-h-[260px] tw:overflow-y-auto tw:[list-style:none] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
-              {visibleLessons.map((lesson) => (
-                <li
-                  className="tw:text-[1rem] tw:leading-[1.72] tw:tracking-[0.012em] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:text-[length:inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]"
-                  key={lesson.id}
-                >
-                  <label className="tw:text-[0.86rem] tw:flex tw:items-center tw:gap-[10px] tw:min-h-[40px] tw:p-[6px_10px] tw:rounded-[10px] tw:cursor-pointer tw:[border:1px_solid_var(--dnd-border)] tw:[background:var(--dnd-node)] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.86rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]">
-                    <input
-                      className="tw:text-[0.96rem] tw:leading-[1.45] tw:w-[18px] tw:h-[18px] tw:flex-[none] tw:accent-(--dnd-accent-ink) tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:text-[length:inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]"
-                      type="checkbox"
-                      checked={selected.includes(lesson.id)}
-                      onChange={() => toggle(lesson.id)}
-                      disabled={busy}
-                    />
-                    <span
-                      className="tw:flex-[1] tw:min-w-[0] tw:overflow-hidden tw:text-ellipsis tw:whitespace-nowrap tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]"
-                      title={lesson.title}
-                    >
-                      {lesson.title}
-                    </span>
-                    {lesson.moduleTitle ? (
-                      <small>сейчас в «{lesson.moduleTitle}»</small>
-                    ) : (
-                      <small className="tw:text-[0.74rem] tw:text-(--dnd-muted) tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.74rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]">
-                        без модуля
-                      </small>
-                    )}
-                  </label>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="dnd-muted">
-              Сначала создайте хотя бы один урок из материалов.
-            </p>
-          )}
-        </fieldset>
-        {dialog.error ? (
-          <p
-            id={`${id}-error`}
-            className="dnd-inline-error tw:[.page_.dnd-builder_&_>_span]:flex-[1_1_180px] tw:[.page_.dnd-builder_&_>_span]:min-w-[0] tw:[.page_.dnd-builder_&_>_span]:wrap-anywhere"
-            role="alert"
-          >
-            <Icon name="alert" size={16} />
-            <span>{dialog.error}</span>
-          </p>
-        ) : null}
-      </form>
-    </Modal>
+      <h3 className="tw:m-0 tw:text-[14px]! tw:font-extrabold">
+        Уроки <span className="dnd-order-num">{dialog.lessonIds.length}</span>
+      </h3>
+      <CompositionPicker
+        items={items}
+        selected={dialog.lessonIds}
+        icon="lesson"
+        dragWholeRow
+        busy={busy}
+        onChange={(lessonIds) => update({ lessonIds })}
+      />
+    </CreationPanel>
   );
 }
 
@@ -224,90 +184,111 @@ export function MaterialPickerDialog() {
   const materials = useDndCourseStore(
     useShallow((state) =>
       state.materials.filter(
-        (item) => item.status === 'ready' && !item.lessonId,
+        (item) => item.status === 'ready' && isFreeMaterial(item),
       ),
     ),
   );
-  const busy = useDndCourseStore((state) =>
-    Boolean(state.pending['create-lesson']),
-  );
-  const toggle = useDndCourseStore((state) => state.toggleMaterialPick);
+  const update = useDndCourseStore((state) => state.updateMaterialPicker);
   const close = useDndCourseStore((state) => state.closeMaterialPicker);
-  const createLesson = useDndCourseStore(
-    (state) => state.createLessonFromMaterials,
-  );
+  const create = useDndCourseStore((state) => state.createLesson);
   if (!picker) return null;
-  const selected = picker.selected;
-  const overLimit = selected.length > MAX_CONTENT_BLOCKS;
+  const { selected } = picker;
+  const items = materials.map((item) => ({
+    id: item.id,
+    title: item.fileName,
+    detail: [item.fileKind, formatBytes(item.size)].filter(Boolean).join(' · '),
+  }));
+  const ready = Boolean(
+    picker.title.trim() &&
+    (selected === null ||
+      (selected.length > 0 && selected.length <= MAX_CONTENT_BLOCKS)),
+  );
+  return (
+    <CreationPanel
+      kind="lesson"
+      manual={selected === null}
+      title={picker.title}
+      description={picker.description}
+      onTitle={(title) => update({ title })}
+      onDescription={(description) => update({ description })}
+      onClose={() => {
+        close();
+        if (selected !== null)
+          useDndCourseStore
+            .getState()
+            .toast(
+              'info',
+              'Создание отменено. Материалы остались на прежних местах.',
+            );
+      }}
+      onSubmit={() => {
+        create({
+          materialIds: selected ?? undefined,
+          title: picker.title,
+          description: picker.description,
+        });
+      }}
+      ready={ready}
+    >
+      {selected !== null && (
+        <>
+          <h3 className="tw:m-0 tw:text-[14px]! tw:font-extrabold">
+            Материалы <span className="dnd-order-num">{selected.length}</span>
+          </h3>
+          <CompositionPicker
+            items={items}
+            selected={selected}
+            icon="file"
+            dragWholeRow
+            max={MAX_CONTENT_BLOCKS}
+            onChange={(selected) => update({ selected })}
+          />
+        </>
+      )}
+    </CreationPanel>
+  );
+}
 
+export function CourseOrderDialog({ onClose }: { onClose: () => void }) {
+  const modules = useDndCourseStore((state) => state.modules);
+  const busy = useDndCourseStore((state) =>
+    Boolean(state.pending['order:modules']),
+  );
+  const reorder = useDndCourseStore((state) => state.reorderModule);
+  const ordered = [...modules].sort((a, b) => a.order - b.order);
   return (
     <Modal
-      title="Новый урок"
-      description="Отметьте материалы в том порядке, в котором они должны идти в уроке."
-      onClose={close}
-      closeDisabled={busy}
+      title="Порядок курса"
+      className="dnd-course-order"
+      dimBackdrop={false}
+      description="Этот порядок увидят учащиеся."
+      onClose={onClose}
+      placement="workspace"
+      icon="list"
       footer={
-        <>
-          <button
-            type="button"
-            className="dnd-btn dnd-btn--ghost"
-            onClick={close}
-            disabled={busy}
-          >
-            Отмена
-          </button>
-          <button
-            type="button"
-            className="dnd-btn dnd-btn--solid tw:[.page_.dnd-builder_&:hover:not(:disabled)]:[&&]:border-(--dnd-text) tw:[.page_.dnd-builder_&:hover:not(:disabled)]:[&&&]:border-(--dnd-text) tw:[.page_.dnd-builder_&:hover:not(:disabled)]:[&&&&]:border-(--dnd-text)"
-            disabled={busy || !selected.length || overLimit}
-            onClick={async () => {
-              const created = await createLesson(selected);
-              if (created) close();
-            }}
-          >
-            {busy ? <Spinner size={14} /> : <Icon name="check" size={16} />}
-            {busy ? 'Создаём урок…' : 'Объединить в урок'}
-          </button>
-        </>
+        <button
+          type="button"
+          className="dnd-btn dnd-btn--accent"
+          onClick={onClose}
+        >
+          <Icon name="check" size={16} /> Готово
+        </button>
       }
     >
-      {materials.length ? (
-        <ul className="dnd-check-list nowheel tw:[.page_.dnd-builder_&]:m-[0] tw:[.page_.dnd-builder_&]:p-[0] tw:[.page_.dnd-builder_&]:grid tw:[.page_.dnd-builder_&]:gap-[4px] tw:[.page_.dnd-builder_&]:max-h-[260px] tw:[.page_.dnd-builder_&]:overflow-y-auto tw:[.page_.dnd-builder_&]:[list-style:none]">
-          {materials.map((item) => {
-            const order = selected.indexOf(item.id);
-            return (
-              <li key={item.id}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={order >= 0}
-                    onChange={() => toggle(item.id)}
-                    disabled={busy}
-                  />
-                  <span title={item.fileName}>{item.fileName}</span>
-                  {order >= 0 ? (
-                    <small className="dnd-order-num">{order + 1}</small>
-                  ) : null}
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="dnd-muted">
-          Нет свободных готовых материалов. Загрузите документы или дождитесь
-          окончания обработки.
-        </p>
-      )}
-      {overLimit ? (
-        <p
-          className="dnd-inline-error tw:[.page_.dnd-builder_&_>_span]:flex-[1_1_180px] tw:[.page_.dnd-builder_&_>_span]:min-w-[0] tw:[.page_.dnd-builder_&_>_span]:wrap-anywhere"
-          role="alert"
-        >
-          <Icon name="alert" size={16} />В одном уроке может быть не больше{' '}
-          {MAX_CONTENT_BLOCKS} блоков.
-        </p>
-      ) : null}
+      <CompositionList
+        items={ordered.map((item) => ({
+          id: item.id,
+          title: item.title,
+          detail: countLabel(item.lessonIds.length, WORDS.lesson),
+        }))}
+        icon="module"
+        dragWholeRow
+        disabled={busy}
+        onMove={(id, index) => void reorder(id, index)}
+      />
+      <p className="tw:mt-[10px] tw:mb-0 tw:rounded-[8px] tw:bg-(--dnd-panel-2) tw:p-[8px_10px] tw:text-[13px]! tw:text-(--dnd-muted)">
+        Перетащите модули, чтобы изменить их порядок в курсе.
+      </p>
     </Modal>
   );
 }

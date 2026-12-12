@@ -7,7 +7,6 @@ from psycopg import AsyncConnection
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from .base import Base
 from .config import postgres_config
 from .connection import get_db, session_factory
 
@@ -44,7 +43,6 @@ def create_checkpointer() -> AsyncPostgresSaver:
 
 
 __all__ = [
-    "Base",
     "checkpointer",
     "create_checkpointer",
     "get_db",

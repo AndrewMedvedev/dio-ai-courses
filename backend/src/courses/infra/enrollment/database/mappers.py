@@ -1,10 +1,10 @@
 # pyright: reportArgumentType=false, reportAttributeAccessIssue=false
 
+from ddf.domain.vo import Email
 from ddf.infra.database.sqlalchemy.repository import DataMapper
 
 from src.courses.domain.enrollment.entities import Invitation, Member
 from src.courses.domain.enrollment.vo import MemberRole
-from src.shared.domain.vo import Email
 
 from .models import InvitationOrm, MemberOrm
 

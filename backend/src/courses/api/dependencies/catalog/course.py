@@ -2,6 +2,8 @@ from typing import Annotated
 
 from uuid import UUID
 
+from ddf.application.crud import Crud
+from ddf.application.exceptions import NotFoundError
 from ddf.application.utils import get_or_raise_not_found
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,9 +24,7 @@ from src.courses.application.catalog.repos import CourseRepository
 from src.courses.domain.catalog.entities import Course
 from src.courses.domain.catalog.enums import CourseStatus
 from src.iam.application.dtos import Identity
-from src.shared.application.crud import Crud
-from src.shared.dependencies import DBSession, TransactionDep
-from src.shared.domain.exceptions import NotFoundError
+from src.shared.dependencies import DBSession, EventDispatcherDep
 
 CourseCrud = Crud[
     Course,  # pyright: ignore[reportInvalidTypeArguments]
@@ -97,12 +97,12 @@ async def change_course_status(
 
 
 def get_course_crud(
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
     repo: CourseRepoDep,
 ) -> CourseCrud:
     return CourseCrud(
         repository=repo,  # pyright: ignore[reportArgumentType]
-        transaction=transaction,
+        dispatcher=transaction,
         to_response=map_to_response,
         create_handler=create_handler,  # pyright: ignore[reportArgumentType]
         update_handler=update_handler,

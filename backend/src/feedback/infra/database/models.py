@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from ddf.infra.database.sqlalchemy.base import Base, EntityMixin
+from ddf.infra.database.sqlalchemy import Base, EntityMixin
 from sqlalchemy import CheckConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column
 

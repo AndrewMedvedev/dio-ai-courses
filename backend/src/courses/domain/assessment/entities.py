@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
+from ddf.domain.exceptions import InvalidStateError
 from ddf.domain.models import Entity
 from typing_extensions import Doc
 
@@ -20,7 +21,6 @@ from src.courses.domain.assessment.enums import (
     UnitType,
 )
 from src.courses.domain.assessment.events import AiEvaluationCreated, AttemptSubmitted
-from src.shared.domain.exceptions import InvalidStateError
 
 
 @dataclass(kw_only=True, slots=True)

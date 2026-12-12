@@ -1,9 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastmcp.utilities.lifespan import combine_lifespans
 from prometheus_fastapi_instrumentator import Instrumentator
 
-from src.mcp.server import mcp
 from src.shared.infra.middlewares import LoggingMiddleware
 
 from .lifespan import lifespan

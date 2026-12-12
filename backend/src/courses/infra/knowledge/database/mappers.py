@@ -1,12 +1,13 @@
 # pyright: reportArgumentType=false, reportAttributeAccessIssue=false
 
+from ddf.infra.database.sqlalchemy.data_mapper import DataMapper
+
 from src.courses.domain.knowledge.entities import Document
-from src.shared.infra.database.mappers import ModelMapper
 
 from .models import DocumentOrm
 
 
-class DocumentMapper(ModelMapper[Document, DocumentOrm]):
+class DocumentMapper(DataMapper[Document, DocumentOrm]):
     @staticmethod
     def from_model(model: DocumentOrm) -> Document:
         return Document(

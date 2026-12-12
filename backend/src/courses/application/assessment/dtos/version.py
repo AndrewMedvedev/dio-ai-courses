@@ -82,10 +82,7 @@ CreateTestContent = Annotated[
     Field(discriminator="test_type"),
 ]
 
-CreateAssignmentContent = Annotated[
-    PracticeContent | CreateTestContent,
-    Field(discriminator="type"),
-]
+CreateAssignmentContent = PracticeContent | CreateTestContent
 
 
 class MemberTestQuestion(AssessmentContentDTO):
@@ -162,6 +159,18 @@ class VersionRules(BaseModel):
         ge=0,
         description="Минимальный балл для успешного выполнения задания.",
     )
+
+    @model_validator(mode="after")
+    def validate_availability_window(self) -> Self:
+
+        if (
+            self.available_from is not None
+            and self.due_at is not None
+            and self.available_from >= self.due_at
+        ):
+            raise ValueError("availableFrom must be earlier than dueAt")
+
+        return self
 
 
 class VersionResponseBase(BaseModel):

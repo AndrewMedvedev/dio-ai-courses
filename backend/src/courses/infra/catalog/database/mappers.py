@@ -151,6 +151,7 @@ class CourseMapper(DataMapper[Course, CourseOrm]):
             difficulty=row.difficulty,
             tags=row.tags,
             learning_objectives=row.learning_objectives,
+            version=row.version,
             modules=modules,
             course_settings=CourseSettingsDTO.model_validate(row.course_settings),
             assignment_settings=AssignmentSettingsDTO.model_validate(row.assignment_settings),

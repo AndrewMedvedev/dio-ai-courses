@@ -2,6 +2,7 @@ from typing import Annotated
 
 from uuid import UUID
 
+from ddf.application.dtos import Page
 from fastapi import APIRouter, Depends, status
 
 from src.iam.application.policies import authorize
@@ -22,7 +23,6 @@ from src.organization.domain.permissions.organizations import (
     READ,
     UPDATE,
 )
-from src.shared.application.dtos import Page
 
 router = APIRouter(prefix="/organizations", tags=["Организации"])
 

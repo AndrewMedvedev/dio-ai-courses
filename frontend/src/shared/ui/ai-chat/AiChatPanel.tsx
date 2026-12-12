@@ -73,6 +73,8 @@ export interface AiChatPanelProps {
   children: ReactNode;
   id?: string;
   className?: string;
+  /** Контейнер для чата внутри существующей рабочей области. */
+  mountTo?: HTMLElement | null;
   /** Куда поставить фокус при открытии (обычно поле ввода). */
   initialFocusRef?: RefObject<HTMLElement | null>;
   closeLabel?: string;
@@ -89,6 +91,7 @@ export function AiChatPanel({
   children,
   id,
   className = '',
+  mountTo,
   initialFocusRef,
   closeLabel = 'Закрыть чат',
 }: AiChatPanelProps) {
@@ -107,7 +110,8 @@ export function AiChatPanel({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  const docked = open && isWide && !expanded;
+  const embedded = mountTo !== undefined;
+  const docked = open && isWide && !expanded && !embedded;
   const currentWidth =
     typeof window === 'undefined' ? width : clampWidth(width);
 
@@ -180,11 +184,11 @@ export function AiChatPanel({
   }, [open, panelId]);
 
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open || embedded) return undefined;
     const handleResize = () => setWidth((value) => clampWidth(value));
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [open]);
+  }, [embedded, open]);
 
   // Фокус: в поле ввода при открытии, обратно на кнопку открытия при закрытии.
   useEffect(() => {
@@ -278,6 +282,71 @@ export function AiChatPanel({
 
   if (!open || typeof document === 'undefined') return null;
 
+  const panel = (
+    <section
+      ref={panelRef}
+      id={panelId}
+      className={`ai-chat-panel tw:relative tw:flex tw:flex-col tw:h-full tw:min-w-0 tw:pointer-events-auto tw:outline-none tw:bg-[#f8f5ef] tw:dark:bg-[#333333] tw:text-(--text) ${embedded ? '' : 'tw:[border-left:1px_solid_var(--line)] tw:shadow-[-18px_0_48px_rgba(43,32,20,0.14)] tw:dark:shadow-[-18px_0_48px_rgba(0,0,0,0.42)] tw:animate-ai-panel-in tw:motion-reduce:animate-none'} ${embedded || expanded || !isWide ? 'tw:w-full' : ''} ${className}`}
+      style={docked ? { width: currentWidth } : undefined}
+      role={embedded ? 'region' : 'dialog'}
+      aria-modal={!embedded && (expanded || !isWide) ? 'true' : undefined}
+      aria-labelledby={titleId}
+      tabIndex={-1}
+    >
+      <header className="ai-chat-head tw:flex tw:items-center tw:justify-between tw:gap-[12px] tw:shrink-0 tw:min-h-[56px] tw:py-[10px] tw:pr-[10px] tw:pl-[16px] tw:[border-bottom:1px_solid_var(--line)]">
+        <div className="tw:flex tw:items-center tw:gap-[8px] tw:min-w-0">
+          {tag ? (
+            <span className="ai-chat-tag tw:shrink-0 tw:rounded-[7px] tw:px-[7px] tw:py-[3px] tw:text-[11px] tw:font-semibold tw:leading-[1.3] tw:bg-[#ecdfe8] tw:text-[#5e4d5e] tw:dark:bg-[#4a424a] tw:dark:text-[#ead9ea]">
+              {tag}
+            </span>
+          ) : null}
+          <div className="tw:min-w-0">
+            <h2
+              id={titleId}
+              className="ai-chat-title tw:m-0 tw:text-[13.5px] tw:leading-[1.35] tw:font-semibold tw:text-(--heading) tw:truncate"
+            >
+              {title || 'ИИ-чат'}
+            </h2>
+            {subtitle ? (
+              <p className="tw:m-0! tw:text-[12px]! tw:leading-[1.4]! tw:text-(--muted) tw:truncate">
+                {subtitle}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        <div className="tw:flex tw:items-center tw:gap-[2px] tw:shrink-0">
+          {headerActions}
+          {isWide && !embedded ? (
+            <ChatIconButton
+              label={expanded ? 'Свернуть' : 'Развернуть на весь экран'}
+              onClick={() => (expanded ? collapse() : setExpanded(true))}
+              aria-pressed={expanded}
+            >
+              {expanded ? <IconCollapse /> : <IconExpand />}
+            </ChatIconButton>
+          ) : null}
+          <ChatIconButton
+            label={closeLabel}
+            className="ai-chat-close"
+            onClick={onClose}
+          >
+            <IconClose />
+          </ChatIconButton>
+        </div>
+      </header>
+      <div className="ai-chat-body tw:relative tw:flex tw:flex-col tw:flex-1 tw:min-h-0">
+        {children}
+        {isResizing ? (
+          <div
+            className="tw:absolute tw:inset-0 tw:z-10 tw:cursor-col-resize"
+            aria-hidden="true"
+          />
+        ) : null}
+      </div>
+    </section>
+  );
+  if (embedded) return mountTo ? createPortal(panel, mountTo) : null;
+
   return createPortal(
     <>
       {expanded ? (
@@ -317,67 +386,7 @@ export function AiChatPanel({
             />
           </div>
         ) : null}
-        <section
-          ref={panelRef}
-          id={panelId}
-          className={`ai-chat-panel tw:relative tw:flex tw:flex-col tw:h-full tw:min-w-0 tw:pointer-events-auto tw:outline-none tw:bg-[#f8f5ef] tw:dark:bg-[#333333] tw:text-(--text) tw:[border-left:1px_solid_var(--line)] tw:shadow-[-18px_0_48px_rgba(43,32,20,0.14)] tw:dark:shadow-[-18px_0_48px_rgba(0,0,0,0.42)] tw:animate-ai-panel-in tw:motion-reduce:animate-none ${expanded || !isWide ? 'tw:w-full' : ''} ${className}`}
-          style={docked ? { width: currentWidth } : undefined}
-          role="dialog"
-          aria-modal={expanded || !isWide ? 'true' : undefined}
-          aria-labelledby={titleId}
-          tabIndex={-1}
-        >
-          <header className="ai-chat-head tw:flex tw:items-center tw:justify-between tw:gap-[12px] tw:shrink-0 tw:min-h-[56px] tw:py-[10px] tw:pr-[10px] tw:pl-[16px] tw:[border-bottom:1px_solid_var(--line)]">
-            <div className="tw:flex tw:items-center tw:gap-[8px] tw:min-w-0">
-              {tag ? (
-                <span className="ai-chat-tag tw:shrink-0 tw:rounded-[7px] tw:px-[7px] tw:py-[3px] tw:text-[11px] tw:font-semibold tw:leading-[1.3] tw:bg-[#ecdfe8] tw:text-[#5e4d5e] tw:dark:bg-[#4a424a] tw:dark:text-[#ead9ea]">
-                  {tag}
-                </span>
-              ) : null}
-              <div className="tw:min-w-0">
-                <h2
-                  id={titleId}
-                  className="ai-chat-title tw:m-0 tw:text-[13.5px] tw:leading-[1.35] tw:font-semibold tw:text-(--heading) tw:truncate"
-                >
-                  {title || 'ИИ-чат'}
-                </h2>
-                {subtitle ? (
-                  <p className="tw:m-0! tw:text-[12px]! tw:leading-[1.4]! tw:text-(--muted) tw:truncate">
-                    {subtitle}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-            <div className="tw:flex tw:items-center tw:gap-[2px] tw:shrink-0">
-              {headerActions}
-              {isWide ? (
-                <ChatIconButton
-                  label={expanded ? 'Свернуть' : 'Развернуть на весь экран'}
-                  onClick={() => (expanded ? collapse() : setExpanded(true))}
-                  aria-pressed={expanded}
-                >
-                  {expanded ? <IconCollapse /> : <IconExpand />}
-                </ChatIconButton>
-              ) : null}
-              <ChatIconButton
-                label={closeLabel}
-                className="ai-chat-close"
-                onClick={onClose}
-              >
-                <IconClose />
-              </ChatIconButton>
-            </div>
-          </header>
-          <div className="ai-chat-body tw:relative tw:flex tw:flex-col tw:flex-1 tw:min-h-0">
-            {children}
-            {isResizing ? (
-              <div
-                className="tw:absolute tw:inset-0 tw:z-10 tw:cursor-col-resize"
-                aria-hidden="true"
-              />
-            ) : null}
-          </div>
-        </section>
+        {panel}
       </div>
     </>,
     document.querySelector('.page') || document.body,

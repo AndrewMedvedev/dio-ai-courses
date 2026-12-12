@@ -19,7 +19,7 @@ def create_request_id_trace_config() -> aiohttp.TraceConfig:
     return trace_config
 
 
-async def add_request_id_to_outgoing_request(  # ruff: ignore[unused-async]
+async def add_request_id_to_outgoing_request(
     _session: aiohttp.ClientSession,
     _trace_config_ctx: object,
     params: aiohttp.TraceRequestStartParams,
@@ -41,7 +41,7 @@ class RequestIdFilter(logging.Filter):
 
 
 class LoggingMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):  # ruff: ignore[no-self-use]
+    async def dispatch(self, request: Request, call_next):
         request_id = create_request_id(request.headers.get("X-Request-ID"))
         context_token = set_request_id(request_id)
 

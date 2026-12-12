@@ -28,6 +28,65 @@
 
 ## Стили
 
+
 - Для компонентов используй утилиты с префиксом `tw:` и переменные темы, например `tw:text-(--muted)`. Tailwind подключён без preflight. Сохраняй классы, по которым код находит элемент или определяет его состояние, даже если его оформление перешло в `className`.
 - В `src/app/styles/tailwind.css` заданы варианты проекта: `tw:dark:` реагирует на `data-theme`, а `tw:max-760:` включает ширину ровно 760 пикселей. Стандартный `max-[760px]` меняет поведение на границе.
 - Для диаграмм из учебного контента используй `src/shared/ui/mermaid-diagram/`: рендерер ставит запросы в очередь, включает `securityLevel: 'strict'` и очищает SVG. Прямой вызов Mermaid из компонента обходит эти правила и может загрузить библиотеку в начальный пакет.
+
+- **Интерфейс при рефакторинге не меняется**: цвета, отступы, расположение остаются прежними. После переноса сверяем скриншоты до и после.
+- Стили пишем утилитами Tailwind в `className`: `tw:flex tw:gap-[12px] tw:text-(--muted)`. Tailwind подключён без preflight и с префиксом `tw:`, поэтому не конфликтует с классами разметки (`.container`, `.hidden`, `.section`).
+- Семантические классы (`course-card`, `btn`, `is-active`) остаются в разметке как имена элементов и состояний: на них опираются тесты, JS (`closest`, `classList`) и варианты утилит. Своих стилей в CSS у них больше нет, новые правила для них в CSS не добавляем.
+- Условия пишем вариантами:
+  - состояния элемента — `tw:hover:`, `tw:focus-visible:`, `tw:disabled:`, класс-состояние — `tw:[&.is-active]:`;
+  - тёмная тема — `tw:dark:` (атрибут `data-theme="dark"` на `<html>` и `.page`);
+  - ширина экрана — `tw:max-760:`, `tw:min-1180:` и т. д. Это точные аналоги прежних `@media (max-width: 760px)`, список в `app/styles/tailwind.css`. Встроенные `max-[760px]` не используем: они не включают границу;
+  - контекст — на самом элементе `tw:[.parent_&]:`, а для общих классов (`.btn`) — на родителе `tw:[&_.btn]:`;
+  - псевдоэлементы — `tw:[&::before]:`, `tw:[&::after]:`: встроенные `before:`/`after:` сами добавляют `content`.
+- Значения берём из CSS-переменных темы (`tw:text-(--text)`, `tw:bg-(--surface)`, `tw:border-(--line)`), а не хардкодим.
+- Любую визуальную правку применяй и проверяй в светлой и тёмной темах. Если меняешь одну тему, проверь тот же компонент в другой и согласуй изменения. Цвета могут различаться, а читаемость и назначение визуальных акцентов должны совпадать.
+- Настраивай приглушение фоновой сетки общим коэффициентом `--grid-line-strength` для обеих тем. Проверяй результат на главной с преломлением фона под стеклом и в обычном и полноэкранном режимах Drag & Drop.
+- Слои: `theme → base → legacy → utilities` (объявлены в `app/styles/tailwind.css`). Утилита всегда сильнее CSS из `base` и `legacy`, независимо от специфичности.
+  - `base` (`app/styles/base.css`) — переменные темы (светлая и тёмная), `box-sizing`, `html`/`body`, заголовки;
+  - `legacy` — только стили самой xyflow (`pages/dnd-course/ui/xyflow.css`);
+  - анимации — в `@theme inline` в `tailwind.css`, используются как `tw:animate-<имя>`.
+- Разметку, которую рисуют библиотеки (markdown, узлы xyflow, SVG mermaid), стилизуем с нашего родителя: `tw:[&_h2]:mt-[1.2em]`, `tw:[&_.react-flow__pane]:cursor-grab`, `tw:dark:[&_.node_rect]:fill-[#384554]!`.
+- Состояния на `<body>` ставим вместе с утилитами: `document.body.classList.add("is-dnd-fullscreen", "tw:overflow-hidden")`.
+- Новые CSS-файлы не заводим.
+- Если для элемента не хватает утилит (сложный селектор, `:has()`), используем произвольный вариант `tw:[…]:` или произвольное свойство `tw:[prop:value]`.
+
+## TypeScript
+
+- Новый код пишем только на TypeScript (`.ts` / `.tsx`).
+- Весь `src` переведён на TypeScript, `allowJs` выключен. Новые `.js` / `.jsx` не добавляем.
+- `strict` включён. `any` без комментария не используем; данные с бэкенда описываем типами в `entities/*/model`. Для слабо типизированных ответов, которые ещё не описаны, есть `RawApiRecord` из `@/shared/api`.
+- Перед коммитом: `npm run check`. ESLint и Prettier перенесены из [dio.ai-chats](https://github.com/Andr171p/dio.ai-chats/tree/main/ai-chats.frontend), с поддержкой локальных `@x`-связей сущностей и React 18 без React Compiler. Локальные `docs/`, `scripts/` и `*.local.*` не входят в проверки.
+
+## Локальная разработка
+
+- `?ai-mock=1` — демо-режим ИИ без расхода модели. Локальный мок лежит в `src/services/agentMock.local.js` (в репозиторий не коммитится), подключает его `shared/lib/agent-mock` только в dev-сборке.
+- Локальные правки бэкенда, docker-override и скрипты тоже не коммитятся.
+
+## Статус переноса
+
+- [x] TypeScript, Tailwind (без preflight, префикс `tw:`), алиас `@/`, точка входа `src/app/main.tsx`
+- [x] `shared/lib`: storage, errors, dom, media
+- [x] `shared/ui`: toast, app-modal, confirm-dialog, floating-window, section-top
+- [x] `shared/api`: `requestJson`, `jsonRequest`, `apiFetch`, сессия и токены, `ApiError`
+- [x] `shared/lib/ui-layout`: история маршрутов, «Назад», восстановление скролла, UI-настройки страниц
+- [x] `shared/ui`: mermaid-diagram, syntax-highlighted-code
+- [x] `entities/session`: сессия, вход, текущий пользователь, права (`useAppPermissions`, `PermissionGate`); охрана маршрутов — `app/router/ProtectedRoute`
+- [x] `entities/course`: запросы курса, модулей и уроков, мапперы бэкенд ↔ интерфейс, контент-блоки, уровни сложности
+- [x] `entities`: organization, invitation, ai-model, user, progress; в course — кеш курсов, запись на курс, состояние дерева курса, выбор по адресу, проверочные вопросы, печать конспекта
+- [x] `shared/api/attachments` (загрузка файлов), `shared/lib/theme`
+- [x] `entities/agent-chat` (диалоги с ИИ-агентами и их API), `entities/generation-job` (запущенные генерации)
+- [x] `features`: track-generation, edit-course-draft, upload-document, lesson-assessment; `utils/api.js` разобран полностью
+- [x] `features`: track-theory-time (время и прокрутка теории), course-progress (прогресс курса и «моих курсов»); `shared/lib/activity`
+- [x] UI сущностей: course (карточки курса/модуля/урока, списки, дерево навигации, блоки теории), agent-chat (markdown ответа); `shared/ui/content-preview`; виджеты header, footer, breadcrumbs
+- [x] UI фич: invite (приглашения в организацию и на курс), edit-course-draft (панель сохранения черновика); `shared/ui/text-diff`
+- [x] UI фич: agent-interview (ИИ-интервьюер модуля и урока), lesson-mentor-chat (ИИ-наставник), lesson-assessment (тест и практика урока); виджет lesson-chat-workspace
+- [x] Виджет course-metrics: сводка по курсу, метрики теории урока, стор метрик и форматирование
+- [x] Страница `pages/course-view` (просмотр курса и метрики); нумерация модулей и уроков в списках по порядку, с 01
+- [x] UI фич: edit-lesson-content (редактор урока), create-course-chat (создание курса в чате с ИИ), accept-invitation
+- [x] Остальные страницы: home, catalog, creator, auth, invitation-accept, models, organizations, profile, course-edit, module-edit, lesson-edit, practice, dnd-course (конструктор и предпросмотр)
+- [x] `App.jsx` → `app/App.tsx`, глобальные стили → `app/styles`, `allowJs` выключен
+- [x] Стили компонентов переведены на утилиты Tailwind (около 3,3 тыс. селекторов перенесены в `className`, правила для несуществующих классов удалены); в CSS остались только тема и стили тегов (`base.css`), анимации переехали в `@theme`

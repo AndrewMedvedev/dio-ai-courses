@@ -1,13 +1,11 @@
 import logging
 
+from ddf.application.repositories import Repository
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.llm_service import (
     BaseAgentMiddleware,
-)
-from src.shared.application.repos import (
-    Repository,
 )
 
 logger = logging.getLogger(__name__)

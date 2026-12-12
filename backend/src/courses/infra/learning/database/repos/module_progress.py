@@ -1,10 +1,10 @@
 from uuid import UUID
 
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from sqlalchemy import exists, select
 
 from src.courses.domain.learning.entities import ModuleProgress
 from src.courses.infra.catalog.database.models import CourseOrm, ModuleOrm
-from src.shared.infra.database.repos.sqlalchemy import SqlAlchemyRepository
 
 from ..mappers import ModuleProgressMapper
 from ..models import CourseProgressOrm, ModuleProgressOrm
@@ -12,7 +12,7 @@ from ..models import CourseProgressOrm, ModuleProgressOrm
 
 class SqlModuleProgressRepository(SqlAlchemyRepository[ModuleProgress, ModuleProgressOrm]):
     model = ModuleProgressOrm
-    model_mapper = ModuleProgressMapper  # pyright: ignore[reportAssignmentType]
+    data_mapper = ModuleProgressMapper
 
     async def get_by_user(self, user_id: UUID, resource_id: UUID) -> ModuleProgress | None:
         stmt = (
@@ -30,7 +30,7 @@ class SqlModuleProgressRepository(SqlAlchemyRepository[ModuleProgress, ModulePro
         )
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()
-        return None if model is None else self.model_mapper.from_model(model)
+        return None if model is None else self.data_mapper.from_model(model)
 
     async def exist_by_user(self, user_id: UUID, resource_id: UUID) -> bool:
         stmt = select(

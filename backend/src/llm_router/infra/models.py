@@ -2,7 +2,7 @@ from typing import Any
 
 from uuid import UUID
 
-from ddf.infra.database.sqlalchemy.base import Base, EntityMixin
+from ddf.infra.database.sqlalchemy import Base, EntityMixin
 from sqlalchemy import CheckConstraint, Enum, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column

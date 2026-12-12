@@ -1,5 +1,7 @@
 from uuid import UUID
 
+from ddf.application.exceptions import AlreadyExistsError, NotFoundError
+from ddf.domain.exceptions import InvalidStateError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.courses.application.catalog.enums import CourseCompletionPolicy
@@ -8,7 +10,6 @@ from src.courses.application.learning.dtos.progress import CourseProgressRespons
 from src.courses.application.learning.repos import CourseProgressRepository
 from src.courses.domain.learning.entities import CourseProgress
 from src.iam.application.dtos import Identity
-from src.shared.domain.exceptions import AlreadyExistsError, InvalidStateError, NotFoundError
 
 
 async def create(

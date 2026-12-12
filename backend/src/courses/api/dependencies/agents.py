@@ -118,7 +118,7 @@ def get_editor_agent(session: DBSession, repo: ChatRepoDep) -> editor.EditorAgen
 def get_mentor_agent(
     session: DBSession, repo: ChatRepoDep, courses: CourseRepoDep, identity: CurrentIdentity
 ) -> mentor.MentorAgent:
-    return mentor.MentorAgent(repo=repo, session=session, courses=courses, identity=identity)
+    return mentor.MentorAgent(repo=repo, session=session, course_repo=courses, identity=identity)
 
 
 def get_lesson_agent(

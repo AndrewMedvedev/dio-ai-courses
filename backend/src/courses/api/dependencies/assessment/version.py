@@ -2,16 +2,21 @@ from typing import Annotated
 
 from uuid import UUID
 
-from ddf.application.utils import get_or_raise_not_found
+from ddf.application.utils import NotFoundError
 from fastapi import Depends
 
 from src.courses.api.dependencies.repos import VersionRepoDep
 from src.courses.application.assessment.dtos.version import VersionResponse
-from src.courses.domain.assessment.entities import AssignmentVersion
 
 
-async def read_version(version_id: UUID, repo: VersionRepoDep) -> VersionResponse:
-    version = await get_or_raise_not_found(repo.read, version_id, AssignmentVersion)
+async def read_version(
+    uid: UUID,
+    version_id: UUID,
+    version_repo: VersionRepoDep,
+) -> VersionResponse:
+    version = await version_repo.read_for_course(version_id, uid)
+    if version is None:
+        raise NotFoundError("Assignment version not found in this course")
     return VersionResponse.model_validate(version)
 
 

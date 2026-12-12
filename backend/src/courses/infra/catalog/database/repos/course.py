@@ -3,7 +3,10 @@ from typing import Any
 import logging
 from uuid import UUID
 
-from ddf.infra.database.sqlalchemy.repository import SqlAlchemyRepository
+from ddf.application.dtos import OffsetPagination, Page, Sort
+from ddf.application.dtos.sorting import parse_sort_query_param
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
+from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import ColumnElement, String, case, func, select
 from sqlalchemy.dialects.postgresql import array
 
@@ -25,8 +28,7 @@ from src.courses.domain.catalog.enums import (
 )
 from src.courses.infra.assessment.database.models import AssignmentOrm, AssignmentVersionOrm
 from src.courses.infra.enrollment.database.models import MemberOrm
-from src.shared.application.dtos import BaseQueryParamFilters, Page, Pagination
-from src.shared.infra.database.repos.sqlalchemy import paginate
+from src.shared.application.dtos import BaseQueryParamFilters
 
 from ..mappers import (
     CourseMapper,
@@ -54,10 +56,9 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
 
     async def find(
         self,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         filters: BaseQueryParamFilters | None = None,
     ) -> Page[Course]:
-        """Для расширения логики фильтрации можно переопределить в дочерних классах."""
 
         stmt = (
             select(self.model)
@@ -74,14 +75,18 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
             model=self.model,
             stmt=stmt,
             pagination=pagination,
-            mapper=self.data_mapper.from_model,
-            sort=filters.sort if filters else "created_at:desc",
+            from_model=self.data_mapper.from_model,
+            sort=(
+                parse_sort_query_param(filters.sort)
+                if filters and filters.sort
+                else Sort(field="created_at", direction="desc")
+            ),
         )
 
     async def find_user_courses(
         self,
         user_id: UUID,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         *,
         organization_id: UUID,
     ) -> Page[Course]:
@@ -101,13 +106,14 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
             model=self.model,
             stmt=stmt,
             pagination=pagination,
-            mapper=self.data_mapper.from_model,
+            from_model=self.data_mapper.from_model,
+            sort=Sort(field="created_at", direction="desc"),
         )
 
     async def find_member_courses(
         self,
         user_id: UUID,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         *,
         organization_id: UUID,
     ) -> Page[Course]:
@@ -138,8 +144,8 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
             model=self.model,
             stmt=stmt,
             pagination=pagination,
-            mapper=self.data_mapper.from_model,
-            sort="created_at:desc",
+            from_model=self.data_mapper.from_model,
+            sort=Sort(field="created_at", direction="desc"),
         )
 
     async def select_modules_by_id_course(self, course_id: UUID) -> list[BasicInfoDTO]:
@@ -204,27 +210,28 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
 
     async def get_by_id_basic_info(self, uid: UUID) -> CourseBasicInfoDTO | None:
         """Получает by id basic info, чтобы вызывающий код работал через единый интерфейс."""
-        course_stmt = select(
+        stmt = select(
             self.model.id,
             self.model.title,
             self.model.description,
             self.model.difficulty,
             self.model.tags,
             self.model.learning_objectives,
+            self.model.version,
             self.model.course_settings,
             self.model.assignment_settings,
             self._assignment_types(),
         ).where(self.model.id == uid)
 
-        course_result = await self._session.execute(course_stmt)
-        course_row = course_result.one_or_none()
+        result = await self._session.execute(stmt)
+        row = result.one_or_none()
 
-        if course_row is None:
+        if row is None:
             return None
 
         modules = await self.select_modules_by_id_course(uid)
 
-        return self.model_mapper.basic_info_mapper(course_row, modules)  # type: ignore
+        return self.data_mapper.basic_info_mapper(row, modules)
 
     async def read_course_version(self, uid: UUID) -> int | None:
         stmt = select(self.model.version).where(
@@ -251,7 +258,7 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
     async def find_members(
         self,
         course_id: UUID,
-        pagination: Pagination,
+        pagination: OffsetPagination,
     ) -> Page[Course]:
         """Для расширения логики фильтрации можно переопределить в дочерних классах."""
 
@@ -266,7 +273,8 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
             model=self.model,
             stmt=stmt,  # pyright: ignore[reportArgumentType]
             pagination=pagination,
-            mapper=self.data_mapper.from_model,
+            from_model=self.data_mapper.from_model,
+            sort=Sort(field="created_at", direction="desc"),
         )
 
     async def read_course_ownership(self, uid: UUID) -> tuple[UUID, UUID, int] | None:

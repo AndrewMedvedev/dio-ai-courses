@@ -1,7 +1,7 @@
 """create tables
 
 Revision ID: fea9c72a10fa
-Revises: 
+Revises: 9a4c2e7b1d03
 Create Date: 2026-12-11 13:44:24.095377
 
 """
@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = 'fea9c72a10fa'
-down_revision: Union[str, Sequence[str], None] = None
+down_revision: Union[str, Sequence[str], None] = '9a4c2e7b1d03'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

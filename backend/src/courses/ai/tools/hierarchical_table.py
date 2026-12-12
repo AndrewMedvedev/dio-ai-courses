@@ -2,6 +2,7 @@ from typing import Any
 
 from uuid import UUID
 
+from ddf.application.dtos import OffsetPagination
 from pydantic import BaseModel, PositiveInt
 from pydantic.fields import Field
 
@@ -11,7 +12,6 @@ from src.courses.infra.knowledge.database.repos.document import (
     SqlDocumentRepository,
 )
 from src.llm_service import Runtime, tool
-from src.shared.application.dtos import Pagination
 
 
 class PageParams(BaseModel):
@@ -38,7 +38,7 @@ async def get_table_of_contents(
     async with session_factory() as session:
         documents = await SqlDocumentRepository(session=session).find_tocs(
             owner_id=runtime.context.user_id,
-            pagination=Pagination(page=page_params.page),
+            pagination=OffsetPagination(page=page_params.page),
         )
 
     items = [
@@ -50,12 +50,7 @@ async def get_table_of_contents(
     ]
 
     return {
-        "page": documents.page,
-        "size": documents.size,
-        "total": documents.total,
-        "pages": documents.pages,
-        "has_next": documents.has_next,
-        "has_prev": documents.has_prev,
+        **documents.meta.model_dump(exclude={"type"}),
         "items": items,
         "message": (
             None if items else "У текущего пользователя нет документов на указанной странице"
@@ -83,34 +78,29 @@ async def get_titles(
         headings = await SqlDocumentRepository(session=session).find_headings(
             owner_id=runtime.context.user_id,
             parent_id=parent_id,
-            pagination=Pagination(page=page_params.page),
+            pagination=OffsetPagination(page=page_params.page),
         )
 
-    items = [
-        {
-            "heading_id": str(heading.id),
-            "title": heading.title,
-        }
-        for heading in headings.items
-    ]
+        items = [
+            {
+                "heading_id": str(heading.id),
+                "title": heading.title,
+            }
+            for heading in headings.items
+        ]
 
-    return {
-        "page": headings.page,
-        "size": headings.size,
-        "total": headings.total,
-        "pages": headings.pages,
-        "has_next": headings.has_next,
-        "has_prev": headings.has_prev,
-        "items": items,
-        "message": (
-            None
-            if items
-            else (
-                "Узел не найден, недоступен текущему пользователю, "
-                "не содержит дочерних разделов или указанная страница пуста"
-            )
-        ),
-    }
+        return {
+            **headings.meta.model_dump(exclude={"type"}),
+            "items": items,
+            "message": (
+                None
+                if items
+                else (
+                    "Узел не найден, недоступен текущему пользователю, "
+                    "не содержит дочерних разделов или указанная страница пуста"
+                )
+            ),
+        }
 
 
 @tool(
@@ -132,28 +122,25 @@ async def get_content(
         chunks = await SqlDocumentRepository(session=session).find_text_chunks(
             owner_id=runtime.context.user_id,
             parent_id=parent_id,
-            pagination=Pagination(page=page_params.page),
+            pagination=OffsetPagination(page=page_params.page),
         )
 
-    contents = [
-        chunk.content.strip() for chunk in chunks.items if chunk.content and chunk.content.strip()
-    ]
+        contents = [
+            chunk.content.strip()
+            for chunk in chunks.items
+            if chunk.content and chunk.content.strip()
+        ]
 
-    return {
-        "parent_id": str(parent_id),
-        "page": chunks.page,
-        "size": chunks.size,
-        "total": chunks.total,
-        "pages": chunks.pages,
-        "has_next": chunks.has_next,
-        "has_prev": chunks.has_prev,
-        "content": "\n\n".join(contents) if contents else None,
-        "message": (
-            None
-            if contents
-            else (
-                "Узел не найден, недоступен текущему пользователю, "
-                "не содержит непосредственного текста или указанная страница пуста"
-            )
-        ),
-    }
+        return {
+            "parent_id": str(parent_id),
+            **chunks.meta.model_dump(exclude={"type"}),
+            "content": "\n\n".join(contents) if contents else None,
+            "message": (
+                None
+                if contents
+                else (
+                    "Узел не найден, недоступен текущему пользователю, "
+                    "не содержит непосредственного текста или указанная страница пуста"
+                )
+            ),
+        }

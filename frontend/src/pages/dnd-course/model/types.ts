@@ -101,7 +101,6 @@ export interface ModuleDialogState {
   description: string;
   learningObjectives: string;
   lessonIds: string[];
-  pick: boolean;
   error: string;
 }
 
@@ -118,11 +117,8 @@ export interface DndDraft {
   activeNodeId: string | null;
   inspector: InspectorState;
   onboardingDismissed: boolean;
-  showUsedMaterials: boolean;
-  inspectorWidths: Record<string, number>;
   celebrated: boolean;
   filter: string | null;
-  viewMode: string | null;
   forms: Record<string, EntityForm>;
   moduleDialog: ModuleDialogState | null;
 }
@@ -145,12 +141,19 @@ export interface ConfirmRequest {
   message?: string;
   consequences?: string[];
   confirmLabel?: string;
+  pendingLabel?: string;
+  tone?: 'accent' | 'danger';
+  details?: { label: string; value: string }[];
+  onCancel?: () => void;
   onConfirm?: () => unknown;
 }
 
+export type AssemblyCard = { kind: 'material' | 'lesson'; id: string };
+
 export interface DropHint {
   targetId: string | null;
-  zone: string | null;
+  index?: number;
+  boundary?: number;
   valid: boolean;
   reason?: string;
   label?: string;
@@ -170,14 +173,18 @@ export interface DndTransient {
   confirm: ConfirmRequest | null;
   finishOpen: boolean;
   finishError: string;
-  materialPicker: { selected: string[] } | null;
+  materialPicker: {
+    selected: string[] | null;
+    title: string;
+    description: string;
+  } | null;
   announcement: string;
   flash: Record<string, number>;
   focusRequest: { ids: string[]; at: number } | null;
   paletteOpen: boolean;
   fullscreen: boolean;
   dropHint: DropHint | null;
-  dragKind: string | null;
+  dragCard: AssemblyCard | null;
 }
 
 export type MaterialsCheck =
@@ -209,10 +216,12 @@ export interface DndActions {
     materialIds: string[],
     lessonId?: string | null,
   ) => MaterialsCheck;
-  createLessonFromMaterials: (
-    materialIds: string[],
-    options?: { position?: XY | null },
-  ) => Promise<string | null>;
+  createLesson: (options: {
+    materialIds?: string[];
+    position?: XY | null;
+    title?: string;
+    description?: string;
+  }) => string | null;
   addMaterialsToLesson: (
     lessonId: string,
     materialIds: string[],
@@ -221,13 +230,11 @@ export interface DndActions {
   setLessonContent: (lessonId: string, contentBlocks: RawApiRecord[]) => void;
   saveLessonContentNow: (lessonId: string) => Promise<unknown>;
   deleteLesson: (lessonId: string) => Promise<boolean>;
-  openModuleDialog: (
-    lessonIds?: string[],
-    options?: { pick?: boolean },
-  ) => void;
+  openModuleDialog: (lessonIds: string[]) => void;
   updateModuleDialog: (patch: Partial<ModuleDialogState>) => void;
   closeModuleDialog: () => void;
   submitModuleDialog: () => Promise<unknown>;
+  parkLesson: (lessonId: string, position?: XY) => boolean;
   moveLessonToModule: (
     lessonId: string,
     targetModuleId: string | null,
@@ -238,9 +245,7 @@ export interface DndActions {
     lessonId: string,
     toIndex: number,
   ) => Promise<unknown>;
-  moveLessonBy: (lessonId: string, delta: number) => void;
   reorderModule: (moduleId: string, toIndex: number) => Promise<unknown>;
-  moveModuleBy: (moduleId: string, delta: number) => void;
   saveModuleMeta: (moduleId: string) => Promise<unknown>;
   deleteModule: (moduleId: string) => Promise<unknown>;
   setSelection: (ids: string[]) => void;
@@ -258,20 +263,17 @@ export interface DndActions {
   setPositions: (patch: Record<string, XY>) => void;
   setViewport: (viewport: Viewport) => void;
   setFilter: (filter: string | null) => void;
-  setViewMode: (viewMode: string | null) => void;
   setPaletteOpen: (paletteOpen: boolean) => void;
   setDropHint: (dropHint: DropHint | null) => void;
-  setDragKind: (dragKind: string | null) => void;
+  setDragCard: (dragCard: AssemblyCard | null) => void;
   requestFocus: (ids: string[]) => void;
-  dismissOnboarding: () => void;
-  setInspectorWidth: (kind: string, width: number) => void;
   toggleFullscreen: () => void;
-  toggleUsedMaterials: () => void;
-  restartOnboarding: () => void;
   markCelebrated: () => void;
-  openMaterialPicker: () => void;
+  openMaterialPicker: (materialIds?: string[]) => void;
   closeMaterialPicker: () => void;
-  toggleMaterialPick: (id: string) => void;
+  updateMaterialPicker: (
+    patch: Partial<NonNullable<DndTransient['materialPicker']>>,
+  ) => void;
   openConfirm: (confirm: ConfirmRequest) => void;
   closeConfirm: () => void;
   openFinish: () => void;

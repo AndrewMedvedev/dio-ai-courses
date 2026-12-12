@@ -1,15 +1,15 @@
 from uuid import UUID
 
+from ddf.application.dtos import OffsetPagination, Page, create_page
+from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
+from ddf.infra.database.sqlalchemy.data_mapper import DataMapper
 from sqlalchemy import func, select
 
 from src.llm_router.domain.entities import AIModel, LLMInvocation
 from src.llm_router.infra.models import AIModelOrm, LLMInvocationOrm
-from src.shared.application.dtos import Page, Pagination
-from src.shared.infra.database.mappers import ModelMapper
-from src.shared.infra.database.repos import SqlAlchemyRepository
 
 
-class AIModelMapper(ModelMapper[AIModel, AIModelOrm]):
+class AIModelMapper(DataMapper[AIModel, AIModelOrm]):
     @staticmethod
     def from_model(model: AIModelOrm) -> AIModel:
         """Преобразует данные в доменную сущность, чтобы передать их в нужный слой приложения."""
@@ -38,9 +38,9 @@ class AIModelMapper(ModelMapper[AIModel, AIModelOrm]):
 
 class SqlAIModelRepository(SqlAlchemyRepository[AIModel, AIModelOrm]):
     model = AIModelOrm
-    model_mapper = AIModelMapper  # type: ignore
+    data_mapper = AIModelMapper  # type: ignore
 
-    async def read_fields(self, params: Pagination) -> Page:
+    async def read_fields(self, params: OffsetPagination) -> Page:
         # 1. Основной запрос — выбираем только нужные поля, без служебных
         stmt = select(
             self.model.name,
@@ -59,28 +59,23 @@ class SqlAIModelRepository(SqlAlchemyRepository[AIModel, AIModelOrm]):
         count_result = await self._session.execute(count_stmt)
         total = count_result.scalar_one()
         if total == 0:
-            return Page.create([], total, params.page, params.size)
+            return create_page(params, [], total)
 
         results = await self._session.execute(paginate_stmt)
         rows = results.mappings().all()
 
         # 5. Формирование результата — уже словари только с name/description/context
-        return Page.create(
-            items=[dict(row) for row in rows],
-            total=total,
-            page=params.page,
-            size=params.size,
-        )
+        return create_page(params, [dict(row) for row in rows], total)
 
     async def get_by_id(self, model_id: UUID) -> AIModel | None:
         """Получает by id, чтобы вызывающий код работал через единый интерфейс."""
         stmt = select(self.model).where(self.model.id == model_id)
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()
-        return None if model is None else self.model_mapper.from_model(model)  # type: ignore
+        return None if model is None else self.data_mapper.from_model(model)  # type: ignore
 
 
-class LLMInvocationMapper(ModelMapper[LLMInvocation, LLMInvocationOrm]):
+class LLMInvocationMapper(DataMapper[LLMInvocation, LLMInvocationOrm]):
     @staticmethod
     def from_model(model: LLMInvocationOrm) -> LLMInvocation:
         """Преобразует запись мониторинга в доменную сущность."""
@@ -120,4 +115,4 @@ class LLMInvocationMapper(ModelMapper[LLMInvocation, LLMInvocationOrm]):
 
 class SqlLLMInvocationRepository(SqlAlchemyRepository[LLMInvocation, LLMInvocationOrm]):
     model = LLMInvocationOrm
-    model_mapper = LLMInvocationMapper  # type: ignore
+    data_mapper = LLMInvocationMapper  # type: ignore

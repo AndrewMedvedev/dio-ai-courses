@@ -1,17 +1,19 @@
 # pyright: reportArgumentType=false, reportAttributeAccessIssue=false
 
+
+from ddf.infra.database.sqlalchemy.data_mapper import DataMapper
+
 from src.courses.domain.learning.entities import (
     CourseProgress,
     LessonProgress,
     LessonTheorySession,
     ModuleProgress,
 )
-from src.shared.infra.database.mappers import ModelMapper
 
 from .models import CourseProgressOrm, LessonProgressOrm, LessonTheorySessionOrm, ModuleProgressOrm
 
 
-class LessonTheorySessionMapper(ModelMapper[LessonTheorySession, LessonTheorySessionOrm]):
+class LessonTheorySessionMapper(DataMapper[LessonTheorySession, LessonTheorySessionOrm]):
     @staticmethod
     def from_model(model: LessonTheorySessionOrm) -> LessonTheorySession:
         return LessonTheorySession(
@@ -39,7 +41,7 @@ class LessonTheorySessionMapper(ModelMapper[LessonTheorySession, LessonTheorySes
         )
 
 
-class LessonProgressMapper(ModelMapper[LessonProgress, LessonProgressOrm]):
+class LessonProgressMapper(DataMapper[LessonProgress, LessonProgressOrm]):
     @staticmethod
     def from_model(model: LessonProgressOrm) -> LessonProgress:
         return LessonProgress(
@@ -67,7 +69,7 @@ class LessonProgressMapper(ModelMapper[LessonProgress, LessonProgressOrm]):
         )
 
 
-class ModuleProgressMapper(ModelMapper[ModuleProgress, ModuleProgressOrm]):
+class ModuleProgressMapper(DataMapper[ModuleProgress, ModuleProgressOrm]):
     @staticmethod
     def from_model(model: ModuleProgressOrm) -> ModuleProgress:
         return ModuleProgress(
@@ -89,7 +91,7 @@ class ModuleProgressMapper(ModelMapper[ModuleProgress, ModuleProgressOrm]):
         )
 
 
-class CourseProgressMapper(ModelMapper[CourseProgress, CourseProgressOrm]):
+class CourseProgressMapper(DataMapper[CourseProgress, CourseProgressOrm]):
     @staticmethod
     def from_model(model: CourseProgressOrm) -> CourseProgress:
         return CourseProgress(

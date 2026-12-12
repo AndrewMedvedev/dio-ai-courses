@@ -1,9 +1,16 @@
+import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useSessionStore } from '@/entities/session';
+import type { UserNotification } from '@/entities/notification';
 import { useUiLayoutStore } from '@/shared/lib/ui-layout';
 import { themedScrollbarClass } from '@/shared/ui/themed-scrollbar';
 import { Chevron } from '@/shared/ui/chevron';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import brandLogo from '@/shared/assets/brand-logo.png';
+import { NotificationPreview } from './NotificationPreview';
+
+const headerIconClass =
+  'tw:relative tw:grid tw:size-[36px] tw:shrink-0 tw:place-items-center tw:rounded-full tw:border-0 tw:bg-transparent tw:p-0 tw:text-(--muted) tw:cursor-pointer tw:hover:bg-(--surface) tw:focus-visible:outline-2 tw:focus-visible:outline-offset-2 tw:focus-visible:outline-(--contrast)';
 
 export interface HeaderProps {
   onFeedback?: () => void;
@@ -15,6 +22,10 @@ export interface HeaderProps {
   onToggleNavigation: () => void;
   onLogoClick?: () => void;
   currentCourse?: { id: string; title?: string };
+  notificationsHref?: string;
+  unreadNotifications?: number | null;
+  demoNotifications?: readonly UserNotification[];
+  onNotificationRead?: (id: string) => void;
 }
 
 function NavigationIcon({ name }: { name: string }) {
@@ -28,6 +39,7 @@ function NavigationIcon({ name }: { name: string }) {
     play: 'M5 4v16M10 5l11 7-11 7Z',
     exit: 'M9 3H4v18h5M9 12h12m-5-5 5 5-5 5',
     sun: 'M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0Z',
+    moon: 'M20.9 13.35A9 9 0 1 1 10.65 3.1a7 7 0 0 0 10.25 10.25Z',
   };
   return (
     <svg
@@ -57,12 +69,16 @@ export function Header({
   onToggleNavigation,
   onLogoClick,
   currentCourse,
+  notificationsHref,
+  unreadNotifications = null,
+  demoNotifications,
+  onNotificationRead,
 }: HeaderProps) {
   const navigate = useNavigate();
   const accessToken = useSessionStore((state) => state.accessToken);
   const logout = useSessionStore((state) => state.logout);
   const resetHistory = useUiLayoutStore((state) => state.resetRouteHistory);
-  const setProfileTab = useUiLayoutStore((state) => state.setActiveProfileTab);
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const navClass = ({ isActive }: { isActive: boolean }) =>
     `nav-link tw:relative tw:flex tw:min-h-[54px] tw:items-center tw:gap-[16px] tw:rounded-[16px] tw:px-[16px] tw:text-(--muted) tw:no-underline tw:text-[17px] tw:leading-[1.45] tw:font-semibold tw:hover:bg-(--surface) tw:focus-visible:outline-2 tw:focus-visible:outline-(--contrast) ${isActive ? 'is-active tw:bg-(--surface) tw:text-(--text) tw:before:absolute tw:before:left-0 tw:before:h-[24px] tw:before:w-[3px] tw:before:rounded-full tw:before:bg-(--contrast)' : ''}`;
   const labelClass = collapsed ? 'tw:hidden' : 'tw:max-980:hidden';
@@ -70,11 +86,11 @@ export function Header({
     <>
       <aside
         aria-label="Основная навигация"
-        className={`main-navigation tw:transition-[width,padding] tw:duration-200 tw:ease-in-out tw:motion-reduce:transition-none tw:border-0 tw:border-r tw:border-solid tw:border-(--line) tw:fixed tw:inset-y-0 tw:left-0 tw:z-40 tw:flex tw:flex-col tw:bg-(--navigation-bg) tw:p-[16px] tw:max-980:w-[76px] tw:max-980:px-[12px] ${collapsed ? 'tw:w-[76px] tw:px-[12px]' : 'tw:w-[272px]'}`}
+        className={`main-navigation tw:transition-[width,padding] tw:duration-200 tw:ease-in-out tw:motion-reduce:transition-none tw:border-0 tw:border-r tw:border-solid tw:border-(--line) tw:fixed tw:inset-y-0 tw:left-0 tw:z-40 tw:flex tw:w-(--app-navigation-width) tw:flex-col tw:bg-(--navigation-bg) tw:p-[16px] tw:max-980:px-[12px] ${collapsed ? 'tw:px-[12px]' : ''}`}
       >
         <span
           aria-hidden="true"
-          className="tw:pointer-events-none tw:absolute tw:top-[65px] tw:inset-x-0 tw:border-0 tw:border-b tw:border-solid tw:border-(--line)"
+          className="tw:pointer-events-none tw:absolute tw:top-[calc(var(--app-header-height)-1px)] tw:inset-x-0 tw:border-0 tw:border-b tw:border-solid tw:border-(--line)"
         />
         <div className="tw:flex tw:h-[36px] tw:items-center tw:mb-[26px] tw:gap-[10px]">
           <Link
@@ -126,11 +142,10 @@ export function Header({
           <NavLink
             to={accessToken ? '/profile' : '/login'}
             className={navClass}
-            onClick={() => setProfileTab('overview')}
             aria-label={accessToken ? 'Профиль' : 'Войти'}
             data-tip={
               accessToken
-                ? 'Профиль: данные аккаунта, аватар и активный курс.'
+                ? 'Профиль: данные аккаунта и аватар.'
                 : 'Войти в аккаунт AI Course Lab.'
             }
           >
@@ -211,12 +226,7 @@ export function Header({
             type="button"
             aria-label="Выйти"
             data-tip="Выйти из аккаунта."
-            onClick={() => {
-              void logout().then(() => {
-                resetHistory('/');
-                void navigate('/', { replace: true });
-              });
-            }}
+            onClick={() => setLogoutOpen(true)}
             className="tw:mt-[24px] tw:flex tw:min-h-[56px] tw:items-center tw:gap-[16px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:bg-transparent tw:px-[16px] tw:pt-[18px] tw:text-(--muted) tw:text-[17px] tw:[font-family:inherit] tw:cursor-pointer"
           >
             <NavigationIcon name="exit" />
@@ -224,7 +234,7 @@ export function Header({
           </button>
         )}
       </aside>
-      <header className="header tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:sticky tw:top-0 tw:z-30 tw:flex tw:h-[66px] tw:items-center tw:justify-end tw:gap-[20px] tw:bg-(--navigation-bg) tw:px-[24px] tw:max-760:px-[16px]">
+      <header className="header tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:sticky tw:top-0 tw:z-30 tw:flex tw:h-(--app-header-height) tw:items-center tw:justify-end tw:gap-[12px] tw:bg-(--navigation-bg) tw:px-[24px] tw:max-760:gap-[8px] tw:max-760:px-[12px]">
         <button
           type="button"
           onClick={toggleTheme}
@@ -233,19 +243,42 @@ export function Header({
           aria-label={
             theme === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'
           }
-          className="tw:flex tw:size-[36px] tw:items-center tw:justify-center tw:border-0 tw:bg-transparent tw:text-(--muted) tw:cursor-pointer"
+          className={headerIconClass}
         >
-          <NavigationIcon name="sun" />
+          <NavigationIcon name={theme === 'dark' ? 'sun' : 'moon'} />
         </button>
+        {notificationsHref && (
+          <NotificationPreview
+            key={demoNotifications ? 'demo' : 'account'}
+            href={notificationsHref}
+            count={unreadNotifications}
+            demoItems={demoNotifications}
+            onRead={onNotificationRead}
+            buttonClass={headerIconClass}
+          />
+        )}
         <button
           type="button"
           onClick={onFeedback}
           data-help="feedback"
-          className="tw:min-h-[46px] tw:rounded-full tw:border-0 tw:bg-(--contrast) tw:px-[44px] tw:text-(--text-solid) tw:font-semibold tw:cursor-pointer tw:max-760:px-[20px] tw:focus-visible:outline-2 tw:focus-visible:outline-offset-4 tw:focus-visible:outline-(--contrast)"
+          className="tw:min-h-[36px] tw:rounded-full tw:border-0 tw:bg-(--contrast) tw:px-[16px] tw:text-[13px] tw:text-(--text-solid) tw:font-semibold tw:whitespace-nowrap tw:cursor-pointer tw:max-760:px-[12px] tw:focus-visible:outline-2 tw:focus-visible:outline-offset-2 tw:focus-visible:outline-(--contrast)"
         >
           Обратная связь
         </button>
       </header>
+      <ConfirmDialog
+        open={Boolean(accessToken) && logoutOpen}
+        title="Выйти из аккаунта?"
+        confirmLabel="Выйти"
+        busyLabel="Выходим…"
+        onCancel={() => setLogoutOpen(false)}
+        onConfirm={async () => {
+          await logout();
+          setLogoutOpen(false);
+          resetHistory('/');
+          void navigate('/', { replace: true });
+        }}
+      />
     </>
   );
 }

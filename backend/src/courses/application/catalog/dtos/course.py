@@ -23,7 +23,9 @@ class CourseResponse(BaseModel):
     tags: list[str]
     status: CourseStatus
     popularity: int
+    version: int
     creator_id: UUID
+    organization_id: UUID
     image_url: str | None = None
     learning_objectives: list[str] = Field(default_factory=list)
     modules: list[BasicInfoDTO] = Field(default_factory=list)

@@ -4,7 +4,9 @@ from secrets import choice
 from uuid import UUID
 
 from ddf.application.dtos import OffsetPagination, Page
-from ddf.application.utils import get_or_raise_not_found
+from ddf.application.events import EventDispatcher
+from ddf.application.utils import NotFoundError, get_or_raise_not_found
+from ddf.domain.exceptions import InvalidStateError
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,8 +36,7 @@ from src.courses.domain.assessment.enums import (
 )
 from src.courses.domain.enrollment.entities import Member
 from src.iam.dependencies import CurrentIdentity
-from src.shared.application.transaction import Transaction
-from src.shared.domain.exceptions import ForbiddenError, InvalidStateError, NotFoundError
+from src.shared.domain.exceptions import ForbiddenError
 from src.shared.utils.time import current_datetime
 
 
@@ -155,7 +156,8 @@ async def send_for_check(
     attempt_id: UUID,
     attempt_repo: AttemptRepository,
     version_repo: VersionRepository,
-    transaction: Transaction,
+    transaction: EventDispatcher,
+    assignment_repo: AssignmentRepository,
 ) -> None:
     member, _, _ = await require_course_member_for_unit(
         unit_id=unit_id,
@@ -170,6 +172,11 @@ async def send_for_check(
         raise ForbiddenError
     if attempt.status != AttemptStatus.IN_PROGRESS:
         raise InvalidStateError("Attempt is not open for submission")
+    assignment = await assignment_repo.read(attempt.assignment_id)
+    if assignment is None or assignment.is_deleted:
+        raise NotFoundError("Assignment for the attempt not found")
+    if assignment.unit_id != unit_id:
+        raise ValueError("Assignment does not belong to the unit specified in the URL.")
 
     assignment_version = await version_repo.read_with_assignment_id(
         attempt.assignment_id,

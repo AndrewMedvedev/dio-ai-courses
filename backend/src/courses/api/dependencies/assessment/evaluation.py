@@ -5,6 +5,7 @@ from uuid import UUID
 from ddf.application.dtos import OffsetPagination, Page
 from ddf.application.exceptions import AlreadyExistsError
 from ddf.application.utils import NotFoundError, get_or_raise_not_found
+from ddf.domain.exceptions import InvalidStateError
 from fastapi import Depends
 
 from src.courses.api.dependencies.assessment.attempt import GetMyAttemptDep
@@ -20,8 +21,8 @@ from src.courses.application.assessment.repos.version import VersionRepository
 from src.courses.domain.assessment.entities import AssignmentAttempt, AssignmentEvaluation
 from src.courses.domain.assessment.enums import AttemptStatus, EvaluationStatus, ExaminerType
 from src.iam.dependencies import CurrentIdentity
-from src.shared.dependencies import TransactionDep
-from src.shared.domain.exceptions import BadRequestError, ForbiddenError, InvalidStateError
+from src.shared.dependencies import EventDispatcherDep
+from src.shared.domain.exceptions import BadRequestError, ForbiddenError
 from src.shared.utils.time import current_datetime
 
 
@@ -69,7 +70,7 @@ async def create_evaluation(
     attempt_repo: AttemptRepoDep,
     version_repo: VersionRepoDep,
     evaluation_repo: EvaluationRepoDep,
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
 ) -> EvaluationResponse:
     existing_evaluation = await evaluation_repo.exist_with_examiner_and_attempt(
         examiner_id=identity.id,
@@ -109,7 +110,7 @@ async def update_evaluation(
     dto: UpdateEvaluationDTO,
     attempt_repo: AttemptRepoDep,
     version_repo: VersionRepoDep,
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
 ) -> EvaluationResponse:
     evaluation = await get_or_raise_not_found(repo.read, evaluation_id, AssignmentEvaluation)
     if evaluation.examiner_id != identity.id:

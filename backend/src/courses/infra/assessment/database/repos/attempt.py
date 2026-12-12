@@ -117,33 +117,6 @@ class SqlAssignmentAttemptRepository(
         model = await self._session.scalar(stmt)
         return None if model is None else self.data_mapper.from_model(model)
 
-    async def read_scoped(
-        self,
-        attempt_id: UUID,
-        assignment_id: UUID,
-        course_id: UUID,
-        *,
-        member_id: UUID | None = None,
-        lock: bool = False,
-    ) -> AssignmentAttempt | None:
-        stmt = (
-            select(self.model)
-            .join(MemberOrm, MemberOrm.id == self.model.member_id)
-            .where(
-                self.model.id == attempt_id,
-                self.model.assignment_id == assignment_id,
-                self.model.deleted_at.is_(None),
-                MemberOrm.course_id == course_id,
-                MemberOrm.deleted_at.is_(None),
-            )
-        )
-        if member_id is not None:
-            stmt = stmt.where(self.model.member_id == member_id)
-        if lock:
-            stmt = stmt.with_for_update(of=self.model).execution_options(populate_existing=True)
-        model = await self._session.scalar(stmt)
-        return None if model is None else self.data_mapper.from_model(model)
-
     async def lock_student(self, course_id: UUID, member_id: UUID, user_id: UUID) -> bool:
         # Стабильная строка для блокировки даже до появления первой попытки.
         stmt = (

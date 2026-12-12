@@ -2,6 +2,7 @@ import json
 from secrets import choice
 from uuid import UUID
 
+from ddf.application.exceptions import NotFoundError
 from pydantic import BaseModel, JsonValue
 
 from src.courses.ai.prompts.practice.assignment import (
@@ -28,7 +29,6 @@ from src.courses.domain.catalog.vo import TestType
 from src.courses.infra.services import course_client
 from src.llm_service import LLMTextService
 from src.llm_service.output import ToolOutputStrategy
-from src.shared.domain.exceptions import NotFoundError
 
 
 async def generate(

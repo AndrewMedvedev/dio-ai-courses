@@ -1,4 +1,5 @@
-from ddf.application.utils import get_or_raise_not_found
+from ddf.application.utils import NotFoundError, get_or_raise_not_found
+from ddf.domain.exceptions import InvalidStateError
 from faststream.rabbit import RabbitQueue
 from pydantic import TypeAdapter
 
@@ -23,8 +24,7 @@ from src.courses.domain.assessment.events import (
     AttemptSubmitted,
 )
 from src.courses.domain.enrollment.entities import Member
-from src.shared.dependencies.database import TransactionDep
-from src.shared.domain.exceptions import InvalidStateError, NotFoundError
+from src.shared.dependencies.database import EventDispatcherDep
 from src.shared.utils.time import current_datetime
 
 
@@ -43,7 +43,7 @@ async def on_attempt_submitted(
     evaluation_repo: EvaluationRepoDep,
     member_repo: MemberRepoDep,
     course_repo: CourseRepoDep,
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
 ) -> None:
     version = await version_repo.read_with_assignment_id(
         event.assignment_id,

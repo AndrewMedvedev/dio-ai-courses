@@ -2,12 +2,13 @@ from typing import Protocol
 
 from uuid import UUID
 
+from ddf.application.dtos import OffsetPagination, Page
+
 from src.courses.application.catalog.dtos import BasicInfoDTO, CourseBasicInfoDTO
 from src.courses.application.catalog.dtos.course import AssignmentSettingsDTO, CourseSettingsDTO
 from src.courses.application.catalog.repos import BasicCourseRepository
 from src.courses.domain.catalog.entities import Course
 from src.courses.domain.catalog.enums import CourseStatus
-from src.shared.application.dtos import Page, Pagination
 
 
 class CourseRepository(BasicCourseRepository[Course, CourseBasicInfoDTO], Protocol):
@@ -15,14 +16,23 @@ class CourseRepository(BasicCourseRepository[Course, CourseBasicInfoDTO], Protoc
 
     async def read_assignment_settings(self, course_id: UUID) -> AssignmentSettingsDTO: ...
 
+    async def find(
+        self,
+        pagination: OffsetPagination,
+    ) -> Page[Course]: ...
+
     async def find_user_courses(
-        self, user_id: UUID, pagination: Pagination, *, organization_id: UUID
+        self,
+        user_id: UUID,
+        pagination: OffsetPagination,
+        *,
+        organization_id: UUID,
     ) -> Page[Course]: ...
 
     async def find_member_courses(
         self,
         user_id: UUID,
-        pagination: Pagination,
+        pagination: OffsetPagination,
         *,
         organization_id: UUID,
     ) -> Page[Course]: ...
@@ -40,5 +50,5 @@ class CourseRepository(BasicCourseRepository[Course, CourseBasicInfoDTO], Protoc
     async def find_members(
         self,
         course_id: UUID,
-        pagination: Pagination,
+        pagination: OffsetPagination,
     ) -> Page[Course]: ...

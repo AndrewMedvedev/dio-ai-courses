@@ -5,7 +5,7 @@ from src.iam.domain.vo import PermissionScope
 READ_REVIEW = register_permission(
     Permission(
         resource="assessment",
-        action="read",
+        action="read_review",
         scopes=frozenset(
             {
                 PermissionScope.OWN,

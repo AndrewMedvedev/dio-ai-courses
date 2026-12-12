@@ -23,7 +23,7 @@ from src.courses.application.catalog.dtos.lesson import (
     UpdateLessonDTO,
 )
 from src.courses.domain.permissions.courses import DELETE, READ, UPDATE
-from src.shared.dependencies import DBSession, TransactionDep
+from src.shared.dependencies import DBSession, EventDispatcherDep
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +106,7 @@ async def move_lesson_placement(
     uid: UUID,
     dto: MoveLessonDTO,
     repo: LessonRepoDep,
-    transaction: TransactionDep,
+    transaction: EventDispatcherDep,
 ) -> LessonResponse:
     return await move_lesson(
         lesson_id=uid,

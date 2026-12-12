@@ -1,3 +1,5 @@
+# pyright: reportReturnType=false
+
 from typing import Annotated
 
 from fastapi import Depends

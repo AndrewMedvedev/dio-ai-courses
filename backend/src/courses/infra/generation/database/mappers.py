@@ -1,13 +1,14 @@
 # pyright: reportArgumentType=false, reportAttributeAccessIssue=false
 
+from ddf.infra.database.sqlalchemy.data_mapper import DataMapper
+
 from src.courses.domain.generation.entities import GenerationSession
 from src.courses.domain.generation.enums import GenerationStatus
-from src.shared.infra.database.mappers import ModelMapper
 
 from .models import GenerationSessionOrm
 
 
-class GenerationSessionMapper(ModelMapper[GenerationSession, GenerationSessionOrm]):
+class GenerationSessionMapper(DataMapper[GenerationSession, GenerationSessionOrm]):
     @staticmethod
     def from_model(model: GenerationSessionOrm) -> GenerationSession:
         return GenerationSession(

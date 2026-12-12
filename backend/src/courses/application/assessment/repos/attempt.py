@@ -25,16 +25,6 @@ class AttemptRepository(Repository[AssignmentAttempt], Protocol):
 
     async def read_for_lock(self, attempt_id: UUID) -> AssignmentAttempt | None: ...
 
-    async def read_scoped(
-        self,
-        attempt_id: UUID,
-        assignment_id: UUID,
-        course_id: UUID,
-        *,
-        member_id: UUID | None = None,
-        lock: bool = False,
-    ) -> AssignmentAttempt | None: ...
-
     async def lock_student(self, course_id: UUID, member_id: UUID, user_id: UUID) -> bool: ...
 
     async def read_last_for_version(

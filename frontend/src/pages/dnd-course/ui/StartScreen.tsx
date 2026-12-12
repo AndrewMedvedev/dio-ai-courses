@@ -19,7 +19,11 @@ const STEPS = [
     title: 'Материалы',
     text: 'Документы превращаются в карточки на холсте',
   },
-  { icon: 'lesson', title: 'Уроки', text: 'Перетаскивайте материалы в уроки' },
+  {
+    icon: 'lesson',
+    title: 'Уроки',
+    text: 'Пишите уроки с нуля или собирайте из материалов',
+  },
   {
     icon: 'module',
     title: 'Модули',
@@ -50,7 +54,7 @@ export function StartScreen() {
       aria-labelledby={`${id}-title`}
     >
       <div className="dnd-start-intro tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
-        <span className="dnd-eyebrow tw:inline-block tw:mb-[10px] tw:text-(--dnd-blue-ink) tw:text-[0.78rem] tw:font-[800] tw:tracking-[0.12em] tw:uppercase tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
+        <span className="dnd-eyebrow tw:inline-block tw:mb-[10px] tw:text-(--dnd-secondary-ink) tw:text-[0.78rem] tw:font-[800] tw:tracking-[0.12em] tw:uppercase tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
           Drag &amp; Drop курс
         </span>
         <h1
@@ -79,8 +83,8 @@ export function StartScreen() {
         ) : null}
         <p className="tw:tracking-[0.012em] tw:m-[0_0_22px] tw:max-w-[54ch] tw:text-(--dnd-muted) tw:[&&&]:text-[0.98rem] tw:[&&&]:leading-[1.6] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.98rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:leading-[1.6] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit]">
           Сначала задайте название, описание и сложность курса. Затем откроется
-          холст: загружайте документы, перетаскивайте их в уроки, а уроки — в
-          модули.
+          холст. Пишите уроки с нуля или собирайте их из документов, затем
+          объединяйте уроки в модули.
         </p>
         <ol className="dnd-start-steps tw:m-[0] tw:p-[0] tw:grid tw:gap-[10px] tw:[list-style:none] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px]">
           {STEPS.map((step, index) => (
@@ -240,7 +244,7 @@ export function StartScreen() {
         ) : null}
         <button
           type="submit"
-          className="dnd-btn dnd-btn--accent dnd-btn--lg tw:leading-[1.45] tw:inline-flex tw:items-center tw:justify-center tw:gap-[8px] tw:rounded-[10px] tw:border-solid tw:border-(--dnd-accent) tw:text-[#241c24] tw:font-[650] tw:cursor-pointer tw:whitespace-nowrap tw:w-[100%] tw:[&&&&]:text-[0.95rem] tw:[&&&&]:min-h-[48px] tw:[&&&&]:p-[0_22px] tw:[border-width:1px] tw:[background:var(--dnd-accent)] tw:disabled:cursor-not-allowed tw:[transition:background_0.15s,_border-color_0.15s,_transform_0.15s,_box-shadow_0.15s] tw:disabled:opacity-[0.55] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit] tw:[&:hover:not(:disabled)]:border-(--dnd-accent-ink) tw:[&:hover:not(:disabled)]:[&&]:border-(--dnd-accent-ink) tw:[&:hover:not(:disabled)]:[&&&]:border-(--dnd-accent-ink) tw:[&:hover:not(:disabled)]:[&&&&]:border-(--dnd-accent-ink) tw:[&:active:not(:disabled)]:[transform:translateY(1px)] tw:[&:hover:not(:disabled)]:[box-shadow:0_6px_18px_rgba(203,_170,_203,_0.45)]"
+          className="dnd-btn dnd-btn--accent dnd-btn--lg tw:leading-[1.45] tw:inline-flex tw:items-center tw:justify-center tw:gap-[8px] tw:rounded-[10px] tw:border-solid tw:border-(--dnd-accent) tw:text-(--text-solid) tw:font-[650] tw:cursor-pointer tw:whitespace-nowrap tw:w-[100%] tw:[&&&&]:text-[0.95rem] tw:[&&&&]:min-h-[48px] tw:[&&&&]:p-[0_22px] tw:[border-width:1px] tw:[background:var(--dnd-accent)] tw:disabled:cursor-not-allowed tw:[transition:background_0.15s,_border-color_0.15s,_transform_0.15s,_box-shadow_0.15s] tw:disabled:opacity-[0.55] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit] tw:[&:hover:not(:disabled)]:border-(--dnd-accent-ink) tw:[&:hover:not(:disabled)]:[&&]:border-(--dnd-accent-ink) tw:[&:hover:not(:disabled)]:[&&&]:border-(--dnd-accent-ink) tw:[&:hover:not(:disabled)]:[&&&&]:border-(--dnd-accent-ink) tw:[&:active:not(:disabled)]:[transform:translateY(1px)] tw:[&:hover:not(:disabled)]:[box-shadow:0_6px_18px_rgba(var(--success-rgb),_0.45)]"
           disabled={busy}
           aria-busy={busy}
         >

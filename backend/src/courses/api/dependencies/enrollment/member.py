@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from ddf.application.exceptions import AlreadyExistsError
 from ddf.application.utils import get_or_raise_not_found
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +14,7 @@ from src.courses.domain.catalog.enums import CourseStatus
 from src.courses.domain.enrollment.entities import Member
 from src.courses.domain.enrollment.vo import MemberRole
 from src.iam.application.dtos import Identity
-from src.shared.domain.exceptions import AlreadyExistsError, ForbiddenError
+from src.shared.domain.exceptions import ForbiddenError
 
 
 def map_to_response(member: Member) -> MemberResponse:

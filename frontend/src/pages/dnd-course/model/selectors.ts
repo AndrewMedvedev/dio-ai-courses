@@ -1,4 +1,4 @@
-import { getLessonBlocks, nodeId } from '../lib/helpers';
+import { getLessonBlocks, isFreeMaterial, nodeId } from '../lib/helpers';
 import type {
   DndCourse,
   DndDraft,
@@ -40,7 +40,7 @@ export function getStats(state: SelectorState) {
       (item) => item.status === 'uploading',
     ).length,
     unusedMaterials: state.materials.filter(
-      (item) => item.status === 'ready' && !item.lessonId,
+      (item) => item.status === 'ready' && isFreeMaterial(item),
     ).length,
     lessons: state.lessons.length,
     modules: state.modules.length,
@@ -86,7 +86,10 @@ export function getProblems(state: SelectorState): Problem[] {
         id: `unassigned:${lesson.id}`,
         nodeId: nodeId.lesson(lesson.id),
         severity: 'warning',
-        text: `«${lesson.title}» без модуля — сохранится на сервере и попадёт в курс, только когда вы добавите его в модуль`,
+        text:
+          lesson.moduleId && !lesson.isLocal
+            ? `«${lesson.title}» отложен в конструкторе. В опубликованной структуре он остаётся в исходном модуле до нового назначения.`
+            : `«${lesson.title}» без модуля — попадёт в курс после добавления в модуль.`,
       }),
     );
   state.modules
@@ -104,13 +107,15 @@ export function getProblems(state: SelectorState): Problem[] {
     .forEach((item) =>
       problems.push({
         id: `error:${item.id}`,
-        nodeId: nodeId.material(item.id),
+        nodeId: item.attachToLessonId
+          ? nodeId.lesson(item.attachToLessonId)
+          : nodeId.material(item.id),
         severity: 'warning',
         text: `Материал «${item.fileName}» не обработан`,
       }),
     );
   state.materials
-    .filter((item) => item.status === 'ready' && !item.lessonId)
+    .filter((item) => item.status === 'ready' && isFreeMaterial(item))
     .forEach((item) =>
       problems.push({
         id: `unused:${item.id}`,
@@ -163,9 +168,9 @@ export function getNextTask(state: SelectorState): string {
   if (!state.course?.id) return 'Создайте карточку курса';
   if (stats.readyMaterials === 0 && stats.lessons === 0)
     return 'Загрузите первый материал';
-  if (stats.lessons === 0) return 'Перетащите материалы в урок';
-  if (stats.nonEmptyModules === 0 || stats.unassignedLessons > 0)
-    return 'Добавьте урок в модуль';
+  if (stats.lessons === 0) return 'Создайте урок из материала';
+  if (state.modules.length === 0) return 'Наложите урок на урок';
+  if (stats.unassignedLessons > 0) return 'Добавьте урок в модуль';
   if (stats.emptyModules > 0 || stats.errorMaterials > 0)
     return 'Проверьте структуру курса';
   return 'Курс готов к завершению';

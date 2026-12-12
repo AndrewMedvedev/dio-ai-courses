@@ -11,6 +11,10 @@ import type {
 
 export { MAX_CONTENT_BLOCKS };
 
+export const isFreeMaterial = (
+  material: Pick<DndMaterial, 'lessonId' | 'attachToLessonId'>,
+) => !material.lessonId && !material.attachToLessonId;
+
 export const nodeId = {
   course: () => 'course',
   material: (id: string) => `material:${id}`,
@@ -284,7 +288,3 @@ export function getModuleFill(module: DndModule | null | undefined): number {
   ];
   return Math.round((checks.filter(Boolean).length / checks.length) * 100);
 }
-
-export const prefersReducedMotion = () =>
-  typeof window !== 'undefined' &&
-  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;

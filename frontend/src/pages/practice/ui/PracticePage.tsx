@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { toText } from '@/shared/lib/text';
 // Страница практического задания курса с навигацией по курсу
 import { useState } from 'react';
@@ -21,7 +22,6 @@ import {
 import { MermaidDiagram } from '@/shared/ui/mermaid-diagram';
 import { SectionTop } from '@/shared/ui/section-top';
 import { SyntaxHighlightedCode } from '@/shared/ui/syntax-highlighted-code';
-import { useGoBack } from '@/shared/lib/ui-layout';
 
 const allowedImageDataUrl =
   /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i;
@@ -70,11 +70,6 @@ export function PracticePage({
 }: PracticePageProps) {
   const [preview, setPreview] = useState<ContentPreview | null>(null);
   const [activeTab, setActiveTab] = useState('practice');
-  const goBack = useGoBack({
-    fallbackPath: isCourseEditMode
-      ? `/course/${selectedCourse.id}/edit/block/${selectedBlock.id}`
-      : `/course/${selectedCourse.id}/block/${selectedBlock.id}`,
-  });
 
   const markdownComponents: Components = {
     code({ className, children, ...props }) {
@@ -135,17 +130,17 @@ export function PracticePage({
   };
 
   return (
-    <section className="container section practice-view tw:relative tw:z-[1] tw:w-[min(1600px,_98vw)] tw:max-w-[100%] tw:mt-[8px] tw:m-[0_auto] tw:[--muted:#4f493f] tw:[--eyebrow:#3d4a61] tw:[--ink-accent:#564556] tw:[--info-text:#3d4a61] tw:[--glass-bg:rgba(250,_247,_241,_0.74)] tw:[--glass-bg-strong:rgba(252,_250,_246,_0.92)] tw:[--glass-blur:18px] tw:[--glass-backdrop:blur(var(--glass-blur))_saturate(140%)] tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)] tw:dark:[.page_&]:[--muted:#c4b9a7] tw:dark:[.page_&]:[--eyebrow:#a0c4ff] tw:dark:[.page_&]:[--ink-accent:#dfd2bf] tw:dark:[.page_&]:[--info-text:#b7ab99] tw:dark:[.page_&]:[--glass-bg:rgba(34,_34,_34,_0.74)] tw:dark:[.page_&]:[--glass-bg-strong:rgba(44,_44,_44,_0.92)]">
+    <section className="container section practice-view tw:relative tw:z-[1] tw:w-[min(1600px,_98vw)] tw:max-w-[100%] tw:mt-[8px] tw:m-[0_auto] tw:[--muted:#4f493f] tw:[--ink-accent:#564556] tw:[--glass-bg:rgba(250,_247,_241,_0.74)] tw:[--glass-bg-strong:rgba(252,_250,_246,_0.92)] tw:[--glass-blur:18px] tw:[--glass-backdrop:blur(var(--glass-blur))_saturate(140%)] tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)] tw:dark:[.page_&]:[--muted:#c4b9a7] tw:dark:[.page_&]:[--eyebrow:#a0c4ff] tw:dark:[.page_&]:[--ink-accent:#dfd2bf] tw:dark:[.page_&]:[--info-text:#b7ab99] tw:dark:[.page_&]:[--glass-bg:rgba(34,_34,_34,_0.74)] tw:dark:[.page_&]:[--glass-bg-strong:rgba(44,_44,_44,_0.92)]">
       <SectionTop label="Практика" title={selectedPractice?.title} />
-      <button
-        type="button"
+      <Link
+        to={`/course/${selectedCourse.id}/edit/block/${selectedBlock.id}`}
+        replace
         className="btn btn-outline back-btn tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[0] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:mt-[18px] tw:w-[44px] tw:h-[44px] tw:text-[1.15rem] tw:leading-[1] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
-        onClick={goBack}
         aria-label="Назад к блоку"
         title="Назад к блоку"
       >
         &lt;
-      </button>
+      </Link>
       <div className="practice-view-grid tw:mt-[16px] tw:grid tw:grid-cols-[320px_minmax(0,_1fr)] tw:gap-[14px] tw:max-1100:grid-cols-[1fr] tw:[align-items:start] tw:[&_>_*]:min-w-[0]">
         <CourseNavigationTree
           selectedCourse={selectedCourse}

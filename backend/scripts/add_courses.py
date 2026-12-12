@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import session_factory
 from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO, CourseSettingsDTO
+from src.courses.application.catalog.enums import CourseVisibility
 from src.courses.domain.catalog.entities import Course, Lesson, Module
 from src.courses.domain.catalog.enums import (
     CourseStatus,
@@ -20,10 +21,7 @@ from src.courses.infra.catalog.database.repos.lesson import SqlLessonRepository
 from src.courses.infra.catalog.database.repos.module import SqlModuleRepository
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-COURSE_JSON_FILES = [
-    PROJECT_ROOT / "courses/course.json",
-    PROJECT_ROOT / "courses/course_result.json",
-]
+COURSES_DIR = PROJECT_ROOT / "courses"
 
 # ===================================================================
 # 1. Фабрики для создания доменных объектов из JSON
@@ -54,7 +52,9 @@ def load_course_from_dict(
         learning_objectives=course_data.get("learning_objectives", []),
         modules=[],
         version=1,
-        course_settings=CourseSettingsDTO().model_dump(mode="json"),
+        course_settings=CourseSettingsDTO(visibility=CourseVisibility.PUBLIC).model_dump(
+            mode="json"
+        ),
         assignment_settings=AssignmentSettingsDTO().model_dump(mode="json"),
     )
 
@@ -148,24 +148,48 @@ async def load_course_from_json_file(
 # ===================================================================
 
 
-async def main():
-    # Настройка подключения к БД (замените на свои параметры)
+async def main() -> None:
+    """Импортирует все уникальные курсы из JSON-файлов в courses/."""
+    organization_id = UUID("01a26674-a841-71cd-b081-f7cfa8d9fa10")
+    creator_id = UUID("01a26674-9c36-7035-bb8a-36184ef652ea")
 
-    """Запускает сценарий модуля и связывает подготовку данных с основным действием."""
-    async with session_factory() as session:
-        # Укажите реальный UUID создателя (можно взять из JSON или передать)
-        organization_id = UUID("4a616d30-ace3-4052-8491-138c6fa23b82")
-        creator_id = UUID("2c1f1ba0-e019-42e5-97a7-0f9981e22a26")
-        loaded_courses: list[Course] = []
+    course_files = sorted(COURSES_DIR.glob("*.json"))
+    if not course_files:
+        raise FileNotFoundError(f"В папке {COURSES_DIR} не найдено JSON-файлов")
 
-        for course_file in COURSE_JSON_FILES:
-            course = await load_course_from_json_file(
-                str(course_file), creator_id, session, organization_id
-            )
-            loaded_courses.append(course)
-            print(f"✅ Курс '{course.title}' успешно загружен (ID: {course.id})")
+    imported_ids: set[UUID] = set()
+    imported_count = 0
+    skipped_count = 0
 
-        print(f"🎉 Всего загружено курсов: {len(loaded_courses)}")
+    for course_file in course_files:
+        with course_file.open(encoding="utf-8") as file:
+            json_data = json.load(file)
+
+        course_data = json_data.get("course") if isinstance(json_data, dict) else None
+        if not isinstance(course_data, dict):
+            print(f"⏭️ Пропуск {course_file.name}: файл не содержит объект course")
+            skipped_count += 1
+            continue
+
+        course_id = UUID(course_data["id"]) if course_data.get("id") else None
+        if course_id is not None and course_id in imported_ids:
+            print(f"⏭️ Пропуск {course_file.name}: курс {course_id} уже импортирован")
+            skipped_count += 1
+            continue
+
+        course = load_course_from_dict(json_data, creator_id, organization_id)
+        async with session_factory() as session:
+            try:
+                await save_course_to_db(session, course)
+            except Exception:
+                await session.rollback()
+                raise
+
+        imported_ids.add(course.id)
+        imported_count += 1
+        print(f"✅ Курс '{course.title}' успешно загружен (ID: {course.id})")
+
+    print(f"🎉 Загружено курсов: {imported_count}; пропущено файлов: {skipped_count}")
 
 
 if __name__ == "__main__":

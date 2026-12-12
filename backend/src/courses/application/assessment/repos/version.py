@@ -19,3 +19,9 @@ class VersionRepository(Repository[AssignmentVersion], Protocol):
         assignment_id: UUID,
         course_version: int,
     ) -> AssignmentVersion | None: ...
+
+    async def read_for_course(
+        self,
+        version_id: UUID,
+        course_id: UUID,
+    ) -> AssignmentVersion | None: ...

@@ -3,7 +3,7 @@ from typing import Any
 from datetime import datetime
 from enum import StrEnum
 
-from ddf.infra.database.sqlalchemy.base import Base, EntityMixin
+from ddf.infra.database.sqlalchemy import Base, EntityMixin
 from sqlalchemy import TEXT, DateTime, Enum, UniqueConstraint, select, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert

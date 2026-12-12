@@ -1,5 +1,6 @@
 // Страница отдельного урока с навигацией по курсу и блочным редактором контента
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   CourseNavigationTree,
   ContentBlocks,
@@ -20,7 +21,7 @@ import {
 } from '@/features/edit-lesson-content';
 import type { RawApiRecord } from '@/shared/api';
 import { SectionTop } from '@/shared/ui/section-top';
-import { useGoBack, useUiLayoutStore } from '@/shared/lib/ui-layout';
+import { useUiLayoutStore } from '@/shared/lib/ui-layout';
 import { useTheorySessionTracker } from '@/features/track-theory-time';
 import { draftKey, useEditorDraftStore } from '@/features/edit-course-draft';
 
@@ -126,11 +127,6 @@ export function LessonPage({
     !hasContent;
 
   const shouldTrackTheorySession = !isCourseEditMode && activeTab === 'theory';
-  const goBack = useGoBack({
-    fallbackPath: isCourseEditMode
-      ? `/course/${selectedCourse.id}/edit/block/${selectedBlock.id}`
-      : `/course/${selectedCourse.id}/block/${selectedBlock.id}`,
-  });
 
   useTheorySessionTracker(selectedLesson.id, {
     enabled: shouldTrackTheorySession,
@@ -185,20 +181,20 @@ export function LessonPage({
 
   return (
     <section
-      className={`container section lesson-view tw:relative tw:z-[1] tw:w-[min(1360px,_96vw)] tw:max-w-[100%] tw:mt-[8px] tw:m-[0_auto] tw:[&.is-course-edit-layout]:w-[min(1720px,_98vw)] tw:[&.is-learning-layout]:w-[min(1600px,_98vw)] tw:[--muted:#4f493f] tw:[--eyebrow:#3d4a61] tw:[--ink-accent:#564556] tw:[--info-text:#3d4a61] tw:[--glass-bg:rgba(250,_247,_241,_0.74)] tw:[--glass-bg-strong:rgba(252,_250,_246,_0.92)] tw:[--glass-blur:18px] tw:[--glass-backdrop:blur(var(--glass-blur))_saturate(140%)] tw:[--glass-fallback-bg:rgba(243,_239,_231,_0.94)] tw:dark:[--muted:#c4b9a7] tw:dark:[--eyebrow:#a0c4ff] tw:dark:[--ink-accent:#dfd2bf] tw:dark:[--info-text:#b7ab99] tw:dark:[--glass-bg:rgba(34,_34,_34,_0.74)] tw:dark:[--glass-bg-strong:rgba(44,_44,_44,_0.92)] tw:dark:[--glass-fallback-bg:rgba(31,_31,_31,_0.96)] tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)] tw:[&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg)] tw:no-backdrop-filter:[&_.glass-card]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[&_.glass-card]:[background:var(--glass-fallback-bg)] tw:[&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:var(--glass-backdrop)] tw:[&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&_.glass-card::after]:[content:none] ${
+      className={`container section lesson-view tw:relative tw:z-[1] tw:w-[min(1360px,_96vw)] tw:max-w-[100%] tw:mt-[8px] tw:m-[0_auto] tw:[&.is-course-edit-layout]:w-[min(1720px,_98vw)] tw:[&.is-learning-layout]:w-[min(1600px,_98vw)] tw:[--muted:#4f493f] tw:[--ink-accent:#564556] tw:[--glass-bg:rgba(250,_247,_241,_0.74)] tw:[--glass-bg-strong:rgba(252,_250,_246,_0.92)] tw:[--glass-blur:18px] tw:[--glass-backdrop:blur(var(--glass-blur))_saturate(140%)] tw:[--glass-fallback-bg:rgba(243,_239,_231,_0.94)] tw:dark:[--muted:#c4b9a7] tw:dark:[--eyebrow:#a0c4ff] tw:dark:[--ink-accent:#dfd2bf] tw:dark:[--info-text:#b7ab99] tw:dark:[--glass-bg:rgba(34,_34,_34,_0.74)] tw:dark:[--glass-bg-strong:rgba(44,_44,_44,_0.92)] tw:dark:[--glass-fallback-bg:rgba(31,_31,_31,_0.96)] tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)] tw:[&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg)] tw:no-backdrop-filter:[&_.glass-card]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[&_.glass-card]:[background:var(--glass-fallback-bg)] tw:[&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:var(--glass-backdrop)] tw:[&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&_.glass-card::after]:[content:none] ${
         isCourseEditMode ? 'is-course-edit-layout' : 'is-learning-layout'
       }`}
     >
       <SectionTop label="Урок" title={selectedLesson.title} />
-      <button
-        type="button"
+      <Link
+        to={`/course/${selectedCourse.id}/edit/block/${selectedBlock.id}`}
+        replace
         className="btn btn-outline back-btn tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[0] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:m-[0] tw:w-[44px] tw:h-[44px] tw:text-[0.96rem] tw:leading-[1.45] tw:absolute tw:top-[18px] tw:right-[0] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
-        onClick={goBack}
         aria-label="Назад к блоку"
         title="Назад к блоку"
       >
         &lt;
-      </button>
+      </Link>
       <LessonChatWorkspace
         className={
           isCourseEditMode ? 'is-course-edit-layout' : 'is-learning-layout'

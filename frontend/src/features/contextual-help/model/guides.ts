@@ -7,8 +7,11 @@ export interface HelpStep {
   reveal?: string | string[];
   revealAlways?: boolean;
   anchor?: string;
-  placement?: 'below-end' | 'right-start';
+  placement?: 'below-end' | 'right-start' | 'inside-bottom-end';
+  preferredWidth?: number;
   optional?: boolean;
+  scrollTarget?: boolean;
+  dragDemo?: boolean;
   /** Только эти элементы доступны для действий пользователя во время шага. */
   interactive?: string;
 }
@@ -22,7 +25,7 @@ export const helpGuides = {
     steps: [
       {
         title: 'Настройте главное меню',
-        text: 'Слева находятся основные разделы платформы. Стрелка рядом с логотипом сворачивает меню до значков и освобождает место. Нажмите её ещё раз, чтобы вернуть подписи. На узком экране меню уже показано значками.',
+        text: 'Нажмите стрелку у логотипа, чтобы свернуть меню слева. Нажмите ещё раз, чтобы вернуть подписи. На телефоне меню сразу показано значками.',
         target:
           '.main-navigation [data-help="toggle-navigation"], .main-navigation',
         reveal:
@@ -34,51 +37,51 @@ export const helpGuides = {
       },
       {
         title: 'Выберите удобную тему',
-        text: 'Эта кнопка переключает светлую и тёмную тему. Попробуйте обе и оставьте удобную — выбор сохранится в этом браузере.',
+        text: 'Нажмите значок солнца, чтобы сменить тему. Платформа запомнит ваш выбор в этом браузере.',
         target: '.header [data-help="toggle-theme"]',
         interactive: '.header [data-help="toggle-theme"]',
         placement: 'below-end',
       },
       {
         title: 'Оставьте обратную связь',
-        text: 'Через «Обратную связь» можно оценить платформу, сообщить о проблеме или предложить улучшение. Кнопка доступна из любого раздела.',
+        text: 'Нажмите «Обратная связь», чтобы оценить платформу, сообщить о проблеме или предложить улучшение.',
         target: '.header [data-help="feedback"]',
         interactive: '.header [data-help="feedback"], .feedback-modal',
         placement: 'below-end',
       },
       {
         title: 'Профиль',
-        text: 'Здесь находятся данные аккаунта: имя, никнейм, почта и аватар. В профиле также можно вернуться к активному курсу.',
+        text: 'Откройте профиль, чтобы посмотреть данные аккаунта или изменить имя, никнейм и аватар.',
         target: '.main-navigation a[href="/profile"]',
         optional: true,
       },
       {
         title: 'Курсы',
-        text: 'Каталог готовых программ. Выбирайте тему и уровень, открывайте описание курса и переходите к обучению.',
+        text: 'Выберите тему и уровень в каталоге. Откройте описание курса, чтобы начать обучение.',
         target: '.main-navigation a[href="/courses"]',
         optional: true,
       },
       {
         title: 'Мои курсы',
-        text: 'Здесь собраны ваши программы и курсы, к которым вы присоединились. Открывайте их, чтобы продолжить обучение с сохранённого места.',
+        text: 'Здесь собраны ваши программы и курсы, к которым вы присоединились. Откройте курс, чтобы продолжить с сохранённого места.',
         target: '.main-navigation a[href="/my-courses"]',
         optional: true,
       },
       {
         title: 'Drag & Drop курс',
-        text: 'Конструктор курса из ваших файлов: добавляйте материалы на холст, объединяйте их в уроки и модули и проверяйте структуру перед сборкой.',
+        text: 'Добавьте файлы на холст и объедините их в уроки и модули. Перед сборкой проверьте структуру курса.',
         target: '.main-navigation a[href="/drag-and-drop-course"]',
         optional: true,
       },
       {
         title: 'Создать курс',
-        text: 'Чат-конструктор помогает собрать программу с ИИ. Опишите тему и цель, ответьте на уточнения и подтвердите описание перед генерацией.',
+        text: 'Опишите тему и цель курса в чате с ИИ. Ответьте на вопросы и подтвердите описание, чтобы запустить генерацию.',
         target: '.main-navigation a[href="/creator"]',
         optional: true,
       },
       {
         title: 'Быстрый старт',
-        text: 'Здесь можно повторить это знакомство и отдельно попробовать учебный чат, дерево курса, теорию, вопросы и практику. Выбирайте нужный урок в любое время.',
+        text: 'Откройте «Быстрый старт», чтобы повторить знакомство или попробовать теорию, учебный чат, вопросы и практику.',
         target: '.main-navigation a[href="/quick-start"]',
       },
     ],
@@ -255,39 +258,78 @@ export const helpGuides = {
     ],
   },
   dnd: {
-    label: 'Drag & Drop',
+    label: 'Конструктор курса',
     steps: [
       {
         title: 'Подготовьте курс',
-        text: 'Здесь задаются название, описание и сложность курса. Нажмите «Дальше» — мы откроем учебный холст. Заполнять форму и создавать курс для знакомства не нужно.',
+        text: 'Задайте название, описание и сложность курса. На полотне можно написать урок с нуля или загрузить документ. Дальше мы покажем работу на учебном примере. Когда вы закроете обучение, вернётся ваш черновик.',
         target: '.dnd-start-form, .dnd-topbar',
+        action: '[data-help-dnd-end]',
         waitForTarget: true,
       },
       {
-        title: 'Загрузите материалы',
-        text: 'Это учебный холст с примерами. В рабочем конструкторе документы можно загрузить через палитру или перетащить на холст. Ваш черновик останется без изменений.',
-        target: '.dnd-palette',
-        action: '[data-help-dnd-start]',
-        reveal: [
-          '.dnd-topbar [data-help="canvas-mode"][aria-pressed="false"]',
-          '.dnd-topbar-palette[aria-pressed="false"]',
-        ],
-        waitForTarget: true,
+        title: 'Загрузите материал',
+        text: 'В рабочем курсе нажмите «Загрузить материал» или перетащите файл с компьютера на полотно. На карточке материала видно, когда он готов к использованию в уроке.',
+        target: '[data-help="dnd-upload-material"]',
+        placement: 'below-end',
+        action: '[data-help-dnd-action="materials"]',
+        scrollTarget: true,
       },
       {
-        title: 'Соберите первый урок',
-        text: 'Перетащите материалы в зону нового урока. Уроки объединяются в модули. Клик по карточке открывает её настройки в инспекторе.',
-        target: '.react-flow',
+        title: 'Соберите урок',
+        text: 'Перетащите готовый материал на другой и отпустите. В форме задайте название и порядок материалов. Если хотите написать урок сами, нажмите «Урок с нуля» на полотне.',
+        target: '.dnd-create-lesson',
+        action: '[data-help-dnd-action="lesson"]',
+        interactive: '.dnd-create-lesson li[draggable="true"]',
+        dragDemo: true,
+        preferredWidth: 350,
       },
       {
-        title: 'Проверьте структуру',
-        text: 'Откройте настройки узла, проверьте названия и связи. Кнопка «Проверить» помогает найти незавершённые части перед сборкой курса.',
-        target: '.dnd-inspector',
-        reveal: [
-          '.dnd-topbar [aria-label="Настройки курса"]',
-          '.dnd-mobile-menu-trigger[aria-expanded="false"]',
-          '[role="menu"] button',
-        ],
+        title: 'Соберите модуль',
+        text: 'Перетащите свободный урок на другой и отпустите. В форме назовите модуль и задайте порядок уроков. Из одного урока модуль можно создать через его меню.',
+        target: '.dnd-create-module',
+        action: '[data-help-dnd-action="module"]',
+        dragDemo: true,
+        preferredWidth: 350,
+      },
+      {
+        title: 'Перемещайтесь по полотну',
+        text: 'Попробуйте сдвинуть полотно за пустое место и переставить модуль за шапку. Порядок курса при этом сохраняется. Масштаб и мини-карта доступны справа внизу.',
+        target: '[data-help="dnd-zoom"]',
+        action: '[data-help-dnd-action="workspace"]',
+        interactive:
+          '.dnd-canvas .react-flow__pane, .dnd-canvas .dnd-module-head, [data-help="dnd-zoom"], .dnd-minimap',
+      },
+      {
+        title: 'Перенесите урок',
+        text: 'Перетащите урок в другой модуль или между уроками. Чтобы вынести урок из модуля, отпустите его на свободном месте полотна. Проверьте назначение и подтвердите перенос. «Отмена» вернёт карточку на прежнее место.',
+        target: '.dnd-confirm-dialog',
+        action: '[data-help-dnd-action="move"]',
+      },
+      {
+        title: 'Откройте редактор урока',
+        text: 'В меню карточки выберите «Редактировать контент», чтобы изменить описание или блоки, или «Посмотреть урок», чтобы открыть предпросмотр. Через «Загрузить материал» можно добавить файл прямо в конец урока. Редактор можно растянуть за верхний или левый край и за верхний левый угол.',
+        target: '.dnd-lesson-editor',
+        action: '[data-help-dnd-action="editor"]',
+        interactive:
+          '.dnd-lesson-editor [data-help="dnd-editor-resize"], .dnd-lesson-editor .lesson-editor-block-select',
+      },
+      {
+        title: 'Посмотрите ИИ-редактор блока',
+        text: 'На примере открыт чат для выбранного блока. В рабочем курсе откройте нужный блок, нажмите «ИИ-редактор» и опишите правку. Предложение можно применить или отклонить.',
+        target:
+          '.dnd-lesson-editor .lesson-ai-composer .ai-chat-composer-field',
+        anchor: '.dnd-lesson-editor',
+        placement: 'inside-bottom-end',
+        preferredWidth: 380,
+        action: '[data-help-dnd-action="ai"]',
+      },
+      {
+        title: 'Проверьте порядок курса',
+        text: 'В «Порядке курса» переставляйте модули в той последовательности, которую увидят учащиеся. Затем воспользуйтесь просмотром курса и кнопкой «Завершить» в верхней панели. Нажмите «Готово», чтобы вернуться к своему черновику.',
+        target: '.dnd-course-order',
+        preferredWidth: 380,
+        action: '[data-help-dnd-action="order"]',
       },
     ],
   },
@@ -312,16 +354,16 @@ export const helpGuides = {
       {
         title: 'Ваш профиль',
         text: 'Здесь находятся данные аккаунта. Нажмите «Редактировать профиль», чтобы изменить никнейм, ФИО или аватар.',
-        target: '.profile-edit-card [data-help="profile-edit"]',
-        anchor: '.profile-sidebar',
+        target: '.profile-user-card [data-help="profile-edit"]',
+        anchor: '.profile-user-card',
       },
       {
         title: 'Редактирование профиля',
         text: 'Откройте редактирование кнопкой в карточке. «Сохранить» применяет данные, «Отмена» возвращает просмотр. Подсказка не меняет ваши данные.',
         target: '.profile-edit-card form',
         interactive: '.profile-edit-card form',
-        action: '.profile-edit-card [data-help="profile-edit"]',
-        anchor: '.profile-sidebar',
+        action: '.profile-user-card [data-help="profile-edit"]',
+        anchor: '.profile-user-card',
         waitForTarget: true,
       },
     ],

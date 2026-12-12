@@ -1,12 +1,13 @@
 from datetime import datetime, timedelta
 
+from ddf.domain.exceptions import InvalidStateError
 from pydantic import ValidationError
 
 from src.courses.application.assessment.dtos.version import VersionRules
 from src.courses.application.catalog.dtos.course import AssignmentSettingsDTO
 from src.courses.domain.assessment.entities import AssignmentVersion
 from src.courses.domain.assessment.enums import AssignmentType
-from src.shared.domain.exceptions import InternalServerError, InvalidStateError
+from src.shared.domain.exceptions import InternalServerError
 
 
 def require_assignment_type_enabled(
