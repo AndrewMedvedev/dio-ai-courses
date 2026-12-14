@@ -1,19 +1,24 @@
+import base64
 import json
-from secrets import choice
+import secrets
 from uuid import UUID
 
 from ddf.application.exceptions import NotFoundError
 from pydantic import BaseModel, JsonValue
 
-from src.courses.ai.prompts.practice.assignment import (
-    CHECK_DETAILED_ANSWER,
-    CHECK_MULTIPLE_CHOICE,
-    CHECK_PRACTICE,
-    CREATE_DETAILED_ANSWER,
-    CREATE_MULTIPLE_CHOICE,
-    CREATE_PRACTICE,
-    GENERATION_RULES,
-    REVIEW_RULES,
+from src.courses.ai.prompts.practice.file_upload import (
+    FILE_UPLOAD_PROMPT,
+    PRACTICE_FILE_CHECKER_PROMPT,
+)
+from src.courses.ai.prompts.practice.testing import (
+    KNOWLEDGE_CONFIG,
+    TEST_CHECKER_PROMPT,
+)
+from src.courses.application.assessment.dtos.answer import (
+    DetailedAnswerAnswer,
+    FilePracticeAnswer,
+    MultipleChoiceAnswer,
+    SubmitAnswers,
 )
 from src.courses.application.assessment.dtos.evaluation import CreateEvaluationDTO
 from src.courses.application.assessment.dtos.version import (
@@ -23,9 +28,16 @@ from src.courses.application.assessment.dtos.version import (
     PracticeContent,
     VersionRules,
 )
+from src.courses.application.assessment.services import (
+    evaluate_multiple_choice,
+    validate_question_indices,
+)
 from src.courses.application.catalog.repos import BasicCourseRepository
-from src.courses.domain.assessment.enums import AssignmentType, EvaluationResult
-from src.courses.domain.catalog.vo import TestType
+from src.courses.domain.assessment.enums import (
+    AssignmentType,
+    TestType,
+)
+from src.courses.infra.assessment.external_apis import download_file
 from src.courses.infra.services import course_client
 from src.llm_service import LLMTextService
 from src.llm_service.output import ToolOutputStrategy
@@ -35,87 +47,112 @@ async def generate(
     unit_repo: BasicCourseRepository,
     unit_id: UUID,
     assignment_type: AssignmentType,
-    *,
-    test_type: TestType | None = None,
+    materials: str | None = None,
 ) -> CreateAssignmentContent:
-    if assignment_type == AssignmentType.PRACTICE and test_type is not None:
-        raise ValueError("Формат теста нельзя указать для практики")
-
     context = await unit_repo.read_assignment_context(unit_id)
     if context is None:
         raise NotFoundError("Учебный юнит не найден")
-
-    if assignment_type == AssignmentType.PRACTICE:
-        return await _invoke(PracticeContent, GENERATION_RULES, CREATE_PRACTICE, context)
-
-    selected = test_type if test_type is not None else choice(tuple(TestType))
-    if selected == TestType.MULTIPLE_CHOICE:
+    payload: dict[str, JsonValue] = {
+        "context": context,
+        "materials": (materials or "").strip() or None,
+    }
+    if assignment_type != AssignmentType.TEST:
         return await _invoke(
-            MultipleChoiceTestContent,
-            GENERATION_RULES,
-            CREATE_MULTIPLE_CHOICE,
-            context,
+            schema=PracticeContent,
+            system_prompt=FILE_UPLOAD_PROMPT,
+            payload=payload,
         )
 
+    test_type = secrets.choice(tuple(TestType))
+    config = KNOWLEDGE_CONFIG[test_type]
+
     return await _invoke(
-        DetailedAnswerTestContent,
-        GENERATION_RULES,
-        CREATE_DETAILED_ANSWER,
-        context,
+        schema=config["response_format"],
+        system_prompt=config["system_prompt"],
+        payload=payload,
     )
 
 
 async def evaluate(
     content: CreateAssignmentContent,
-    answers: dict[str, JsonValue],
+    answers: SubmitAnswers,
     rules: VersionRules,
 ) -> CreateEvaluationDTO:
     if rules.min_score > rules.max_score:
         raise ValueError("Проходной балл превышает максимальный")
 
-    match content:
-        case PracticeContent():
-            prompt = CHECK_PRACTICE
-        case MultipleChoiceTestContent():
-            prompt = CHECK_MULTIPLE_CHOICE
-        case DetailedAnswerTestContent():
-            prompt = CHECK_DETAILED_ANSWER
+    payload: dict[str, JsonValue] = {
+        "assignment": content.model_dump(mode="json"),
+        "min_score": rules.min_score,
+        "max_score": rules.max_score,
+    }
 
-    review = await _invoke(
-        CreateEvaluationDTO,
-        REVIEW_RULES,
-        prompt,
-        {
-            "assignment": content.model_dump(mode="json"),
-            "answers": answers,
-            "min_score": rules.min_score,
-            "max_score": rules.max_score,
-        },
-    )
+    match content, answers:
+        case MultipleChoiceTestContent(), MultipleChoiceAnswer():
+            return evaluate_multiple_choice(content, answers, rules)
 
-    review.result = (
-        EvaluationResult.PASSED if review.score >= rules.min_score else EvaluationResult.FAILED
-    )
+        case DetailedAnswerTestContent(), DetailedAnswerAnswer():
+            validate_question_indices(
+                [item.question_index for item in answers.responses],
+                len(content.questions),
+            )
+
+            payload["answer"] = answers.model_dump(mode="json")
+
+            review = await _invoke(
+                schema=CreateEvaluationDTO,
+                system_prompt=TEST_CHECKER_PROMPT,
+                payload=payload,
+            )
+
+        case PracticeContent(), FilePracticeAnswer():
+            if not content.evaluation_criteria:
+                raise ValueError("Не указаны критерии оценки практики")
+
+            file = await download_file(answers.stored_object_id)
+
+            if not file:
+                raise ValueError("Файл практической работы пуст")
+            payload["answer"] = base64.b64encode(file).decode("ascii")
+            review = await _invoke(
+                schema=CreateEvaluationDTO,
+                system_prompt=PRACTICE_FILE_CHECKER_PROMPT,
+                payload=payload,
+            )
+
+        case _:
+            raise ValueError("Тип ответа не соответствует типу задания")
+
+    if review.score > rules.max_score:
+        raise ValueError("Оценка превышает максимальный балл")
+
+    review.mark_result(rules.min_score)
     return review
 
 
 async def _invoke[T: BaseModel](
+    *,
     schema: type[T],
-    rules: str,
-    prompt: str,
+    system_prompt: str,
     payload: dict[str, JsonValue],
 ) -> T:
     service = LLMTextService(
         client=course_client,
-        system_prompt=f"{rules}\n\n{prompt}",
+        system_prompt=system_prompt,
         output_strategy=ToolOutputStrategy(schema),
     )
+
     response = await service.invoke(
         messages=[
             {
                 "role": "user",
-                "content": json.dumps(payload, ensure_ascii=False, allow_nan=False),
+                "content": json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                    allow_nan=False,
+                ),
             }
         ]
     )
+
     return schema.model_validate(response.output)

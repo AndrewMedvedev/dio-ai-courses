@@ -18,9 +18,9 @@ class LessonTheorySessionOrm(Base, EntityMixin):
 
     __table_args__ = (
         Index(
-            "ix_lesson_theory_sessions_lesson_user_created_at_id",
+            "ix_lesson_theory_sessions_lesson_member_created_at_id",
             "lesson_id",
-            "user_id",
+            "member_id",
             "created_at",
         ),
         CheckConstraint(
@@ -37,7 +37,7 @@ class LessonTheorySessionOrm(Base, EntityMixin):
         ForeignKey("lessons.id", ondelete="CASCADE"),
         nullable=False,
     )
-    user_id: Mapped[UUID]
+    member_id: Mapped[UUID]
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     active_time_seconds: Mapped[int] = mapped_column(default=0)
     max_scroll_depth_percent: Mapped[int] = mapped_column(default=0)
@@ -46,7 +46,7 @@ class LessonTheorySessionOrm(Base, EntityMixin):
 class CourseProgressOrm(Base, EntityMixin):
     __tablename__ = "course_progress"
 
-    user_id: Mapped[UUID]
+    member_id: Mapped[UUID]
     progress_percent: Mapped[float] = mapped_column(Float, default=0)
     course_id: Mapped[UUID] = mapped_column(
         ForeignKey("courses.id", ondelete="CASCADE"),
@@ -62,7 +62,7 @@ class CourseProgressOrm(Base, EntityMixin):
     )
 
     __table_args__ = (
-        UniqueConstraint("user_id", "course_id", name="uq_course_progress_user_course"),
+        UniqueConstraint("member_id", "course_id", name="uq_course_progress_member_course"),
         Index(
             "ix_course_progress_course_created_at_id",
             "course_id",

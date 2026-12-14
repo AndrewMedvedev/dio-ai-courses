@@ -13,7 +13,7 @@ from taskiq_cancellation import CancellationType
 
 from src.core.tkq import cancellation_backend, taskiq_broker
 from src.courses.ai.helper import invoke_or_resume
-from src.courses.ai.schemas.contexts import Context, CourseGenerationContext, GenerationContext
+from src.courses.ai.schemas.contexts import Context, GenerationContext
 from src.courses.api.dependencies.agents import CourseAgentDep, LessonAgentDep, ModuleAgentDep
 from src.courses.api.dependencies.repos import (
     GenerationSessionRepoDep,
@@ -114,7 +114,7 @@ async def generation_lifecycle(
 )
 @cancellation_backend.cancellable(cancellation_type=CancellationType.EDGE)
 async def generate_course(
-    context: CourseGenerationContext,
+    context: GenerationContext,
     agent: CourseAgentDep,
     taskiq_context: TaskiqContextDep,
     repo: GenerationSessionRepoDep,
@@ -127,7 +127,6 @@ async def generate_course(
                 "generation_context": Context.model_validate(
                     context.model_dump(exclude={"settings"})
                 ),
-                "course_configuration": context.settings.model_dump(mode="json"),
             },
             "config": RunnableConfig(
                 configurable={

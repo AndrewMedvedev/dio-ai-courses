@@ -22,7 +22,6 @@ from src.courses.api.dependencies.services import get_identity_id
 from src.courses.application.conversations.dtos import (
     ChatDTO,
     EditorChatDTO,
-    MentorChatDTO,
 )
 from src.courses.domain.permissions.courses import READ, UPDATE
 from src.iam.dependencies.identity import CurrentIdentity
@@ -89,7 +88,7 @@ async def chat_with_editor(
 )
 async def chat_with_mentor(
     uid: UUID,
-    request: MentorChatDTO,
+    request: ChatDTO,
     agent: MentorAgentDep,
     identity: CurrentIdentity,
 ) -> ChatDTO:

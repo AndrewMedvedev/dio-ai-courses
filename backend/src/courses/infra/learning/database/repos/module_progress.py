@@ -14,13 +14,13 @@ class SqlModuleProgressRepository(SqlAlchemyRepository[ModuleProgress, ModulePro
     model = ModuleProgressOrm
     data_mapper = ModuleProgressMapper
 
-    async def get_by_user(self, user_id: UUID, resource_id: UUID) -> ModuleProgress | None:
+    async def get_by_member(self, member_id: UUID, resource_id: UUID) -> ModuleProgress | None:
         stmt = (
             select(self.model)
             .join(self.model.course_progress)
             .join(ModuleOrm, ModuleOrm.id == self.model.module_id)
             .where(
-                CourseProgressOrm.user_id == user_id,
+                CourseProgressOrm.member_id == member_id,
                 CourseProgressOrm.course_id == ModuleOrm.course_id,
                 self.model.module_id == resource_id,
                 CourseProgressOrm.deleted_at.is_(None),
@@ -32,10 +32,10 @@ class SqlModuleProgressRepository(SqlAlchemyRepository[ModuleProgress, ModulePro
         model = result.scalar_one_or_none()
         return None if model is None else self.data_mapper.from_model(model)
 
-    async def exist_by_user(self, user_id: UUID, resource_id: UUID) -> bool:
+    async def exist_by_member(self, member_id: UUID, resource_id: UUID) -> bool:
         stmt = select(
             exists().where(
-                self.model.course_progress.has(user_id=user_id),
+                self.model.course_progress.has(member_id=member_id),
                 self.model.module_id == resource_id,
             )
         )

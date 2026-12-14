@@ -20,13 +20,7 @@ class CourseCompletionPolicy(StrEnum):
     CUSTOM = auto()
 
 
-class AssignmentCreationPolicy(StrEnum):
-    AI_ONLY = auto()
-    TEACHER_ONLY = auto()
-    HYBRID = auto()
-
-
-class AssignmentEvaluationPolicy(StrEnum):
+class AssignmentPolicy(StrEnum):
     AI_ONLY = auto()
     TEACHER_ONLY = auto()
     HYBRID = auto()

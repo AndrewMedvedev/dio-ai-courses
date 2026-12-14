@@ -21,11 +21,11 @@ from src.courses.application.catalog.dtos.lesson import (
     MoveLessonDTO,
     UpdateLessonDTO,
 )
-from src.courses.application.catalog.enums import NavigationPolicy
 from src.courses.application.catalog.repos import LessonRepository
+from src.courses.application.learning.access import require_lesson_navigation
 from src.courses.domain.catalog.entities import Lesson
 from src.courses.domain.catalog.ranking import rank_between
-from src.courses.domain.enrollment.vo import MemberRole
+from src.courses.domain.enrollment.entities import Member
 from src.iam.dependencies import CurrentIdentity
 from src.shared.dependencies import DBSession, EventDispatcherDep
 from src.shared.domain.exceptions import ForbiddenError
@@ -196,43 +196,40 @@ LessonCrudDep = Annotated[
 ]
 
 
-async def require_lesson_access(
+async def require_lesson_member(
     uid: UUID,
     identity: CurrentIdentity,
     lesson_repo: LessonRepoDep,
-    course_repo: CourseRepoDep,
-    lesson_progress_repo: LessonProgressRepoDep,
     member_repo: MemberRepoDep,
-) -> None:
+) -> Member:
     ownership = await lesson_repo.read_course_ownership(uid)
     if ownership is None:
         raise NotFoundError("Lesson not found")
+
     course_id, _, _ = ownership
+    member = await member_repo.read_with_course_id(
+        user_id=identity.id,
+        course_id=course_id,
+    )
+    if member is None:
+        raise ForbiddenError
+    return member
 
-    role = await member_repo.read_role(identity.id, course_id)
-    if role in (MemberRole.TEACHER, MemberRole.MODERATOR):
-        return
 
-    settings = await course_repo.read_course_settings(course_id)
-    if settings.navigation_policy == NavigationPolicy.FREE:
-        return
+RequireLessonMemberDep = Annotated[Member, Depends(require_lesson_member)]
 
-    previous_id = await lesson_repo.read_previous_lesson_id(course_id, uid)
-    if previous_id is None:
-        return  # Первый урок курса доступен при любом порядке прохождения.
 
-    previous = await lesson_progress_repo.get_by_user(identity.id, previous_id)
-    if previous is None:
-        raise ForbiddenError("Start the previous lesson first")
-
-    if settings.navigation_policy == NavigationPolicy.SEQUENTIAL:
-        return
-
-    if previous.theory_completed_at is None:
-        raise ForbiddenError("Complete the theory of the previous lesson first")
-
-    assignment_settings = await course_repo.read_assignment_settings(course_id)
-    if assignment_settings.practice_enabled and previous.practice_completed_at is None:
-        raise ForbiddenError("Complete the practice of the previous lesson first")
-    if assignment_settings.tests_enabled and previous.test_completed_at is None:
-        raise ForbiddenError("Complete the test of the previous lesson first")
+async def require_lesson_access(
+    uid: UUID,
+    member: RequireLessonMemberDep,
+    lesson_repo: LessonRepoDep,
+    course_repo: CourseRepoDep,
+    lesson_progress_repo: LessonProgressRepoDep,
+) -> None:
+    await require_lesson_navigation(
+        lesson_id=uid,
+        member=member,
+        lesson_repo=lesson_repo,
+        course_repo=course_repo,
+        progress_repo=lesson_progress_repo,
+    )

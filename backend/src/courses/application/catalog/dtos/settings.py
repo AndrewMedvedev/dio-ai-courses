@@ -5,8 +5,7 @@ from pydantic.alias_generators import to_camel
 from pydantic.json_schema import SkipJsonSchema
 
 from src.courses.application.catalog.enums import (
-    AssignmentCreationPolicy,
-    AssignmentEvaluationPolicy,
+    AssignmentPolicy,
     CourseCompletionPolicy,
     CourseVisibility,
     NavigationPolicy,
@@ -31,8 +30,8 @@ class AssignmentSettingsDTO(BaseModel):
         alias_generator=to_camel,
         from_attributes=True,
     )
-    creation_policy: AssignmentCreationPolicy = AssignmentCreationPolicy.TEACHER_ONLY
-    evaluation_policy: AssignmentEvaluationPolicy = AssignmentEvaluationPolicy.TEACHER_ONLY
+    creation_policy: AssignmentPolicy = AssignmentPolicy.TEACHER_ONLY
+    evaluation_policy: AssignmentPolicy = AssignmentPolicy.TEACHER_ONLY
     auto_generate_missing: StrictBool = False
     practice_enabled: StrictBool = True
     tests_enabled: StrictBool = True
@@ -60,8 +59,8 @@ class CourseSettingsUpdateDTO(SettingsUpdateDTO):
 
 
 class AssignmentSettingsUpdateDTO(SettingsUpdateDTO):
-    creation_policy: AssignmentCreationPolicy | SkipJsonSchema[None] = None
-    evaluation_policy: AssignmentEvaluationPolicy | SkipJsonSchema[None] = None
+    creation_policy: AssignmentPolicy | SkipJsonSchema[None] = None
+    evaluation_policy: AssignmentPolicy | SkipJsonSchema[None] = None
     auto_generate_missing: StrictBool | SkipJsonSchema[None] = None
     practice_enabled: StrictBool | SkipJsonSchema[None] = None
     tests_enabled: StrictBool | SkipJsonSchema[None] = None

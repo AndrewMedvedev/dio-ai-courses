@@ -8,7 +8,7 @@ from src.courses.application.assessment.dtos.attempt import (
     MyAttemptHistory,
     ReadAttemptBasicInfoDTO,
 )
-from src.courses.application.catalog.enums import AssignmentEvaluationPolicy
+from src.courses.application.catalog.enums import AssignmentPolicy
 from src.courses.domain.assessment.entities import AssignmentAttempt
 from src.courses.domain.assessment.enums import (
     AssignmentStatus,
@@ -53,12 +53,12 @@ def _has_completed_review(examiner: ExaminerType) -> ColumnElement[bool]:
 def _needs_teacher_review() -> ColumnElement[bool]:
     policy = func.coalesce(
         CourseOrm.assignment_settings["evaluation_policy"].astext,
-        AssignmentEvaluationPolicy.TEACHER_ONLY.value,
+        AssignmentPolicy.TEACHER_ONLY.value,
     )
 
-    teacher_only = policy == AssignmentEvaluationPolicy.TEACHER_ONLY.value
+    teacher_only = policy == AssignmentPolicy.TEACHER_ONLY.value
     hybrid_ready = and_(
-        policy == AssignmentEvaluationPolicy.HYBRID.value,
+        policy == AssignmentPolicy.HYBRID.value,
         _has_completed_review(ExaminerType.AI),
     )
 

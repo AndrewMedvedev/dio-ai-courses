@@ -1,5 +1,6 @@
-from typing import Annotated, Any
+from typing import Annotated
 
+from dataclasses import dataclass
 from secrets import choice
 from uuid import UUID
 
@@ -8,15 +9,23 @@ from ddf.application.events import EventDispatcher
 from ddf.application.utils import NotFoundError, get_or_raise_not_found
 from ddf.domain.exceptions import InvalidStateError
 from fastapi import Depends
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.courses.api.dependencies.repos import AttemptRepoDep, MemberRepoDep, UnitRepoDep
+from src.courses.api.dependencies.repos import (
+    AssignmentRepoDep,
+    AttemptRepoDep,
+    CourseRepoDep,
+    LessonProgressRepoDep,
+    LessonRepoDep,
+    MemberRepoDep,
+    UnitRepoDep,
+    VersionRepoDep,
+)
 from src.courses.application.assessment.attempt_rules import (
-    calculate_expires_at,
-    can_start_attempt,
+    build_attempt,
     read_attempt_rules,
     require_assignment_type_enabled,
 )
+from src.courses.application.assessment.dtos.answer import SubmitAnswers
 from src.courses.application.assessment.dtos.attempt import AttemptResponse, MyAttemptHistory
 from src.courses.application.assessment.dtos.version import (
     MemberVersionResponse,
@@ -28,7 +37,8 @@ from src.courses.application.assessment.repos.version import VersionRepository
 from src.courses.application.catalog.repos import BasicCourseRepository
 from src.courses.application.catalog.repos.course import CourseRepository
 from src.courses.application.enrollment.repos import MemberRepository
-from src.courses.domain.assessment.entities import AssignmentAttempt
+from src.courses.application.learning.access import require_lesson_navigation
+from src.courses.domain.assessment.entities import AssignmentAttempt, AssignmentVersion
 from src.courses.domain.assessment.enums import (
     AssignmentType,
     AttemptStatus,
@@ -36,6 +46,7 @@ from src.courses.domain.assessment.enums import (
 )
 from src.courses.domain.enrollment.entities import Member
 from src.iam.dependencies import CurrentIdentity
+from src.shared.dependencies import DBSession
 from src.shared.domain.exceptions import ForbiddenError
 from src.shared.utils.time import current_datetime
 
@@ -56,95 +67,183 @@ async def require_course_member_for_unit(
     return member, course_id, version
 
 
-async def start_attempt(
-    assignment_type: AssignmentType,
-    unit_id: UUID,
-    user_id: UUID,
-    member_repo: MemberRepository,
-    version_repo: VersionRepository,
-    attempt_repo: AttemptRepository,
-    unit_repo: BasicCourseRepository,
-    assignment_repo: AssignmentRepository,
-    course_repo: CourseRepository,
-    session: AsyncSession,
-) -> StartAttemptResponse:
+@dataclass(frozen=True, slots=True)
+class AttemptContext:
+    unit_id: UUID
+    member_id: UUID
+    course_id: UUID
+    course_version: int
+
+
+async def require_attempt_context(
+    uid: UUID,
+    unit_type: UnitType,
+    identity: CurrentIdentity,
+    unit_repo: UnitRepoDep,
+    member_repo: MemberRepoDep,
+    lesson_repo: LessonRepoDep,
+    course_repo: CourseRepoDep,
+    lesson_progress_repo: LessonProgressRepoDep,
+) -> AttemptContext:
     member, course_id, course_version = await require_course_member_for_unit(
-        unit_id=unit_id,
-        user_id=user_id,
-        member_repo=member_repo,
+        unit_id=uid,
+        user_id=identity.id,
         unit_repo=unit_repo,
+        member_repo=member_repo,
     )
 
-    in_progress_attempt = await attempt_repo.read_in_progress_attempt(
-        unit_id=unit_id,
+    if unit_type == UnitType.LESSON:
+        await require_lesson_navigation(
+            lesson_id=uid,
+            member=member,
+            lesson_repo=lesson_repo,
+            course_repo=course_repo,
+            progress_repo=lesson_progress_repo,
+        )
+
+    return AttemptContext(
+        unit_id=uid,
         member_id=member.id,
-        assignment_type=assignment_type,
+        course_id=course_id,
         course_version=course_version,
     )
-    if in_progress_attempt is not None:
-        active_version = await version_repo.read(in_progress_attempt.version_id)
-        if active_version is None:
-            raise NotFoundError("Assignment version for the attempt not found")
 
-        rules = read_attempt_rules(active_version)
-        if not in_progress_attempt.deadline_reached(
-            at=current_datetime(),
-            due_at=rules.due_at,
-        ):
-            return StartAttemptResponse(
-                attempt_id=in_progress_attempt.id,
-                version=MemberVersionResponse.model_validate(active_version),
-            )
 
-    settings = await course_repo.read_assignment_settings(course_id)
+RequireAttemptContextDep = Annotated[
+    AttemptContext,
+    Depends(require_attempt_context),
+]
+
+
+async def try_resume_attempt(
+    attempt: AssignmentAttempt,
+    version_repo: VersionRepository,
+) -> StartAttemptResponse | None:
+    version = await version_repo.read(attempt.version_id)
+    if version is None:
+        raise NotFoundError("Assignment version for the attempt not found")
+
+    rules = read_attempt_rules(version)
+
+    if attempt.deadline_reached(
+        at=current_datetime(),
+        due_at=rules.due_at,
+    ):
+        return None
+
+    return StartAttemptResponse(
+        attempt_id=attempt.id,
+        version=MemberVersionResponse.model_validate(version),
+    )
+
+
+async def select_assignment_version(
+    context: AttemptContext,
+    assignment_type: AssignmentType,
+    course_repo: CourseRepository,
+    assignment_repo: AssignmentRepository,
+    version_repo: VersionRepository,
+) -> AssignmentVersion:
+    settings = await course_repo.read_assignment_settings(context.course_id)
     if settings is None:
         raise NotFoundError("Course assignment settings not found")
+
     require_assignment_type_enabled(settings, assignment_type)
 
     pool = await assignment_repo.list_ids_for_unit(
-        unit_id,
-        course_version=course_version,
+        context.unit_id,
+        course_version=context.course_version,
         assignment_type=assignment_type,
     )
     if not pool:
         raise NotFoundError("No published assignments for this unit and course version")
-    assignment_version = await version_repo.read_at_course_version(
+
+    version = await version_repo.read_at_course_version(
         choice(pool),
-        course_version=course_version,
+        course_version=context.course_version,
     )
-    if assignment_version is None:
+    if version is None:
         raise NotFoundError("Assignment version for the course version not found")
-    rules = read_attempt_rules(assignment_version)
+
+    return version
+
+
+async def get_next_attempt_number(
+    version: AssignmentVersion,
+    member_id: UUID,
+    attempt_repo: AttemptRepository,
+) -> int:
     last = await attempt_repo.read_last_for_version(
-        assignment_id=assignment_version.assignment_id,
-        version_id=assignment_version.id,
-        member_id=member.id,
+        assignment_id=version.assignment_id,
+        version_id=version.id,
+        member_id=member_id,
+    )
+    return last.attempt + 1 if last is not None else 1
+
+
+async def start_attempt(
+    context: RequireAttemptContextDep,
+    assignment_type: AssignmentType,
+    attempt_repo: AttemptRepoDep,
+    assignment_repo: AssignmentRepoDep,
+    version_repo: VersionRepoDep,
+    course_repo: CourseRepoDep,
+    session: DBSession,
+) -> StartAttemptResponse:
+    active_attempt = await attempt_repo.read_in_progress_attempt(
+        unit_id=context.unit_id,
+        member_id=context.member_id,
+        assignment_type=assignment_type,
+        course_version=context.course_version,
     )
 
-    number = last.attempt + 1 if last is not None else 1
-    now = current_datetime()
-    if not can_start_attempt(rules, now=now, number=number):
-        raise InvalidStateError("No assignment is currently available for a new attempt")
-    attempt = AssignmentAttempt(
-        assignment_id=assignment_version.assignment_id,
-        version_id=assignment_version.id,
-        member_id=member.id,
-        attempt=number,
-        status=AttemptStatus.IN_PROGRESS,
-        expires_at=calculate_expires_at(rules, now=now),
+    if active_attempt is not None:
+        response = await try_resume_attempt(active_attempt, version_repo)
+        if response is not None:
+            return response
+
+    version = await select_assignment_version(
+        context=context,
+        assignment_type=assignment_type,
+        course_repo=course_repo,
+        assignment_repo=assignment_repo,
+        version_repo=version_repo,
+    )
+
+    number = await get_next_attempt_number(
+        version=version,
+        member_id=context.member_id,
+        attempt_repo=attempt_repo,
+    )
+
+    attempt = build_attempt(
+        version=version,
+        member_id=context.member_id,
+        number=number,
+        now=current_datetime(),
     )
     response = StartAttemptResponse(
         attempt_id=attempt.id,
-        version=MemberVersionResponse.model_validate(assignment_version),
+        version=MemberVersionResponse.model_validate(version),
     )
+    try:
+        if active_attempt is not None:
+            active_attempt.expire()
+            await attempt_repo.update(active_attempt)
 
-    if in_progress_attempt is not None:
-        in_progress_attempt.expire()
-        await attempt_repo.update(in_progress_attempt)
+        await attempt_repo.create(attempt)
+        await session.commit()
+    except BaseException:
+        await session.rollback()
+        raise
 
-    await attempt_repo.create(attempt)
-    await session.commit()
     return response
+
+
+StartAttemptDep = Annotated[
+    StartAttemptResponse,
+    Depends(start_attempt),
+]
 
 
 async def send_for_check(
@@ -152,7 +251,7 @@ async def send_for_check(
     user_id: UUID,
     member_repo: MemberRepository,
     unit_repo: BasicCourseRepository,
-    answers: dict[str, Any],
+    answers: SubmitAnswers,
     attempt_id: UUID,
     attempt_repo: AttemptRepository,
     version_repo: VersionRepository,
@@ -186,8 +285,11 @@ async def send_for_check(
         raise NotFoundError("Assignment version for the attempt not found")
 
     rules = read_attempt_rules(assignment_version)
-    now = current_datetime()
-    attempt.submit(answers=answers, at=now, due_at=rules.due_at)
+    attempt.submit(
+        answers=answers.model_dump(mode="json"),
+        at=current_datetime(),
+        due_at=rules.due_at,
+    )
     await attempt_repo.update(attempt)
     await transaction(attempt)
     if attempt.status == AttemptStatus.EXPIRED:

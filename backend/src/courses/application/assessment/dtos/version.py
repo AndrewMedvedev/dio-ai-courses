@@ -12,9 +12,7 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
-from src.courses.domain.assessment.enums import AssignmentType
-from src.courses.domain.catalog.vo import AssignmentType as PracticeType
-from src.courses.domain.catalog.vo import TestType
+from src.courses.domain.assessment.enums import AssignmentType, TestType
 
 
 class AssessmentContentDTO(BaseModel):
@@ -26,10 +24,7 @@ class AssessmentContentDTO(BaseModel):
 
 
 class PracticeContent(AssessmentContentDTO):
-    model_config = ConfigDict(extra="forbid")
-
     type: Literal[AssignmentType.PRACTICE]
-    practice_type: Literal[PracticeType.FILE_UPLOAD]
     instructions: str
     tasks: list[str] = Field(min_length=1)
     evaluation_criteria: list[str]
@@ -41,8 +36,6 @@ class PracticeContent(AssessmentContentDTO):
 
 
 class TestQuestionBase(AssessmentContentDTO):
-    model_config = ConfigDict(extra="forbid")
-
     text: str = Field(min_length=1)
 
 
@@ -62,8 +55,6 @@ class DetailedAnswerQuestion(TestQuestionBase):
 
 
 class MultipleChoiceTestContent(AssessmentContentDTO):
-    model_config = ConfigDict(extra="forbid")
-
     type: Literal[AssignmentType.TEST]
     test_type: Literal[TestType.MULTIPLE_CHOICE]
     questions: list[MultipleChoiceQuestion] = Field(min_length=1)

@@ -29,7 +29,7 @@ router = APIRouter(prefix="/modules", tags=["Modules"])
 @router.post(
     "/{uid}",
     summary="Создать модуль",
-    description="Создаёт модуль курса. При передаче идентификатора курса сразу связывает модуль с этим курсом.",
+    description="Создаёт модуль. При передаче идентификатора курса сразу связывает модуль с курсом.",
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(check_access(CREATE, get_course_repo))],
 )

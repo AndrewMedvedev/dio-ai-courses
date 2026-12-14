@@ -29,12 +29,12 @@ class SqlLessonTheorySessionRepository(
         self,
         *,
         lesson_id: UUID,
-        user_id: UUID,
+        member_id: UUID,
         filters: LessonTheorySessionFilters | None = None,
     ) -> list[LessonTheorySession]:
         stmt = select(self.model).where(
             self.model.lesson_id == lesson_id,
-            self.model.user_id == user_id,
+            self.model.member_id == member_id,
         )
 
         if filters:

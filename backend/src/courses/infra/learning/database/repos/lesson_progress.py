@@ -1,10 +1,9 @@
 from uuid import UUID
 
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
-from sqlalchemy import Select, select, update
+from sqlalchemy import Select, select
 
 from src.courses.domain.learning.entities import LessonProgress
-from src.courses.domain.learning.events import LessonProgressUpdated
 from src.courses.infra.catalog.database.models import CourseOrm, LessonOrm, ModuleOrm
 from src.courses.infra.learning.database.models import (
     CourseProgressOrm,
@@ -19,7 +18,7 @@ class SqlLessonProgressRepository(SqlAlchemyRepository[LessonProgress, LessonPro
     model = LessonProgressOrm
     data_mapper = LessonProgressMapper
 
-    def _by_user(self, user_id: UUID, resource_id: UUID) -> Select[tuple[LessonProgressOrm]]:
+    def _by_member(self, member_id: UUID, resource_id: UUID) -> Select[tuple[LessonProgressOrm]]:
         return (
             select(self.model)
             .join(self.model.module_progress)
@@ -27,7 +26,7 @@ class SqlLessonProgressRepository(SqlAlchemyRepository[LessonProgress, LessonPro
             .join(LessonOrm, LessonOrm.id == self.model.lesson_id)
             .join(ModuleOrm, ModuleOrm.id == LessonOrm.module_id)
             .where(
-                CourseProgressOrm.user_id == user_id,
+                CourseProgressOrm.member_id == member_id,
                 CourseProgressOrm.course_id == ModuleOrm.course_id,
                 ModuleProgressOrm.module_id == ModuleOrm.id,
                 self.model.lesson_id == resource_id,
@@ -39,28 +38,29 @@ class SqlLessonProgressRepository(SqlAlchemyRepository[LessonProgress, LessonPro
             )
         )
 
-    async def get_by_user(self, user_id: UUID, resource_id: UUID) -> LessonProgress | None:
-        model = await self._session.scalar(self._by_user(user_id, resource_id))
+    async def read_with_lesson_and_member(
+        self,
+        lesson_id: UUID,
+        member_id: UUID,
+    ) -> LessonProgress | None:
+        stmt = select(self.model).where(
+            self.model.lesson_id == lesson_id,
+            self.model.module_progress.has(
+                ModuleProgressOrm.course_progress.has(member_id=member_id)
+            ),
+        )
+        result = await self._session.execute(stmt)
+        model = result.scalar_one_or_none()
         return None if model is None else self.data_mapper.from_model(model)
 
-    async def exist_by_user(self, user_id: UUID, resource_id: UUID) -> bool:
-        return bool(
-            await self._session.scalar(select(self._by_user(user_id, resource_id).exists()))
-        )
+    async def get_by_member(self, member_id: UUID, resource_id: UUID) -> LessonProgress | None:
+        model = await self._session.scalar(self._by_member(member_id, resource_id))
+        return None if model is None else self.data_mapper.from_model(model)
 
-    async def update_from_event(self, event: LessonProgressUpdated) -> None:
-        """Обновляет прогресс урока по событию."""
-        stmt = (
-            update(self.model)
-            .where(
-                self.model.lesson_id == event.lesson_id,
-                self.model.module_progress.has(
-                    ModuleProgressOrm.course_progress.has(user_id=event.user_id)
-                ),
-            )
-            .values(**event.progress)
+    async def exist_by_member(self, member_id: UUID, resource_id: UUID) -> bool:
+        return bool(
+            await self._session.scalar(select(self._by_member(member_id, resource_id).exists()))
         )
-        await self._session.execute(stmt)
 
     async def read_course_ownership(
         self,

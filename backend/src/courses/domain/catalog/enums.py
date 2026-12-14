@@ -61,6 +61,3 @@ class DifficultyLevel(StrEnum):
     INTERMEDIATE = auto()  # Средний
     ADVANCED = auto()  # Продвинутый
     EXPERT = auto()  # Экспертный
-
-
-

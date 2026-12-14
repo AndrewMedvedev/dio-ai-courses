@@ -31,6 +31,13 @@ class AssignmentType(StrEnum):
     TEST = auto()
 
 
+class TestType(StrEnum):
+    """Тип тестирования"""
+
+    MULTIPLE_CHOICE = auto()
+    DETAILED_ANSWER = auto()
+
+
 class AssignmentSource(StrEnum):
     AI = auto()
     TEACHER = auto()

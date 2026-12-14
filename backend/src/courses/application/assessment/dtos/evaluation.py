@@ -2,7 +2,13 @@ from typing import Annotated
 
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, FiniteFloat
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+)
 from pydantic.alias_generators import to_camel
 
 from src.courses.domain.assessment.enums import EvaluationResult, EvaluationStatus, ExaminerType
@@ -34,6 +40,14 @@ class CreateEvaluationDTO(BaseModel):
     result: EvaluationResult = Field(description="Итог проверки: зачёт, незачёт или доработка.")
     score: Annotated[FiniteFloat, Field(ge=0, description="Балл за работу от 0 до max_score.")]
     feedback: str = Field(description="Краткое объяснение оценки для студента.")
+
+    def mark_result(
+        self,
+        min_score: int,
+    ) -> None:
+        self.result = (
+            EvaluationResult.PASSED if self.score >= min_score else EvaluationResult.FAILED
+        )
 
 
 class UpdateEvaluationDTO(BaseModel):

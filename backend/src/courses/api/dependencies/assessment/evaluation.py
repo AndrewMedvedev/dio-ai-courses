@@ -9,17 +9,36 @@ from ddf.domain.exceptions import InvalidStateError
 from fastapi import Depends
 
 from src.courses.api.dependencies.assessment.attempt import GetMyAttemptDep
-from src.courses.api.dependencies.repos import AttemptRepoDep, EvaluationRepoDep, VersionRepoDep
+from src.courses.api.dependencies.repos import (
+    AssignmentRepoDep,
+    AttemptRepoDep,
+    CourseRepoDep,
+    EvaluationRepoDep,
+    VersionRepoDep,
+)
 from src.courses.application.assessment.dtos.evaluation import (
     CreateEvaluationDTO,
     EvaluationResponse,
     UpdateEvaluationDTO,
 )
 from src.courses.application.assessment.dtos.version import VersionRules
+from src.courses.application.assessment.repos.assignment import AssignmentRepository
 from src.courses.application.assessment.repos.attempt import AttemptRepository
 from src.courses.application.assessment.repos.version import VersionRepository
-from src.courses.domain.assessment.entities import AssignmentAttempt, AssignmentEvaluation
-from src.courses.domain.assessment.enums import AttemptStatus, EvaluationStatus, ExaminerType
+from src.courses.domain.assessment.entities import (
+    Assignment,
+    AssignmentAttempt,
+    AssignmentEvaluation,
+)
+from src.courses.domain.assessment.enums import (
+    AssignmentType,
+    AttemptStatus,
+    EvaluationResult,
+    EvaluationStatus,
+    ExaminerType,
+    UnitType,
+)
+from src.courses.domain.learning.events import LessonProgressUpdate, LessonProgressUpdated
 from src.iam.dependencies import CurrentIdentity
 from src.shared.dependencies import EventDispatcherDep
 from src.shared.domain.exceptions import BadRequestError, ForbiddenError
@@ -51,16 +70,21 @@ async def check_attempt_for_evaluation(
     attempt_repo: AttemptRepository,
     version_repo: VersionRepository,
     score: float | None,
-) -> None:
+) -> tuple[UUID, UUID]:
     attempt = await get_or_raise_not_found(attempt_repo.read, attempt_id, AssignmentAttempt)
+
     if attempt.status != AttemptStatus.SUBMITTED:
         raise InvalidStateError("Оценить можно только сданную работу")
+
     version = await version_repo.read_with_assignment_id(attempt.assignment_id, attempt.version_id)
+
     if version is None:
         raise NotFoundError("Версия задания не найдена")
     rules = VersionRules.model_validate(version.rules)
     if score is not None and score > rules.max_score:
         raise BadRequestError(f"Максимальный балл за работу: {rules.max_score}")
+
+    return attempt.assignment_id, attempt.member_id
 
 
 async def create_evaluation(
@@ -71,6 +95,7 @@ async def create_evaluation(
     version_repo: VersionRepoDep,
     evaluation_repo: EvaluationRepoDep,
     transaction: EventDispatcherDep,
+    assignment_repo: AssignmentRepoDep,
 ) -> EvaluationResponse:
     existing_evaluation = await evaluation_repo.exist_with_examiner_and_attempt(
         examiner_id=identity.id,
@@ -78,7 +103,7 @@ async def create_evaluation(
     )
     if existing_evaluation:
         raise AlreadyExistsError
-    await check_attempt_for_evaluation(
+    assignment_id, member_id = await check_attempt_for_evaluation(
         attempt_id=attempt_id,
         attempt_repo=attempt_repo,
         version_repo=version_repo,
@@ -94,6 +119,13 @@ async def create_evaluation(
         score=dto.score,
         feedback=dto.feedback,
         completed_at=current_datetime(),
+    )
+
+    await register_lesson_progress_update(
+        evaluation=evaluation,
+        assignment_id=assignment_id,
+        member_id=member_id,
+        assignment_repo=assignment_repo,
     )
     await evaluation_repo.create(evaluation)
     await transaction(evaluation)
@@ -111,22 +143,35 @@ async def update_evaluation(
     attempt_repo: AttemptRepoDep,
     version_repo: VersionRepoDep,
     transaction: EventDispatcherDep,
+    assignment_repo: AssignmentRepoDep,
 ) -> EvaluationResponse:
     evaluation = await get_or_raise_not_found(repo.read, evaluation_id, AssignmentEvaluation)
     if evaluation.examiner_id != identity.id:
         raise ForbiddenError
-    await check_attempt_for_evaluation(
+
+    assignment_id, member_id = await check_attempt_for_evaluation(
         attempt_id=evaluation.attempt_id,
         attempt_repo=attempt_repo,
         version_repo=version_repo,
         score=dto.score,
     )
+
     evaluation.edit(
         result=dto.result,
         score=dto.score,
         feedback=dto.feedback,
     )
+
+    if evaluation.result == EvaluationResult.PASSED:
+        await register_lesson_progress_update(
+            evaluation=evaluation,
+            assignment_id=assignment_id,
+            member_id=member_id,
+            assignment_repo=assignment_repo,
+        )
+
     await repo.update(evaluation)
+
     await transaction(evaluation)
     return EvaluationResponse.model_validate(evaluation)
 
@@ -150,3 +195,34 @@ GetMyAttemptEvaluationsDep = Annotated[
     Page[EvaluationResponse],
     Depends(read_my_attempt_evaluations),
 ]
+
+
+async def register_lesson_progress_update(
+    evaluation: AssignmentEvaluation,
+    *,
+    assignment_id: UUID,
+    member_id: UUID,
+    assignment_repo: AssignmentRepository,
+) -> None:
+    if not evaluation.is_final_evaluation():
+        return
+    assignment = await get_or_raise_not_found(
+        assignment_repo.read,
+        assignment_id,
+        Assignment,
+    )
+    if assignment.unit_type != UnitType.LESSON:
+        return
+
+    evaluation.register_event(
+        LessonProgressUpdated(
+            member_id=member_id,
+            lesson_id=assignment.unit_id,
+            progress=LessonProgressUpdate(
+                **{
+                    AssignmentType.PRACTICE: {"practice_completed_at": current_datetime()},
+                    AssignmentType.TEST: {"test_completed_at": current_datetime()},
+                }[assignment.type]
+            ),
+        )
+    )

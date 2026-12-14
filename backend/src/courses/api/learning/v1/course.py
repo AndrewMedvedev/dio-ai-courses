@@ -6,10 +6,13 @@ from ddf.application.dtos import CursorPagination, Page
 from fastapi import APIRouter, Depends, Query, status
 
 from src.courses.api.dependencies.access import check_access
-from src.courses.api.dependencies.learning.course_progress import create, update
+from src.courses.api.dependencies.learning.course_progress import (
+    CreateCourseProgressDep,
+    GetMemberDep,
+    UpdateCourseProgressDep,
+)
 from src.courses.api.dependencies.repos import (
     CourseProgressRepoDep,
-    CourseRepoDep,
     get_course_repo,
 )
 from src.courses.api.dependencies.services import get_progress
@@ -17,31 +20,22 @@ from src.courses.application.learning.dtos.progress import (
     CourseProgressResponse,
 )
 from src.courses.domain.permissions.courses import READ, UPDATE
-from src.iam.dependencies.identity import CurrentIdentity
-from src.shared.dependencies import DBSession
 
 router = APIRouter(tags=["Course Learning Progress"])
 
 
 @router.post(
-    "/courses/{uid}",
+    "/courses/{uid}",  # noqa: FAST003
     summary="Создать прогресс курса",
-    description="Создаёт запись прогресса текущего ученика по указанному курсу. Повторный вызов возвращает существующую запись.",
+    description=(
+        "Создаёт запись прогресса текущего ученика по указанному курсу. "
+        "Если прогресс уже существует, возвращает ошибку."
+    ),
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(check_access(READ, get_course_repo))],
 )
-async def create_course(
-    repo: CourseProgressRepoDep,
-    session: DBSession,
-    uid: UUID,
-    identity: CurrentIdentity,
-) -> CourseProgressResponse:
-    return await create(
-        user_id=identity.id,
-        course_id=uid,
-        repo=repo,
-        session=session,
-    )
+async def create_course(progress: CreateCourseProgressDep) -> CourseProgressResponse:
+    return progress
 
 
 @router.get(
@@ -51,34 +45,25 @@ async def create_course(
     dependencies=[Depends(check_access(READ, get_course_repo))],
 )
 async def read_course_progress(
-    uid: UUID,
-    identity: CurrentIdentity,
+    member: GetMemberDep,
     repo: CourseProgressRepoDep,
 ) -> CourseProgressResponse:
-    result = await get_progress(identity.id, uid, repo)
+    result = await get_progress(
+        member_id=member.id,
+        resource_id=member.course_id,
+        repo=repo,
+    )
     return CourseProgressResponse.model_validate(result)
 
 
 @router.patch(
-    "/courses/{uid}",
+    "/courses/{uid}",  # noqa: FAST003
     summary="Пересчитать прогресс курса",
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(check_access(READ, get_course_repo))],
 )
-async def update_course_progress(
-    uid: UUID,
-    identity: CurrentIdentity,
-    repo: CourseProgressRepoDep,
-    courses: CourseRepoDep,
-    session: DBSession,
-) -> CourseProgressResponse:
-    return await update(
-        repo=repo,
-        course_repo=courses,
-        session=session,
-        course_id=uid,
-        identity=identity,
-    )
+async def update_course_progress(progress: UpdateCourseProgressDep) -> CourseProgressResponse:
+    return progress
 
 
 @router.get(

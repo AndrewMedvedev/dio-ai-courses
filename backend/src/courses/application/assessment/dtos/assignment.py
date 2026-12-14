@@ -1,6 +1,3 @@
-from typing import Annotated, Literal
-
-from dataclasses import dataclass
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
@@ -17,18 +14,6 @@ from src.courses.domain.assessment.enums import (
     AssignmentType,
     UnitType,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class AssignmentUnitRef:
-    course_id: UUID
-    unit_type: UnitType
-    unit_id: UUID
-
-
-@dataclass(frozen=True, slots=True)
-class AssignmentRef(AssignmentUnitRef):
-    assignment_id: UUID
 
 
 class AssignmentResponse(BaseModel):
@@ -73,27 +58,3 @@ class CreateAssignmentVersionResponse(BaseModel):
     )
     assignment: AssignmentResponse
     version: VersionResponse
-
-
-class StudentTestQuestion(BaseModel):
-    text: str
-    options: list[str] | None = None
-
-
-class StudentTestContent(BaseModel):
-    type: Literal[AssignmentType.TEST]
-    questions: list[StudentTestQuestion]
-
-
-class StudentPracticeContent(BaseModel):
-    type: Literal[AssignmentType.PRACTICE]
-    instructions: str
-    tasks: list[str]
-
-
-class StudentAssignmentVersion(BaseModel):
-    id: UUID
-    version: int
-    title: str
-    description: str
-    content: Annotated[StudentPracticeContent | StudentTestContent, Field(discriminator="type")]

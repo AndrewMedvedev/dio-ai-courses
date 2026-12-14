@@ -10,10 +10,11 @@ from src.courses.ai.prompts.mentor import MENTOR_PROMPT
 from src.courses.ai.prompts.summarize import PROMPT_SUMMARIZE_CHAT
 from src.courses.ai.schemas.contexts import Context
 from src.courses.application.catalog.repos import CourseRepository
-from src.courses.application.conversations.dtos import MentorChatDTO
+from src.courses.application.conversations.dtos import ChatDTO
 from src.courses.application.conversations.repos import (
     ChatRepository,
 )
+from src.courses.application.knowledge.repos import VectorRepository
 from src.courses.infra.services import course_client
 from src.iam.application.dtos import Identity
 from src.iam.domain.exceptions import PermissionDeniedError
@@ -29,14 +30,16 @@ class MentorAgent:
         repo: ChatRepository,
         session: AsyncSession,
         course_repo: CourseRepository,
+        vector_repo: VectorRepository,
         identity: Identity,
     ):
         self._repo = repo
         self._session = session
         self._course_repo = course_repo
+        self._vector_repo = vector_repo
         self._identity = identity
 
-    async def call_agent(self, chat: MentorChatDTO, context: Context) -> str:
+    async def call_agent(self, chat: ChatDTO, context: Context) -> str:
         if (context.user_id, context.organization_id) != (
             self._identity.id,
             self._identity.organization_id,
@@ -45,9 +48,11 @@ class MentorAgent:
         settings = await self._course_repo.read_course_settings(context.course_id)
         if not settings.mentor_enabled:
             raise ForbiddenError("AI mentor is disabled for this course")
-
+        found_data = await self._vector_repo.read(
+            query=str(chat.content), metadata_filters={"course_id": str(context.course_id)}
+        )
         messages = [
-            {"role": "user", "content": f"Теория \n{chat.content_blocks}"},
+            {"role": "user", "content": f"Найденная информация {found_data}"},
             {"role": "user", "content": chat.content},
         ]
 

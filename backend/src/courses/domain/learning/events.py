@@ -15,6 +15,7 @@ class LessonProgressUpdate(TypedDict, total=False):
 @dataclass(frozen=True, kw_only=True)
 class LessonProgressUpdated(Event):
     event_type: ClassVar[str] = "courses.lesson.progress.updated"
-    user_id: UUID
+
+    member_id: UUID
     lesson_id: UUID
     progress: LessonProgressUpdate

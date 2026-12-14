@@ -1,13 +1,36 @@
 from datetime import datetime, timedelta
+from uuid import UUID
 
 from ddf.domain.exceptions import InvalidStateError
 from pydantic import ValidationError
 
 from src.courses.application.assessment.dtos.version import VersionRules
 from src.courses.application.catalog.dtos.course import AssignmentSettingsDTO
-from src.courses.domain.assessment.entities import AssignmentVersion
-from src.courses.domain.assessment.enums import AssignmentType
+from src.courses.domain.assessment.entities import AssignmentAttempt, AssignmentVersion
+from src.courses.domain.assessment.enums import AssignmentType, AttemptStatus
 from src.shared.domain.exceptions import InternalServerError
+
+
+def build_attempt(
+    version: AssignmentVersion,
+    member_id: UUID,
+    *,
+    number: int,
+    now: datetime,
+) -> AssignmentAttempt:
+    rules = read_attempt_rules(version)
+
+    if not can_start_attempt(rules, now=now, number=number):
+        raise InvalidStateError("No assignment is currently available for a new attempt")
+
+    return AssignmentAttempt(
+        assignment_id=version.assignment_id,
+        version_id=version.id,
+        member_id=member_id,
+        attempt=number,
+        status=AttemptStatus.IN_PROGRESS,
+        expires_at=calculate_expires_at(rules, now=now),
+    )
 
 
 def require_assignment_type_enabled(

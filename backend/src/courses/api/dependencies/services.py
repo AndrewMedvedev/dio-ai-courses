@@ -4,6 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from ddf.application.exceptions import NotFoundError
+from ddf.domain.models import Entity
 from fastapi import Depends
 
 from src.courses.api.dependencies.repos import (
@@ -52,12 +53,16 @@ def get_invitation_service(
     )
 
 
-async def get_progress(
-    user_id: UUID,
+async def get_progress[ProgressT: Entity](
+    *,
+    member_id: UUID,
     resource_id: UUID,
-    repo: ProgressRepository,
-):
-    progress = await repo.get_by_user(user_id, resource_id)
+    repo: ProgressRepository[ProgressT],
+) -> ProgressT:
+    progress = await repo.get_by_member(
+        member_id=member_id,
+        resource_id=resource_id,
+    )
     if progress is None:
         raise NotFoundError("Progress was not found")
     return progress

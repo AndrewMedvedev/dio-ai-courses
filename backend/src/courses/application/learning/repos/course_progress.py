@@ -10,8 +10,12 @@ from .progress import ProgressRepository
 
 
 class CourseProgressRepository(ProgressRepository[CourseProgress], Protocol):
-    async def get_by_user(
-        self, user_id: UUID, resource_id: UUID, *, lock: bool = False
+    async def get_by_member(
+        self,
+        member_id: UUID,
+        resource_id: UUID,
+        *,
+        lock: bool = False,
     ) -> CourseProgress | None: ...
     async def count_lesson_completion(
         self,
@@ -25,5 +29,7 @@ class CourseProgressRepository(ProgressRepository[CourseProgress], Protocol):
         ...
 
     async def find_by_course(
-        self, course_id: UUID, pagination: CursorPagination
+        self,
+        course_id: UUID,
+        pagination: CursorPagination,
     ) -> Page[CourseProgress]: ...

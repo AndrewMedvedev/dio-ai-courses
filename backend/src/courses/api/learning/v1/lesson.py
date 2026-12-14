@@ -3,11 +3,16 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, status
 
 from src.courses.api.dependencies.access import check_access
-from src.courses.api.dependencies.catalog.lesson import require_lesson_access
-from src.courses.api.dependencies.learning.lesson_progress import create, update
+from src.courses.api.dependencies.catalog.lesson import (
+    RequireLessonMemberDep,
+    require_lesson_access,
+)
+from src.courses.api.dependencies.learning.lesson_progress import (
+    CreateLessonProgressDep,
+    update,
+)
 from src.courses.api.dependencies.repos import (
     LessonProgressRepoDep,
-    ModuleProgressRepoDep,
     get_lesson_repo,
 )
 from src.courses.api.dependencies.services import get_progress
@@ -15,7 +20,6 @@ from src.courses.application.learning.dtos.progress import (
     LessonProgressResponse,
 )
 from src.courses.domain.permissions.courses import READ
-from src.iam.dependencies.identity import CurrentIdentity
 from src.shared.dependencies.database import DBSession
 from src.shared.utils.time import current_datetime
 
@@ -23,7 +27,7 @@ router = APIRouter(tags=["Lesson Learning Progress"])
 
 
 @router.post(
-    "/module/{module_id}/lessons/{uid}",
+    "/module/{module_id}/lessons/{uid}",  # noqa: FAST003
     summary="Создать прогресс урока",
     status_code=status.HTTP_201_CREATED,
     dependencies=[
@@ -32,22 +36,9 @@ router = APIRouter(tags=["Lesson Learning Progress"])
     ],
 )
 async def create_lesson_progress(
-    module_id: UUID,
-    uid: UUID,
-    identity: CurrentIdentity,
-    repo: LessonProgressRepoDep,
-    session: DBSession,
-    module_progress_repo: ModuleProgressRepoDep,
+    progress: CreateLessonProgressDep,
 ) -> LessonProgressResponse:
-
-    return await create(
-        repo=repo,
-        session=session,
-        module_progress_repo=module_progress_repo,
-        user_id=identity.id,
-        module_id=module_id,
-        lesson_id=uid,
-    )
+    return progress
 
 
 @router.get(
@@ -61,10 +52,14 @@ async def create_lesson_progress(
 )
 async def read_lesson_progress(
     uid: UUID,
-    identity: CurrentIdentity,
+    member: RequireLessonMemberDep,
     repo: LessonProgressRepoDep,
 ) -> LessonProgressResponse:
-    result = await get_progress(identity.id, uid, repo)
+    result = await get_progress(
+        member_id=member.id,
+        resource_id=uid,
+        repo=repo,
+    )
     return LessonProgressResponse.model_validate(result)
 
 
@@ -79,11 +74,15 @@ async def read_lesson_progress(
 )
 async def mark_lesson_theory_completed(
     uid: UUID,
-    identity: CurrentIdentity,
+    member: RequireLessonMemberDep,
     repo: LessonProgressRepoDep,
     session: DBSession,
 ) -> LessonProgressResponse:
-    progress = await get_progress(identity.id, uid, repo)
+    progress = await get_progress(
+        member_id=member.id,
+        resource_id=uid,
+        repo=repo,
+    )
     return await update(
         repo=repo,
         session=session,

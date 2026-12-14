@@ -152,3 +152,10 @@ class AssignmentEvaluation(Entity):
                 member_id=attempt.member_id,
             )
         )
+
+    def is_final_evaluation(self) -> bool:
+        return (
+            self.status == EvaluationStatus.COMPLETED
+            and self.result == EvaluationResult.PASSED
+            and self.completed_at is not None
+        )

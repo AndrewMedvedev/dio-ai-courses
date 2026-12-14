@@ -5,18 +5,21 @@ from pydantic import TypeAdapter
 
 from src.core.rabbit import broker, events_exchange, router
 from src.courses.ai.external_agents.assignmenter import evaluate
+from src.courses.api.dependencies.assessment.evaluation import register_lesson_progress_update
 from src.courses.api.dependencies.repos import (
+    AssignmentRepoDep,
     AttemptRepoDep,
     CourseRepoDep,
     EvaluationRepoDep,
     MemberRepoDep,
     VersionRepoDep,
 )
+from src.courses.application.assessment.dtos.answer import SubmitAnswers
 from src.courses.application.assessment.dtos.version import (
     CreateAssignmentContent,
     VersionRules,
 )
-from src.courses.application.catalog.enums import AssignmentEvaluationPolicy
+from src.courses.application.catalog.enums import AssignmentPolicy
 from src.courses.domain.assessment.entities import AssignmentEvaluation
 from src.courses.domain.assessment.enums import AttemptStatus, EvaluationStatus, ExaminerType
 from src.courses.domain.assessment.events import (
@@ -44,6 +47,7 @@ async def on_attempt_submitted(
     member_repo: MemberRepoDep,
     course_repo: CourseRepoDep,
     transaction: EventDispatcherDep,
+    assignment_repo: AssignmentRepoDep,
 ) -> None:
     version = await version_repo.read_with_assignment_id(
         event.assignment_id,
@@ -54,7 +58,7 @@ async def on_attempt_submitted(
     member = await get_or_raise_not_found(member_repo.read, event.member_id, Member)
     policy = (await course_repo.read_assignment_settings(member.course_id)).evaluation_policy
 
-    if policy == AssignmentEvaluationPolicy.TEACHER_ONLY:
+    if policy == AssignmentPolicy.TEACHER_ONLY:
         ready_for_teacher = AttemptReadyForTeacher(
             attempt_id=event.attempt_id,
             assignment_id=event.assignment_id,
@@ -62,10 +66,12 @@ async def on_attempt_submitted(
             member_id=event.member_id,
         )
         await broker.publish(
-            ready_for_teacher, exchange=events_exchange, routing_key=ready_for_teacher.event_type
+            ready_for_teacher,
+            exchange=events_exchange,
+            routing_key=ready_for_teacher.event_type,
         )
         return
-    if policy in {AssignmentEvaluationPolicy.AI_ONLY, AssignmentEvaluationPolicy.HYBRID}:
+    if policy in {AssignmentPolicy.AI_ONLY, AssignmentPolicy.HYBRID}:
         attempt = await attempt_repo.read_for_lock(event.attempt_id)
         if attempt is None or attempt.is_deleted:
             raise NotFoundError("Попытка не найдена")
@@ -75,7 +81,7 @@ async def on_attempt_submitted(
 
         review = await evaluate(
             content=TypeAdapter(CreateAssignmentContent).validate_python(version.content),
-            answers=attempt.answers,
+            answers=TypeAdapter(SubmitAnswers).validate_python(attempt.answers),
             rules=VersionRules.model_validate(version.rules),
         )
         evaluation = AssignmentEvaluation(
@@ -89,7 +95,13 @@ async def on_attempt_submitted(
             status=EvaluationStatus.COMPLETED,
         )
 
-        if policy == AssignmentEvaluationPolicy.HYBRID:
+        if policy == AssignmentPolicy.HYBRID:
             evaluation.register_ai_evaluation_created(attempt)
+        await register_lesson_progress_update(
+            evaluation=evaluation,
+            assignment_id=attempt.assignment_id,
+            member_id=attempt.member_id,
+            assignment_repo=assignment_repo,
+        )
         await evaluation_repo.create(evaluation)
         await transaction(evaluation)
