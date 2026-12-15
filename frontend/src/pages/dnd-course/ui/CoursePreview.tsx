@@ -4,7 +4,7 @@ import {
   CourseNavigationTree,
   ContentBlocks,
   CourseBasicInfo,
-  LessonBasicInfo,
+  LessonTheoryTitle,
   LessonList,
   ModuleBasicInfo,
   ModuleList,
@@ -411,17 +411,7 @@ export function CoursePreview({ courseId }: { courseId: string }) {
                 ) : null}
                 {active ? (
                   <div className="lesson-theory-content">
-                    <p className="course-category tw:m-[0] tw:text-[0.88rem] tw:uppercase tw:tracking-[0.09em] tw:text-(--info-text) tw:font-[700] tw:leading-[1.72]">
-                      {course?.title}
-                    </p>
-                    <LessonBasicInfo
-                      lesson={{
-                        ...active,
-                        order: active.lessonIndex,
-                        estimated_time_minutes:
-                          active.estimatedTimeMinutes ?? null,
-                      }}
-                    />
+                    <LessonTheoryTitle title={active.title} />
                     {lessonError ? (
                       <p
                         className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]"
@@ -431,6 +421,7 @@ export function CoursePreview({ courseId }: { courseId: string }) {
                       </p>
                     ) : lessonBlocks[active.id] ? (
                       <ContentBlocks
+                        documentTitle={active.title}
                         blocks={lessonBlocks[active.id]}
                         ownerUserId={user?.id}
                       />

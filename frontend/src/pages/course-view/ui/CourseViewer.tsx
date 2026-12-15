@@ -2,7 +2,8 @@ import { Breadcrumbs } from '@/widgets/breadcrumbs';
 import { CollapsedCourseContents } from '@/entities/course';
 import { toText } from '@/shared/lib/text';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+
 import {
   LessonPracticeAgent,
   LessonTestAgent,
@@ -19,6 +20,7 @@ import {
   fetchMyCoursesPage,
   useStudentStore,
   ContentBlocks,
+  LessonTheoryTitle,
   CourseBasicInfo,
   LessonBasicInfo,
   type ContentBlock,
@@ -999,14 +1001,28 @@ export function CourseViewer({
     !isMetricsMode && canReadCourseContent && Boolean(selectedLesson);
   const isChatAvailable = isLessonChatEnabled;
   const showContents = Boolean(selectedLesson);
+  const isReadingTheory = !isMetricsMode && activeTab === 'theory';
 
   return (
-    <section className="container section lesson-view generated-course-learning-view tw:relative tw:z-[1] tw:w-full">
-      <Breadcrumbs
-        selectedCourse={course}
-        selectedBlock={selectedBlock}
-        selectedLesson={selectedLesson}
-      />
+    <section
+      className={`container section lesson-view generated-course-learning-view tw:relative tw:z-[1] tw:w-full ${isReadingTheory ? 'tw:max-w-full! tw:[&_.generated-course-learning-grid:not(.is-contents-collapsed):not(.is-overview-layout)]:gap-[22px]! tw:min-1180:[&_.generated-course-learning-grid:not(.is-contents-collapsed):not(.is-overview-layout)]:grid-cols-[278px_minmax(0,1fr)]!' : ''}`}
+    >
+      {isReadingTheory ? (
+        <nav aria-label="Хлебные крошки" className="tw:mb-[14px]">
+          <Link
+            to="/courses"
+            className="tw:text-[14px] tw:font-semibold tw:text-(--eyebrow) tw:no-underline tw:hover:underline"
+          >
+            Курсы
+          </Link>
+        </nav>
+      ) : (
+        <Breadcrumbs
+          selectedCourse={course}
+          selectedBlock={selectedBlock}
+          selectedLesson={selectedLesson}
+        />
+      )}
       {isMetricsMode && (
         <SectionTop label={sectionLabel} title={sectionTitle} />
       )}
@@ -1038,6 +1054,12 @@ export function CourseViewer({
           <CourseNavigationTree
             lessonTabScope={scope}
             onCollapse={() => setContentsCollapsed(true)}
+            compact={isReadingTheory}
+            onOpenModuleOverview={
+              isReadingTheory && selectedBlock
+                ? () => void openBlock(selectedBlock.id)
+                : undefined
+            }
             selectedCourse={course}
             selectedBlock={
               isMetricsMode && !selectedLesson
@@ -1074,7 +1096,7 @@ export function CourseViewer({
 
         <article
           ref={theoryContainerRef}
-          className={`glass-card lesson-main-card generated-course-main-card tw:min-w-0 tw:w-full ${!isMetricsMode && activeTab === 'theory' ? 'tw:[&_.lesson-basic-info]:select-none tw:[&_.lesson-basic-info]:caret-transparent tw:[&_.lesson-theory-content]:select-none tw:[&_.lesson-theory-content]:caret-transparent' : ''}`}
+          className={`glass-card lesson-main-card generated-course-main-card tw:min-w-0 tw:w-full ${isReadingTheory ? 'tw:[&_.lesson-theory-content]:select-none tw:[&_.lesson-theory-content]:caret-transparent' : ''}`}
           onScroll={(event) => {
             event.currentTarget.classList.toggle(
               'is-scrolled',
@@ -1082,7 +1104,9 @@ export function CourseViewer({
             );
           }}
         >
-          <div className="lesson-scroll-frame generated-course-scroll-frame tw:[&_.lesson-agent-start]:[background:transparent]! tw:[&_.lesson-agent-start]:border-0! tw:[&_.lesson-agent-start]:p-0! tw:[&_.lesson-agent-head_h2]:text-[22px]! tw:min-w-0 tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:p-[28px] tw:max-760:p-[20px] tw:[&_h2]:[font-family:Unbounded,sans-serif] tw:[&_h3]:[font-family:Unbounded,sans-serif] tw:[&_.content-block-card]:border-0! tw:[&_.content-block-card]:bg-transparent! tw:[&_.content-block-card]:p-0! tw:[&_.content-block-card_>_.course-viewer-eyebrow]:hidden tw:[&_.content-block-markdown]:bg-transparent! tw:[&_.content-block-markdown]:p-0! tw:[&_.content-block-markdown]:mt-0! tw:[&_.content-block-markdown_h3]:text-(--heading)! tw:[&_.course-category]:hidden">
+          <div
+            className={`lesson-scroll-frame generated-course-scroll-frame tw:[&_.lesson-agent-start]:[background:transparent]! tw:[&_.lesson-agent-start]:border-0! tw:[&_.lesson-agent-start]:p-0! tw:[&_.lesson-agent-head_h2]:text-[22px]! tw:min-w-0 tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:[&_h2]:[font-family:Unbounded,sans-serif] tw:[&_h3]:[font-family:Unbounded,sans-serif] tw:[&_.course-category]:hidden ${isReadingTheory ? 'tw:px-[clamp(20px,2.4vw,44px)] tw:pt-[clamp(24px,2.4vw,40px)] tw:pb-[56px] tw:max-760:px-[20px] tw:max-760:pb-[100px]' : 'tw:p-[28px] tw:max-760:p-[20px]'}`}
+          >
             {isMetricsMode ? (
               selectedLesson ? (
                 <LessonMetricsDashboard
@@ -1097,11 +1121,13 @@ export function CourseViewer({
               )
             ) : selectedBlock && selectedLesson ? (
               <>
-                <LessonBasicInfo
-                  lesson={lessonBasicInfo}
-                  compact
-                  level={formatCourseLevel(course.difficulty || course.level)}
-                />
+                {!isReadingTheory && (
+                  <LessonBasicInfo
+                    lesson={lessonBasicInfo}
+                    compact
+                    level={formatCourseLevel(course.difficulty || course.level)}
+                  />
+                )}
                 {activeTab === 'questions' ? (
                   <LessonTestAgent
                     key={`${selectedBlock.id}:${selectedLesson.id}:test`}
@@ -1124,34 +1150,47 @@ export function CourseViewer({
                   />
                 ) : (
                   <div className="lesson-theory-content">
-                    {lessonBasicInfo?.description && (
-                      <p className="tw:mb-[28px] tw:leading-[1.8]">
-                        {lessonBasicInfo.description}
-                      </p>
-                    )}
-                    {isLoadingLesson ||
-                    contentLessonId !== selectedLesson.id ? (
-                      <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
-                        Загружаем теорию урока...
-                      </p>
-                    ) : (
-                      <ContentBlocks
-                        presentation="document"
-                        ref={theoryContentRef}
-                        blocks={contentBlocks}
-                        lessonId={selectedLesson.id}
-                        ownerUserId={courseCreatorId || currentUserId}
-                      />
-                    )}
-                    <button
-                      type="button"
-                      className="tw:mt-[28px] tw:rounded-full tw:border tw:border-solid tw:border-(--line) tw:border-transparent! tw:bg-(--contrast) tw:px-[28px] tw:py-[12px] tw:text-[14px] tw:font-semibold tw:text-(--text-solid) tw:cursor-pointer"
-                      onClick={() =>
-                        setLessonActiveTab(lessonTabKey, 'questions')
-                      }
-                    >
-                      Перейти к вопросам
-                    </button>
+                    <div className="tw:w-full tw:min-w-0 tw:wrap-anywhere">
+                      <header>
+                        <LessonTheoryTitle title={selectedLesson.title} />
+                        {!isLoadingLesson &&
+                          contentLessonId === selectedLesson.id &&
+                          !contentBlocks.length &&
+                          lessonBasicInfo?.description && (
+                            <p className="tw:mt-[18px] tw:mb-0 tw:text-[clamp(16px,1.3vw,19px)] tw:leading-[1.65] tw:text-(--muted) tw:wrap-anywhere">
+                              {lessonBasicInfo.description}
+                            </p>
+                          )}
+                      </header>
+                      {isLoadingLesson ||
+                      contentLessonId !== selectedLesson.id ? (
+                        <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
+                          Загружаем теорию урока...
+                        </p>
+                      ) : (
+                        <ContentBlocks
+                          documentTitle={selectedLesson.title}
+                          ref={theoryContentRef}
+                          blocks={contentBlocks}
+                          lessonId={selectedLesson.id}
+                          ownerUserId={courseCreatorId || currentUserId}
+                        />
+                      )}
+                      <footer className="tw:mt-[32px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:pt-[24px]">
+                        <button
+                          type="button"
+                          className={`${primaryActionClass} tw:gap-[32px] tw:rounded-[12px]! tw:min-h-[46px] tw:px-[18px]!`}
+                          onClick={() =>
+                            setLessonActiveTab(lessonTabKey, 'questions')
+                          }
+                        >
+                          Перейти к вопросам
+                          <span aria-hidden="true" className="tw:text-[20px]">
+                            →
+                          </span>
+                        </button>
+                      </footer>
+                    </div>
                   </div>
                 )}
               </>
