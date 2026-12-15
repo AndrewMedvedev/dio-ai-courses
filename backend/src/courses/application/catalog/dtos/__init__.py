@@ -1,5 +1,5 @@
 from .basic import BasicInfoDTO, CourseBasicInfoDTO, LessonBasicInfoDTO, ModuleBasicInfoDTO
-from .course import CourseResponse, CreateCourseDTO, UpdateCourseDTO
+from .course import CourseResponse, CreateCourseDTO
 from .lesson import CreateLessonDTO, LessonResponse, MoveLessonDTO, UpdateLessonDTO
 from .module import CreateModuleDTO, ModuleResponse, MoveModuleDTO, UpdateModuleDTO
 from .position import RelativePosition
@@ -43,7 +43,6 @@ __all__ = (
     "QuizBlock",
     "RelativePosition",
     "TextBlock",
-    "UpdateCourseDTO",
     "UpdateLessonDTO",
     "UpdateModuleDTO",
     "VideoBlock",

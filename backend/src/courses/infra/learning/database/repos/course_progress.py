@@ -6,7 +6,11 @@ from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import and_, exists, func, select
 
 from src.courses.domain.learning.entities import CourseProgress
-from src.courses.infra.catalog.database.models import CourseOrm, LessonOrm, ModuleOrm
+from src.courses.infra.catalog.database.models import (
+    CourseOrm,
+    LessonOrm,
+    ModuleOrm,
+)
 
 from ..mappers import CourseProgressMapper
 from ..models import CourseProgressOrm, LessonProgressOrm, ModuleProgressOrm
@@ -49,7 +53,7 @@ class SqlCourseProgressRepository(SqlAlchemyRepository[CourseProgress, CoursePro
 
     async def count_lesson_completion(
         self,
-        course_id: UUID,
+        course_version_id: UUID,
         course_progress_id: UUID,
         *,
         practice_enabled: bool,
@@ -82,7 +86,7 @@ class SqlCourseProgressRepository(SqlAlchemyRepository[CourseProgress, CoursePro
                 ),
             )
             .where(
-                ModuleOrm.course_id == course_id,
+                ModuleOrm.course_version_id == course_version_id,
                 ModuleOrm.deleted_at.is_(None),
                 LessonOrm.deleted_at.is_(None),
             )

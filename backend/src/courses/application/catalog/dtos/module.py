@@ -9,62 +9,38 @@ from .position import RelativePosition
 
 class ModuleResponse(BaseModel):
     model_config = ConfigDict(
-        populate_by_name=True,
-        alias_generator=to_camel,
-        from_attributes=True,
+        populate_by_name=True, alias_generator=to_camel, from_attributes=True
     )
 
-    id: UUID = Field(
-        description="Системный уникальный идентификатор.",
-    )
-    created_at: AwareDatetime = Field(
-        description="Дата создания.",
-    )
-    updated_at: AwareDatetime = Field(
-        description="Дата последнего обновления.",
-    )
-    course_id: UUID
+    id: UUID
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
+    course_version_id: UUID
     title: str
     description: str
     rank: str
     learning_objectives: list[str]
-    lessons: list[BasicInfoDTO] = Field(
-        default_factory=list,
-    )
+    lessons: list[BasicInfoDTO] = Field(default_factory=list)
 
 
 class CreateModuleDTO(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-        alias_generator=to_camel,
-        from_attributes=True,
-    )
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+
     title: str
     description: str
-    learning_objectives: list[str]
-    position: RelativePosition = Field(
-        default_factory=RelativePosition,
-    )
+    learning_objectives: list[str] = Field(default_factory=list)
+    position: RelativePosition = Field(default_factory=RelativePosition)
 
 
 class MoveModuleDTO(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-        alias_generator=to_camel,
-        from_attributes=True,
-    )
-    course_id: UUID
-    position: RelativePosition = Field(
-        default_factory=RelativePosition,
-    )
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+
+    position: RelativePosition = Field(default_factory=RelativePosition)
 
 
 class UpdateModuleDTO(BaseModel):
-    model_config = ConfigDict(
-        populate_by_name=True,
-        alias_generator=to_camel,
-        from_attributes=True,
-    )
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+
     title: str | None = None
     description: str | None = None
     learning_objectives: list[str] | None = None

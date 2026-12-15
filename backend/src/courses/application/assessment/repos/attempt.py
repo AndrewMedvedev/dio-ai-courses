@@ -20,7 +20,7 @@ class AttemptRepository(Repository[AssignmentAttempt], Protocol):
         unit_id: UUID,
         *,
         assignment_type: AssignmentType,
-        course_version: int,
+        course_version_id: UUID,
     ) -> AssignmentAttempt | None: ...
 
     async def read_for_lock(self, attempt_id: UUID) -> AssignmentAttempt | None: ...

@@ -8,7 +8,12 @@ from fastapi import APIRouter, Depends, Query, status
 
 from src.courses.api.dependencies.access import check_access
 from src.courses.api.dependencies.enrollment.member import sign_course
-from src.courses.api.dependencies.repos import CourseRepoDep, MemberRepoDep, get_course_repo
+from src.courses.api.dependencies.repos import (
+    CourseRepoDep,
+    CourseVersionRepoDep,
+    MemberRepoDep,
+    get_course_repo,
+)
 from src.courses.application.catalog.dtos import CourseResponse
 from src.courses.application.enrollment.dtos.member import MemberResponse
 from src.courses.domain.permissions.courses import UPDATE
@@ -29,6 +34,7 @@ router = APIRouter(prefix="/members", tags=["Members"])
 async def sign_up(
     member_repo: MemberRepoDep,
     course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
     session: DBSession,
     identity: CurrentIdentity,
     course_id: UUID,
@@ -36,6 +42,7 @@ async def sign_up(
     return await sign_course(
         member_repo=member_repo,
         course_repo=course_repo,
+        version_repo=version_repo,
         session=session,
         identity=identity,
         course_id=course_id,

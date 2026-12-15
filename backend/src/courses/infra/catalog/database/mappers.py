@@ -8,16 +8,21 @@ from src.courses.application.catalog.dtos.basic import (
     LessonBasicInfoDTO,
     ModuleBasicInfoDTO,
 )
-from src.courses.application.catalog.dtos.course import AssignmentSettingsDTO, CourseSettingsDTO
-from src.courses.domain.catalog.entities import Course, Lesson, Module
+from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO, CourseSettingsDTO
+from src.courses.domain.catalog.entities import Course, CourseVersion, Lesson, Module
+from src.courses.domain.catalog.enums import (
+    CourseEnrollmentMode,
+    CourseVersionStatus,
+    CourseVisibility,
+    DifficultyLevel,
+)
 
-from .models import CourseOrm, LessonOrm, ModuleOrm
+from .models import CourseOrm, CourseVersionOrm, LessonOrm, ModuleOrm
 
 
 class LessonMapper(DataMapper[Lesson, LessonOrm]):
     @staticmethod
     def from_model(model: LessonOrm) -> Lesson:
-
         return Lesson(
             id=model.id,
             created_at=model.created_at,
@@ -66,7 +71,7 @@ class ModuleMapper(DataMapper[Module, ModuleOrm]):
             id=model.id,
             created_at=model.created_at,
             updated_at=model.updated_at,
-            course_id=model.course_id,
+            course_version_id=model.course_version_id,
             title=model.title,
             description=model.description,
             rank=model.rank,
@@ -79,7 +84,7 @@ class ModuleMapper(DataMapper[Module, ModuleOrm]):
             id=entity.id,
             created_at=entity.created_at,
             updated_at=entity.updated_at,
-            course_id=entity.course_id,
+            course_version_id=entity.course_version_id,
             title=entity.title,
             description=entity.description,
             rank=entity.rank,
@@ -106,19 +111,13 @@ class CourseMapper(DataMapper[Course, CourseOrm]):
             id=model.id,
             created_at=model.created_at,
             updated_at=model.updated_at,
-            title=model.title,
-            description=model.description,
-            difficulty=model.difficulty,
-            tags=model.tags,
-            status=model.status,
-            version=model.version,
             popularity=model.popularity,
             creator_id=model.creator_id,
             organization_id=model.organization_id,
-            image_url=model.image_url,
-            learning_objectives=model.learning_objectives,
-            course_settings=model.course_settings,
-            assignment_settings=model.assignment_settings,
+            visibility=CourseVisibility(model.visibility),
+            enrollment_mode=CourseEnrollmentMode(model.enrollment_mode),
+            archived_at=model.archived_at,
+            published_version_id=model.published_version_id,
         )
 
     @staticmethod
@@ -127,25 +126,65 @@ class CourseMapper(DataMapper[Course, CourseOrm]):
             id=entity.id,
             created_at=entity.created_at,
             updated_at=entity.updated_at,
-            title=entity.title,
-            description=entity.description,
-            difficulty=entity.difficulty,
-            tags=entity.tags,
-            status=entity.status,
-            version=entity.version,
             popularity=entity.popularity,
             creator_id=entity.creator_id,
             organization_id=entity.organization_id,
+            visibility=entity.visibility.value,
+            enrollment_mode=entity.enrollment_mode.value,
+            archived_at=entity.archived_at,
+            published_version_id=entity.published_version_id,
+        )
+
+
+class CourseVersionMapper(DataMapper[CourseVersion, CourseVersionOrm]):
+    @staticmethod
+    def from_model(model: CourseVersionOrm) -> CourseVersion:
+        return CourseVersion(
+            id=model.id,
+            created_at=model.created_at,
+            updated_at=model.updated_at,
+            deleted_at=model.deleted_at,
+            course_id=model.course_id,
+            version=model.version,
+            title=model.title,
+            description=model.description,
+            difficulty=DifficultyLevel(model.difficulty),
+            tags=model.tags,
+            image_url=model.image_url,
+            learning_objectives=model.learning_objectives,
+            course_settings=model.course_settings,
+            assignment_settings=model.assignment_settings,
+            status=CourseVersionStatus(model.status),
+            changelog=model.changelog,
+            published_at=model.published_at,
+        )
+
+    @staticmethod
+    def to_model(entity: CourseVersion) -> CourseVersionOrm:
+        return CourseVersionOrm(
+            id=entity.id,
+            created_at=entity.created_at,
+            updated_at=entity.updated_at,
+            deleted_at=entity.deleted_at,
+            course_id=entity.course_id,
+            version=entity.version,
+            title=entity.title,
+            description=entity.description,
+            difficulty=entity.difficulty.value,
+            tags=entity.tags,
             image_url=entity.image_url,
             learning_objectives=entity.learning_objectives,
             course_settings=entity.course_settings,
             assignment_settings=entity.assignment_settings,
+            status=entity.status.value,
+            changelog=entity.changelog,
+            published_at=entity.published_at,
         )
 
     @staticmethod
     def basic_info_mapper(row: tuple, modules: list[BasicInfoDTO]) -> CourseBasicInfoDTO:
         return CourseBasicInfoDTO(
-            id=row.id,
+            id=row.course_id,
             title=row.title,
             description=row.description,
             difficulty=row.difficulty,

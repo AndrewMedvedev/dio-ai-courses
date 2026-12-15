@@ -1,36 +1,51 @@
 from uuid import UUID
 
 from ddf.infra.database.sqlalchemy.repository import SqlAlchemyRepository
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, and_, exists, func, or_, select
 
 from src.courses.domain.assessment.entities import Assignment
-from src.courses.domain.assessment.enums import (
-    AssignmentStatus,
-    AssignmentType,
-    UnitType,
-)
-from src.courses.infra.catalog.database.models import LessonOrm, ModuleOrm
+from src.courses.domain.assessment.enums import AssignmentStatus, AssignmentType, UnitType
+from src.courses.infra.catalog.database.models import CourseVersionOrm, LessonOrm, ModuleOrm
 
-from ..mappers import (
-    AssignmentMapper,
-)
-from ..models import (
-    AssignmentOrm,
-    AssignmentVersionOrm,
-)
+from ..mappers import AssignmentMapper
+from ..models import AssignmentOrm, AssignmentVersionOrm
 
 
 def in_course_units(course_id: UUID) -> ColumnElement[bool]:
-    modules = select(ModuleOrm.id).where(
-        ModuleOrm.course_id == course_id, ModuleOrm.deleted_at.is_(None)
+    course_version_for_assignment = exists(
+        select(CourseVersionOrm.id).where(
+            CourseVersionOrm.id == AssignmentOrm.course_version_id,
+            CourseVersionOrm.course_id == course_id,
+            CourseVersionOrm.deleted_at.is_(None),
+        )
     )
-    lessons = select(LessonOrm.id).where(
-        LessonOrm.module_id.in_(modules), LessonOrm.deleted_at.is_(None)
+    module_matches = exists(
+        select(ModuleOrm.id).where(
+            ModuleOrm.id == AssignmentOrm.unit_id,
+            ModuleOrm.course_version_id == AssignmentOrm.course_version_id,
+            ModuleOrm.deleted_at.is_(None),
+        )
     )
-    return or_(
-        and_(AssignmentOrm.unit_type == UnitType.COURSE.value, AssignmentOrm.unit_id == course_id),
-        and_(AssignmentOrm.unit_type == UnitType.MODULE.value, AssignmentOrm.unit_id.in_(modules)),
-        and_(AssignmentOrm.unit_type == UnitType.LESSON.value, AssignmentOrm.unit_id.in_(lessons)),
+    lesson_matches = exists(
+        select(LessonOrm.id)
+        .join(ModuleOrm, ModuleOrm.id == LessonOrm.module_id)
+        .where(
+            LessonOrm.id == AssignmentOrm.unit_id,
+            ModuleOrm.course_version_id == AssignmentOrm.course_version_id,
+            LessonOrm.deleted_at.is_(None),
+            ModuleOrm.deleted_at.is_(None),
+        )
+    )
+    return and_(
+        course_version_for_assignment,
+        or_(
+            and_(
+                AssignmentOrm.unit_type == UnitType.COURSE.value,
+                AssignmentOrm.unit_id == course_id,
+            ),
+            and_(AssignmentOrm.unit_type == UnitType.MODULE.value, module_matches),
+            and_(AssignmentOrm.unit_type == UnitType.LESSON.value, lesson_matches),
+        ),
     )
 
 
@@ -38,30 +53,45 @@ class SqlAssignmentRepository(SqlAlchemyRepository[Assignment, AssignmentOrm]):
     model = AssignmentOrm
     data_mapper = AssignmentMapper  # pyright: ignore[reportAssignmentType]
 
+    async def lock_for_update(self, assignment_id: UUID) -> Assignment | None:
+        model = await self._session.scalar(
+            select(self.model)
+            .where(
+                self.model.id == assignment_id,
+                self.model.deleted_at.is_(None),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return None if model is None else self.data_mapper.from_model(model)
+
     async def list_ids_for_unit(
         self,
         unit_id: UUID,
-        course_version: int,
+        course_version_id: UUID,
         assignment_type: AssignmentType,
     ) -> list[UUID]:
-        stmt = select(self.model.id).where(
-            self.model.unit_id == unit_id,
-            self.model.type == assignment_type,
-            self.model.deleted_at.is_(None),
-        )
-
-        has_version = (
-            select(AssignmentVersionOrm.id)
+        latest_version = (
+            select(func.max(AssignmentVersionOrm.version))
             .where(
                 AssignmentVersionOrm.assignment_id == self.model.id,
-                AssignmentVersionOrm.version == course_version,
                 AssignmentVersionOrm.deleted_at.is_(None),
             )
-            .exists()
+            .scalar_subquery()
         )
-        stmt = stmt.where(
+        has_latest_version = exists(
+            select(AssignmentVersionOrm.id).where(
+                AssignmentVersionOrm.assignment_id == self.model.id,
+                AssignmentVersionOrm.version == latest_version,
+                AssignmentVersionOrm.deleted_at.is_(None),
+            )
+        )
+        stmt = select(self.model.id).where(
+            self.model.unit_id == unit_id,
+            self.model.course_version_id == course_version_id,
+            self.model.type == assignment_type.value,
             self.model.status == AssignmentStatus.PUBLISHED.value,
-            has_version,
+            self.model.deleted_at.is_(None),
+            has_latest_version,
         )
-
         return list((await self._session.scalars(stmt)).all())

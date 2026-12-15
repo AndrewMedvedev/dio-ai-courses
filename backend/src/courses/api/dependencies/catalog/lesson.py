@@ -206,12 +206,12 @@ async def require_lesson_member(
     if ownership is None:
         raise NotFoundError("Lesson not found")
 
-    course_id, _, _ = ownership
-    member = await member_repo.read_with_course_id(
+    course_id, _, version_id = ownership
+    member = await member_repo.read_active_student_for_course(
         user_id=identity.id,
         course_id=course_id,
     )
-    if member is None:
+    if member is None or member.course_version_id != version_id:
         raise ForbiddenError
     return member
 

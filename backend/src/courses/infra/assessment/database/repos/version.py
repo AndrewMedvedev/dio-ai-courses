@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from ddf.infra.database.sqlalchemy.repository import SqlAlchemyRepository
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from src.courses.domain.assessment.entities import AssignmentVersion
 from src.courses.infra.assessment.database.repos.assignment import in_course_units
@@ -31,22 +31,25 @@ class SqlAssignmentVersionRepository(
         model = await self._session.scalar(stmt)
         return None if model is None else self.data_mapper.from_model(model)
 
-    async def read_at_course_version(
-        self,
-        assignment_id: UUID,
-        course_version: int,
-    ) -> AssignmentVersion | None:
+    async def read_latest_version(self, assignment_id: UUID) -> AssignmentVersion | None:
         stmt = (
             select(self.model)
             .where(
                 self.model.assignment_id == assignment_id,
-                self.model.version == course_version,
                 self.model.deleted_at.is_(None),
             )
+            .order_by(self.model.version.desc())
+            .limit(1)
             .with_for_update(read=True)
         )
         model = await self._session.scalar(stmt)
         return None if model is None else self.data_mapper.from_model(model)
+
+    async def next_number(self, assignment_id: UUID) -> int:
+        current = await self._session.scalar(
+            select(func.max(self.model.version)).where(self.model.assignment_id == assignment_id)
+        )
+        return (current or 0) + 1
 
     async def read_for_course(
         self,

@@ -2,14 +2,31 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, StrictBool, model_validator
 from pydantic.alias_generators import to_camel
+from pydantic.fields import Field
 from pydantic.json_schema import SkipJsonSchema
 
 from src.courses.application.catalog.enums import (
     AssignmentPolicy,
     CourseCompletionPolicy,
-    CourseVisibility,
     NavigationPolicy,
 )
+from src.courses.domain.catalog.enums import CourseEnrollmentMode, CourseVisibility
+
+
+class CourseAvailabilityDTO(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True, alias_generator=to_camel, from_attributes=True
+    )
+
+    visibility: CourseVisibility
+    enrollment_mode: CourseEnrollmentMode
+
+
+class CourseAvailabilityUpdateDTO(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+
+    visibility: CourseVisibility | None = None
+    enrollment_mode: CourseEnrollmentMode | None = None
 
 
 class CourseSettingsDTO(BaseModel):
@@ -18,7 +35,6 @@ class CourseSettingsDTO(BaseModel):
         alias_generator=to_camel,
         from_attributes=True,
     )
-    visibility: CourseVisibility = CourseVisibility.PRIVATE
     navigation_policy: NavigationPolicy = NavigationPolicy.FREE
     completion_policy: CourseCompletionPolicy = CourseCompletionPolicy.ALL_LESSONS
     mentor_enabled: StrictBool = True
@@ -35,6 +51,7 @@ class AssignmentSettingsDTO(BaseModel):
     auto_generate_missing: StrictBool = False
     practice_enabled: StrictBool = True
     tests_enabled: StrictBool = True
+    pool_size: int = Field(default=1, ge=0)
 
 
 class SettingsUpdateDTO(BaseModel):
@@ -52,7 +69,6 @@ class SettingsUpdateDTO(BaseModel):
 
 
 class CourseSettingsUpdateDTO(SettingsUpdateDTO):
-    visibility: CourseVisibility | SkipJsonSchema[None] = None
     navigation_policy: NavigationPolicy | SkipJsonSchema[None] = None
     completion_policy: CourseCompletionPolicy | SkipJsonSchema[None] = None
     mentor_enabled: StrictBool | SkipJsonSchema[None] = None

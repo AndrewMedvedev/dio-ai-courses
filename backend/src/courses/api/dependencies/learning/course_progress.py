@@ -6,7 +6,13 @@ from ddf.application.exceptions import AlreadyExistsError, NotFoundError
 from ddf.domain.exceptions import InvalidStateError
 from fastapi import Depends
 
-from src.courses.api.dependencies.repos import CourseProgressRepoDep, CourseRepoDep, MemberRepoDep
+from src.courses.api.dependencies.repos import (
+    CourseProgressRepoDep,
+    CourseRepoDep,
+    CourseVersionRepoDep,
+    MemberRepoDep,
+)
+from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO, CourseSettingsDTO
 from src.courses.application.catalog.enums import CourseCompletionPolicy
 from src.courses.application.learning.dtos.progress import CourseProgressResponse
 from src.courses.domain.enrollment.entities import Member
@@ -20,12 +26,12 @@ async def get_member(
     identity: CurrentIdentity,
     member_repo: MemberRepoDep,
 ) -> Member:
-    member = await member_repo.read_with_course_id(
+    member = await member_repo.read_active_student_for_course(
         user_id=identity.id,
         course_id=uid,
     )
     if member is None:
-        raise NotFoundError("Course member not found")
+        raise NotFoundError("Active student program not found")
     return member
 
 
@@ -57,10 +63,16 @@ CreateCourseProgressDep = Annotated[CourseProgressResponse, Depends(create)]
 async def update(
     repo: CourseProgressRepoDep,
     course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
     session: DBSession,
     member: GetMemberDep,
 ) -> CourseProgressResponse:
-    settings = await course_repo.read_course_settings(member.course_id)
+    if member.course_version_id is None:
+        raise NotFoundError("Student program is not assigned")
+    program = await version_repo.read(member.course_version_id)
+    if program is None:
+        raise NotFoundError("Student program not found")
+    settings = CourseSettingsDTO.model_validate(program.course_settings)
     policy = settings.completion_policy
 
     if policy == CourseCompletionPolicy.CUSTOM:
@@ -74,9 +86,9 @@ async def update(
     if progress is None:
         raise NotFoundError("Course progress not found")
 
-    assignment_settings = await course_repo.read_assignment_settings(member.course_id)
+    assignment_settings = AssignmentSettingsDTO.model_validate(program.assignment_settings)
     completed, total = await repo.count_lesson_completion(
-        member.course_id,
+        member.course_version_id,
         progress.id,
         practice_enabled=assignment_settings.practice_enabled,
         tests_enabled=assignment_settings.tests_enabled,

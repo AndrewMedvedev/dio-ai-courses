@@ -1,12 +1,6 @@
 from enum import StrEnum, auto
 
 
-class CourseVisibility(StrEnum):
-    PUBLIC = auto()
-    PRIVATE = auto()
-    UNLISTED = auto()
-
-
 class NavigationPolicy(StrEnum):
     FREE = auto()
     SEQUENTIAL = auto()

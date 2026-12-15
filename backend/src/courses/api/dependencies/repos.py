@@ -14,6 +14,7 @@ from src.courses.application.assessment.repos.version import VersionRepository
 from src.courses.application.catalog.repos import (
     BasicCourseRepository,
     CourseRepository,
+    CourseVersionRepository,
     LessonRepository,
     ModuleRepository,
 )
@@ -37,6 +38,7 @@ from src.courses.infra.assessment.database.repos.version import SqlAssignmentVer
 from src.courses.infra.catalog.database.repos.course import SqlCourseRepository
 from src.courses.infra.catalog.database.repos.lesson import SqlLessonRepository
 from src.courses.infra.catalog.database.repos.module import SqlModuleRepository
+from src.courses.infra.catalog.database.repos.version import SqlCourseVersionRepository
 from src.courses.infra.conversations.database.repos.chat import SqlChatRepository
 from src.courses.infra.enrollment.database.repos.invitation import SqlInvitationRepository
 from src.courses.infra.enrollment.database.repos.member import SqlMemberRepository
@@ -80,6 +82,10 @@ def get_module_repo(session: DBSession) -> ModuleRepository:
 
 def get_course_repo(session: DBSession) -> CourseRepository:
     return SqlCourseRepository(session)
+
+
+def get_course_version_repo(session: DBSession) -> CourseVersionRepository:
+    return SqlCourseVersionRepository(session)
 
 
 def get_chat_repo(session: DBSession) -> ChatRepository:
@@ -148,6 +154,7 @@ ModuleProgressRepoDep = Annotated[ModuleProgressRepository, Depends(get_module_p
 CourseProgressRepoDep = Annotated[CourseProgressRepository, Depends(get_course_progress_repo)]
 ModuleRepoDep = Annotated[ModuleRepository, Depends(get_module_repo)]
 CourseRepoDep = Annotated[CourseRepository, Depends(get_course_repo)]
+CourseVersionRepoDep = Annotated[CourseVersionRepository, Depends(get_course_version_repo)]
 
 ChatRepoDep = Annotated[ChatRepository, Depends(get_chat_repo)]
 DocumentRepoDep = Annotated[DocumentRepository, Depends(get_document_repo)]

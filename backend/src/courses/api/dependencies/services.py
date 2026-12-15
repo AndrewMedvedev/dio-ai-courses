@@ -9,6 +9,7 @@ from fastapi import Depends
 
 from src.courses.api.dependencies.repos import (
     CourseRepoDep,
+    CourseVersionRepoDep,
     InvitationRepoDep,
     MemberRepoDep,
 )
@@ -38,6 +39,7 @@ OrganizationRepoDep = Annotated[OrganizationRepository, Depends(get_organization
 def get_invitation_service(
     invitation_repo: InvitationRepoDep,
     course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
     member_repo: MemberRepoDep,
     dispatcher: EventDispatcherDep,
     iam_repo: IAMRepoDep,
@@ -47,6 +49,7 @@ def get_invitation_service(
         invitation_repo=invitation_repo,
         dispatcher=dispatcher,
         course_repo=course_repo,
+        version_repo=version_repo,
         member_repo=member_repo,
         iam_repo=iam_repo,
         organization_repo=organization_repo,

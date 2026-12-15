@@ -19,6 +19,7 @@ class MemberMapper(DataMapper[Member, MemberOrm]):
             role=MemberRole(model.role),
             course_id=model.course_id,
             user_id=model.user_id,
+            course_version_id=model.course_version_id,
         )
 
     @staticmethod
@@ -30,6 +31,7 @@ class MemberMapper(DataMapper[Member, MemberOrm]):
             role=entity.role.value,
             course_id=entity.course_id,
             user_id=entity.user_id,
+            course_version_id=entity.course_version_id,
         )
 
 

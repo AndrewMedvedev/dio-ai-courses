@@ -23,11 +23,18 @@ async def navigation_access(
         raise NotFoundError("Course not found")
 
     course_id, creator_id, _ = ownership
+    organization_id = await repo.read_course_organization_id(uid)
+    if organization_id is None:
+        raise NotFoundError("Course not found")
 
     role = await member_repo.read_role(identity.id, course_id)
 
     authorize(
         identity,
         permission,
-        ManageCourseOptions(creator_id=creator_id, member_role=role),
+        ManageCourseOptions(
+            creator_id=creator_id,
+            organization_id=organization_id,
+            member_role=role,
+        ),
     )

@@ -5,16 +5,25 @@ from uuid import UUID
 from ddf.application.dtos import OffsetPagination, Page
 
 from src.courses.application.catalog.dtos import BasicInfoDTO, CourseBasicInfoDTO
-from src.courses.application.catalog.dtos.course import AssignmentSettingsDTO, CourseSettingsDTO
+from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO, CourseSettingsDTO
 from src.courses.application.catalog.repos import BasicCourseRepository
 from src.courses.domain.catalog.entities import Course
-from src.courses.domain.catalog.enums import CourseStatus
 
 
 class CourseRepository(BasicCourseRepository[Course, CourseBasicInfoDTO], Protocol):
+    async def lock_for_update(self, course_id: UUID) -> Course | None: ...
+
     async def read_course_settings(self, course_id: UUID) -> CourseSettingsDTO: ...
 
     async def read_assignment_settings(self, course_id: UUID) -> AssignmentSettingsDTO: ...
+
+    async def read_course_settings_for_version(
+        self, version_id: UUID
+    ) -> CourseSettingsDTO | None: ...
+
+    async def read_assignment_settings_for_version(
+        self, version_id: UUID
+    ) -> AssignmentSettingsDTO | None: ...
 
     async def find(
         self,
@@ -41,11 +50,7 @@ class CourseRepository(BasicCourseRepository[Course, CourseBasicInfoDTO], Protoc
         """Выбирает краткие данные модулей, входящих в указанный курс."""
         ...
 
-    async def get_course_status(
-        self,
-        course_id: UUID,
-        user_id: UUID,
-    ) -> CourseStatus | None: ...
+    async def read_course_ownership(self, uid: UUID) -> tuple[UUID, UUID, UUID | None] | None: ...
 
     async def find_members(
         self,

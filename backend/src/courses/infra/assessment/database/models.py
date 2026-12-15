@@ -34,6 +34,10 @@ class AssignmentOrm(Base, EntityMixin):
         ),
     )
 
+    course_version_id: Mapped[UUID] = mapped_column(
+        ForeignKey("course_versions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
     type: Mapped[str]
     source: Mapped[str]
     status: Mapped[str]

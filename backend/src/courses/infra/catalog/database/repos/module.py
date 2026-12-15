@@ -18,7 +18,7 @@ from src.courses.infra.assessment.database.models import AssignmentOrm, Assignme
 from ..mappers import (
     ModuleMapper,
 )
-from ..models import CourseOrm, LessonOrm, ModuleOrm
+from ..models import CourseOrm, CourseVersionOrm, LessonOrm, ModuleOrm
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
                 self.model.id,
                 self.model.rank,
             )
-            .where(self.model.course_id == course_id)
+            .where(self.model.course_version_id == course_id)
             .order_by(
                 self.model.rank,
                 self.model.id,
@@ -144,7 +144,7 @@ class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
 
     @staticmethod
     def _assignment_types() -> ColumnElement[list[str]]:
-        settings = CourseOrm.assignment_settings
+        settings = CourseVersionOrm.assignment_settings
 
         return (
             select(
@@ -159,7 +159,14 @@ class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
                 AssignmentOrm.unit_id == ModuleOrm.id,
                 AssignmentOrm.status == AssignmentStatus.PUBLISHED.value,
                 AssignmentOrm.deleted_at.is_(None),
-                AssignmentVersionOrm.version == CourseOrm.version,
+                AssignmentOrm.course_version_id == ModuleOrm.course_version_id,
+                AssignmentVersionOrm.version
+                == select(func.max(AssignmentVersionOrm.version))
+                .where(
+                    AssignmentVersionOrm.assignment_id == AssignmentOrm.id,
+                    AssignmentVersionOrm.deleted_at.is_(None),
+                )
+                .scalar_subquery(),
                 AssignmentVersionOrm.deleted_at.is_(None),
                 case(
                     (
@@ -173,7 +180,7 @@ class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
                     else_=False,
                 ),
             )
-            .correlate(ModuleOrm, CourseOrm)
+            .correlate(ModuleOrm, CourseVersionOrm)
             .scalar_subquery()
             .label("assignment_types")
         )
@@ -190,7 +197,7 @@ class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
                 self._assignment_types(),
             )
             .select_from(ModuleOrm)
-            .join(CourseOrm, CourseOrm.id == ModuleOrm.course_id)
+            .join(CourseVersionOrm, CourseVersionOrm.id == ModuleOrm.course_version_id)
             .where(ModuleOrm.id == uid)
         )
 
@@ -203,24 +210,45 @@ class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
 
         return self.data_mapper.basic_info_mapper(row, lessons)  # type: ignore
 
+    async def read_course_organization_id(self, uid: UUID) -> UUID | None:
+        stmt = (
+            select(CourseOrm.organization_id)
+            .select_from(ModuleOrm)
+            .join(CourseVersionOrm, CourseVersionOrm.id == ModuleOrm.course_version_id)
+            .join(CourseOrm, CourseOrm.id == CourseVersionOrm.course_id)
+            .where(
+                ModuleOrm.id == uid,
+                ModuleOrm.deleted_at.is_(None),
+                CourseVersionOrm.deleted_at.is_(None),
+                CourseOrm.deleted_at.is_(None),
+            )
+        )
+        return await self._session.scalar(stmt)
+
     async def read_course_ownership(
         self,
         uid: UUID,
-    ) -> tuple[UUID, UUID, int] | None:
+    ) -> tuple[UUID, UUID, UUID] | None:
         stmt = (
             select(
                 CourseOrm.id.label("course_id"),
                 CourseOrm.creator_id,
-                CourseOrm.version,
+                CourseVersionOrm.id.label("course_version_id"),
             )
             .select_from(self.model)
-            .join(CourseOrm, CourseOrm.id == self.model.course_id)
-            .where(self.model.id == uid)
+            .join(CourseVersionOrm, CourseVersionOrm.id == self.model.course_version_id)
+            .join(CourseOrm, CourseOrm.id == CourseVersionOrm.course_id)
+            .where(
+                self.model.id == uid,
+                self.model.deleted_at.is_(None),
+                CourseVersionOrm.deleted_at.is_(None),
+                CourseOrm.deleted_at.is_(None),
+            )
         )
 
         row = (await self._session.execute(stmt)).one_or_none()
 
-        return (row.course_id, row.creator_id, row.version) if row is not None else None
+        return (row.course_id, row.creator_id, row.course_version_id) if row is not None else None
 
     async def read_assignment_context(self, uid: UUID) -> dict[str, Any] | None:
 

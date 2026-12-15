@@ -25,6 +25,7 @@ from src.courses.domain.assessment.events import AiEvaluationCreated, AttemptSub
 
 @dataclass(kw_only=True, slots=True)
 class Assignment(Entity):
+    course_version_id: UUID
     type: Annotated[AssignmentType, Doc("Тип задания: практика или тест.")]
     source: Annotated[AssignmentSource, Doc("Кем создано задание: ИИ или преподавателем.")]
     status: Annotated[AssignmentStatus, Doc("Текущее состояние задания.")]

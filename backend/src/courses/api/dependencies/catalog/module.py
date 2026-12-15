@@ -1,16 +1,9 @@
-from typing import Annotated
-
 from uuid import UUID
 
-from ddf.application.crud import Crud
-from ddf.application.events import EventDispatcher
 from ddf.application.exceptions import NotFoundError
-from ddf.application.utils import get_or_raise_not_found
 from ddf.domain.exceptions import InvalidStateError
-from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.courses.api.dependencies.repos import ModuleRepoDep
 from src.courses.application.catalog.dtos.basic import ModuleBasicInfoDTO
 from src.courses.application.catalog.dtos.module import (
     CreateModuleDTO,
@@ -18,159 +11,130 @@ from src.courses.application.catalog.dtos.module import (
     MoveModuleDTO,
     UpdateModuleDTO,
 )
-from src.courses.application.catalog.repos import ModuleRepository
+from src.courses.application.catalog.repos import (
+    CourseRepository,
+    CourseVersionRepository,
+    ModuleRepository,
+)
 from src.courses.domain.catalog.entities import Module
+from src.courses.domain.catalog.enums import CourseVersionStatus
 from src.courses.domain.catalog.ranking import rank_between
-from src.shared.dependencies import EventDispatcherDep
-
-ModuleCrud = Crud[
-    Module,
-    ModuleResponse,
-    CreateModuleDTO,
-    UpdateModuleDTO,
-    UUID,
-    None,
-    None,
-    None,
-]
 
 
-def make_create_handler(
-    repo: ModuleRepoDep,
-):
-    async def create_handler(
-        dto: CreateModuleDTO,
-        course_id: UUID | None = None,
-    ) -> Module:
-        if course_id is None:
-            raise ValueError("Module course is required.")
-
-        await repo.lock_courses({course_id})
-
-        before_rank, after_rank = await repo.find_rank_bounds(
-            course_id=course_id,
-            before_id=dto.position.before_id,
-            after_id=dto.position.after_id,
-        )
-
-        return Module(
-            course_id=course_id,
-            title=dto.title,
-            description=dto.description,
-            rank=rank_between(
-                before_rank,
-                after_rank,
-            ),
-            learning_objectives=dto.learning_objectives,
-        )
-
-    return create_handler
-
-
-async def update_handler(
-    module: Module,
-    dto: UpdateModuleDTO,
-    options: None = None,
-) -> Module:
-    module.edit(
+async def create_module(
+    course_id: UUID,
+    version_id: UUID,
+    dto: CreateModuleDTO,
+    course_repo: CourseRepository,
+    version_repo: CourseVersionRepository,
+    repo: ModuleRepository,
+    session: AsyncSession,
+) -> ModuleResponse:
+    course = await course_repo.lock_for_update(course_id)
+    if course is None or course.is_archived:
+        raise NotFoundError("Active course not found")
+    version = await version_repo.lock_for_update(course_id, version_id)
+    if version is None:
+        raise NotFoundError("Course version not found")
+    if version.status is not CourseVersionStatus.DRAFT:
+        raise InvalidStateError("Materials can only be changed in a draft program")
+    before, after = await repo.find_rank_bounds(
+        version_id, before_id=dto.position.before_id, after_id=dto.position.after_id
+    )
+    module = Module(
+        course_version_id=version_id,
         title=dto.title,
         description=dto.description,
-        learning_objectives=dto.learning_objectives,
+        rank=rank_between(before, after),
+        learning_objectives=list(dto.learning_objectives),
     )
-    return module
+    await repo.create(module)
+    await session.commit()
+    return ModuleResponse.model_validate(module, from_attributes=True)
 
 
 async def get_module_basic_info(repo: ModuleRepository, module_id: UUID) -> ModuleBasicInfoDTO:
     result = await repo.get_by_id_basic_info(module_id)
     if result is None:
-        raise NotFoundError
+        raise NotFoundError("Module not found")
     return result
 
 
-async def delete_module(repo: ModuleRepository, session: AsyncSession, module_id: UUID) -> None:
-    module_exists = await repo.exists(module_id)
-    if not module_exists:
-        raise NotFoundError(f"Module with id {module_id} not found")
-    await repo.delete(module_id)
-    await session.commit()
-
-
-def map_to_response(
-    module: Module,
+async def update_module(
+    course_id: UUID,
+    version_id: UUID,
+    module_id: UUID,
+    dto: UpdateModuleDTO,
+    course_repo: CourseRepository,
+    version_repo: CourseVersionRepository,
+    repo: ModuleRepository,
+    session: AsyncSession,
 ) -> ModuleResponse:
-    return ModuleResponse.model_validate(
-        module,
-        from_attributes=True,
+    course = await course_repo.lock_for_update(course_id)
+    if course is None or course.is_archived:
+        raise NotFoundError("Active course not found")
+    version = await version_repo.lock_for_update(course_id, version_id)
+    if version is None or version.status is not CourseVersionStatus.DRAFT:
+        raise InvalidStateError("Materials can only be changed in a draft program")
+    module = await repo.read(module_id)
+    if module is None or module.course_version_id != version_id:
+        raise NotFoundError("Module does not belong to this course version")
+    module.edit(
+        title=dto.title, description=dto.description, learning_objectives=dto.learning_objectives
     )
-
-
-def get_module_crud(
-    transaction: EventDispatcherDep,
-    repo: ModuleRepoDep,
-) -> ModuleCrud:
-    return ModuleCrud(
-        repository=repo,  # pyright: ignore[reportArgumentType]
-        dispatcher=transaction,
-        to_response=map_to_response,
-        create_handler=make_create_handler(repo),
-        update_handler=update_handler,
-    )
+    await repo.update(module)
+    await session.commit()
+    return ModuleResponse.model_validate(module, from_attributes=True)
 
 
 async def move_module(
+    course_id: UUID,
+    version_id: UUID,
     module_id: UUID,
     dto: MoveModuleDTO,
-    *,
-    repository: ModuleRepoDep,
-    transaction: EventDispatcher,
+    course_repo: CourseRepository,
+    version_repo: CourseVersionRepository,
+    repo: ModuleRepository,
+    session: AsyncSession,
 ) -> ModuleResponse:
-    module = await get_or_raise_not_found(
-        repository.read,
-        module_id,
-        Module,
-    )
-
-    expected_source_id = module.course_id
-
-    await repository.lock_courses(
-        {
-            expected_source_id,
-            dto.course_id,
-        }
-    )
-
-    module = await get_or_raise_not_found(
-        repository.read,
-        module_id,
-        Module,
-    )
-
-    if module.course_id != expected_source_id:
-        raise InvalidStateError("Module was moved concurrently.")
-
-    before_rank, after_rank = await repository.find_rank_bounds(
-        course_id=dto.course_id,
+    course = await course_repo.lock_for_update(course_id)
+    if course is None or course.is_archived:
+        raise NotFoundError("Active course not found")
+    version = await version_repo.lock_for_update(course_id, version_id)
+    if version is None or version.status is not CourseVersionStatus.DRAFT:
+        raise InvalidStateError("Materials can only be moved in a draft program")
+    module = await repo.read(module_id)
+    if module is None or module.course_version_id != version_id:
+        raise NotFoundError("Module does not belong to this course version")
+    before, after = await repo.find_rank_bounds(
+        version_id,
         before_id=dto.position.before_id,
         after_id=dto.position.after_id,
         exclude_id=module.id,
     )
-
-    module.course_id = dto.course_id
-    module.rank = rank_between(
-        before_rank,
-        after_rank,
-    )
-
-    await repository.update(module)
-    await transaction(module)
-
-    return ModuleResponse.model_validate(
-        module,
-        from_attributes=True,
-    )
+    module.rank = rank_between(before, after)
+    await repo.update(module)
+    await session.commit()
+    return ModuleResponse.model_validate(module, from_attributes=True)
 
 
-ModuleCrudDep = Annotated[
-    ModuleCrud,
-    Depends(get_module_crud),
-]
+async def delete_module(
+    course_id: UUID,
+    version_id: UUID,
+    module_id: UUID,
+    course_repo: CourseRepository,
+    version_repo: CourseVersionRepository,
+    repo: ModuleRepository,
+    session: AsyncSession,
+) -> None:
+    course = await course_repo.lock_for_update(course_id)
+    if course is None or course.is_archived:
+        raise NotFoundError("Active course not found")
+    version = await version_repo.lock_for_update(course_id, version_id)
+    if version is None or version.status is not CourseVersionStatus.DRAFT:
+        raise InvalidStateError("Materials can only be deleted from a draft program")
+    module = await repo.read(module_id)
+    if module is None or module.course_version_id != version_id:
+        raise NotFoundError("Module does not belong to this course version")
+    await repo.delete(module_id)
+    await session.commit()

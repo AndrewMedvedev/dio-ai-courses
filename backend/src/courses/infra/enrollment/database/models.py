@@ -6,10 +6,8 @@ from datetime import datetime
 from uuid import UUID
 
 from ddf.infra.database.sqlalchemy.base import Base, EntityMixin
-from sqlalchemy import TEXT, DateTime, ForeignKey, Index, UniqueConstraint
+from sqlalchemy import TEXT, DateTime, ForeignKey, ForeignKeyConstraint, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-
-from src.courses.domain.enrollment.vo import MemberRole
 
 if TYPE_CHECKING:
     from src.courses.infra.catalog.database.models import CourseOrm
@@ -19,13 +17,19 @@ class MemberOrm(Base, EntityMixin):
     __tablename__ = "members"
 
     course_id: Mapped[UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
-    role: Mapped[MemberRole] = mapped_column(TEXT)
+    course_version_id: Mapped[UUID | None] = mapped_column(nullable=True)
+    role: Mapped[str] = mapped_column(TEXT)
 
     user_id: Mapped[UUID]
 
     course: Mapped[CourseOrm] = relationship(back_populates="members")
 
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["course_id", "course_version_id"],
+            ["course_versions.course_id", "course_versions.id"],
+            name="fk_members_course_version_same_course",
+        ),
         UniqueConstraint("course_id", "user_id", name="uq_member"),
         Index("ix_members_user_id", "user_id"),
     )

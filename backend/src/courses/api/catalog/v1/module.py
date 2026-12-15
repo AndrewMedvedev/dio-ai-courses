@@ -1,105 +1,107 @@
-import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 
 from src.courses.api.dependencies.access import check_access
-from src.courses.api.dependencies.catalog import ModuleCrudDep
 from src.courses.api.dependencies.catalog.module import (
+    create_module,
     delete_module,
     get_module_basic_info,
     move_module,
+    update_module,
 )
-from src.courses.api.dependencies.repos import ModuleRepoDep, get_course_repo, get_module_repo
-from src.courses.application.catalog.dtos import MoveModuleDTO
+from src.courses.api.dependencies.repos import (
+    CourseRepoDep,
+    CourseVersionRepoDep,
+    ModuleRepoDep,
+    get_course_repo,
+    get_module_repo,
+)
 from src.courses.application.catalog.dtos.basic import ModuleBasicInfoDTO
 from src.courses.application.catalog.dtos.module import (
     CreateModuleDTO,
     ModuleResponse,
+    MoveModuleDTO,
     UpdateModuleDTO,
 )
-from src.courses.domain.permissions.courses import CREATE, READ, UPDATE
-from src.shared.dependencies import DBSession, EventDispatcherDep
+from src.courses.domain.permissions.courses import READ, UPDATE
+from src.shared.dependencies import DBSession
 
-logger = logging.getLogger(__name__)
-
-router = APIRouter(prefix="/modules", tags=["Modules"])
+router = APIRouter(tags=["Modules"])
 
 
 @router.post(
-    "/{uid}",
-    summary="Создать модуль",
-    description="Создаёт модуль. При передаче идентификатора курса сразу связывает модуль с курсом.",
+    "/courses/{uid}/versions/{version_id}/modules",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(check_access(CREATE, get_course_repo))],
+    dependencies=[Depends(check_access(UPDATE, get_course_repo))],
 )
 async def create(
-    crud: ModuleCrudDep,
+    uid: UUID,
+    version_id: UUID,
     dto: CreateModuleDTO,
-    uid: UUID,
-) -> ModuleResponse:
-    return await crud.create(dto=dto, options=uid)
-
-
-@router.get(
-    "/{uid}",
-    summary="Получить информацию о модуле",
-    description="Возвращает основную информацию о модуле и входящих в него уроках.",
-    status_code=status.HTTP_200_OK,
-    dependencies=[Depends(check_access(READ, get_module_repo))],
-)
-async def get_basic_info(
     repo: ModuleRepoDep,
-    uid: UUID,
-) -> ModuleBasicInfoDTO:
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
+    session: DBSession,
+) -> ModuleResponse:
+    return await create_module(uid, version_id, dto, course_repo, version_repo, repo, session)
+
+
+@router.get("/modules/{uid}", dependencies=[Depends(check_access(READ, get_module_repo))])
+async def get_basic_info(uid: UUID, repo: ModuleRepoDep) -> ModuleBasicInfoDTO:
     return await get_module_basic_info(repo, uid)
 
 
 @router.patch(
-    "/{uid}",
-    summary="Обновить модуль",
-    description="Обновляет переданные поля модуля. Неуказанные поля остаются без изменений.",
-    status_code=status.HTTP_200_OK,
-    dependencies=[Depends(check_access(UPDATE, get_module_repo))],
+    "/courses/{uid}/versions/{version_id}/modules/{module_id}",
+    dependencies=[Depends(check_access(UPDATE, get_course_repo))],
 )
 async def edit_module(
-    crud: ModuleCrudDep,
     uid: UUID,
+    version_id: UUID,
+    module_id: UUID,
     dto: UpdateModuleDTO,
+    repo: ModuleRepoDep,
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
+    session: DBSession,
 ) -> ModuleResponse:
-    return await crud.update(uid, dto)
+    return await update_module(
+        uid, version_id, module_id, dto, course_repo, version_repo, repo, session
+    )
 
 
 @router.patch(
-    "/{uid}/move",
-    summary="Переставить модуль",
-    description="Меняет расположение модуля в курсе",
-    status_code=status.HTTP_200_OK,
-    dependencies=[Depends(check_access(UPDATE, get_module_repo))],
+    "/courses/{uid}/versions/{version_id}/modules/{module_id}/move",
+    dependencies=[Depends(check_access(UPDATE, get_course_repo))],
 )
 async def move_module_placement(
     uid: UUID,
+    version_id: UUID,
+    module_id: UUID,
     dto: MoveModuleDTO,
     repo: ModuleRepoDep,
-    transaction: EventDispatcherDep,
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
+    session: DBSession,
 ) -> ModuleResponse:
-    return await move_module(module_id=uid, dto=dto, repository=repo, transaction=transaction)
+    return await move_module(
+        uid, version_id, module_id, dto, course_repo, version_repo, repo, session
+    )
 
 
 @router.delete(
-    "/{uid}",
-    summary="Удалить модуль",
-    description="Удаляет модуль и его связь с курсом.",
+    "/courses/{uid}/versions/{version_id}/modules/{module_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(check_access(UPDATE, get_module_repo))],
+    dependencies=[Depends(check_access(UPDATE, get_course_repo))],
 )
 async def delete(
-    repo: ModuleRepoDep,
     uid: UUID,
+    version_id: UUID,
+    module_id: UUID,
+    repo: ModuleRepoDep,
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
     session: DBSession,
 ) -> None:
-    return await delete_module(
-        module_id=uid,
-        repo=repo,
-        session=session,
-    )
+    await delete_module(uid, version_id, module_id, course_repo, version_repo, repo, session)

@@ -5,6 +5,7 @@ from sqlalchemy import exists, select
 
 from src.courses.domain.learning.entities import ModuleProgress
 from src.courses.infra.catalog.database.models import CourseOrm, ModuleOrm
+from src.courses.infra.enrollment.database.models import MemberOrm
 
 from ..mappers import ModuleProgressMapper
 from ..models import CourseProgressOrm, ModuleProgressOrm
@@ -18,10 +19,12 @@ class SqlModuleProgressRepository(SqlAlchemyRepository[ModuleProgress, ModulePro
         stmt = (
             select(self.model)
             .join(self.model.course_progress)
+            .join(MemberOrm, MemberOrm.id == CourseProgressOrm.member_id)
             .join(ModuleOrm, ModuleOrm.id == self.model.module_id)
             .where(
                 CourseProgressOrm.member_id == member_id,
-                CourseProgressOrm.course_id == ModuleOrm.course_id,
+                CourseProgressOrm.course_id == MemberOrm.course_id,
+                MemberOrm.course_version_id == ModuleOrm.course_version_id,
                 self.model.module_id == resource_id,
                 CourseProgressOrm.deleted_at.is_(None),
                 ModuleOrm.deleted_at.is_(None),

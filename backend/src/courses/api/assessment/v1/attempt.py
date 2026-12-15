@@ -29,6 +29,7 @@ from src.courses.application.assessment.dtos.attempt import (
     ReadAttemptBasicInfoDTO,
 )
 from src.courses.application.assessment.dtos.version import StartAttemptResponse
+from src.courses.domain.assessment.enums import UnitType
 from src.courses.domain.permissions.assessment import READ_REVIEW
 from src.courses.domain.permissions.courses import READ
 from src.iam.dependencies import CurrentIdentity
@@ -53,13 +54,14 @@ async def start(
 
 
 @router.post(
-    "/{attempt_id}/unit/{uid}/submit",
+    "/{attempt_id}/unit/{uid}/unit-type/{unit_type}/submit",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Отправить попытку на проверку",
     dependencies=[Depends(check_access(READ, get_unit_repo))],
 )
 async def submit(
     uid: UUID,
+    unit_type: UnitType,
     attempt_id: UUID,
     answers: SubmitAnswers,
     identity: CurrentIdentity,
@@ -72,6 +74,7 @@ async def submit(
 ) -> None:
     await send_for_check(
         unit_id=uid,
+        unit_type=unit_type,
         user_id=identity.id,
         member_repo=member_repo,
         unit_repo=unit_repo,
@@ -125,7 +128,7 @@ async def get_my_attempt(attempt: GetMyAttemptDep) -> AttemptResponse:
 
 
 @router.get(
-    "/my/unit/{uid}/type/{assignment_type}",  # noqa: FAST003
+    "/my/unit/{uid}/unit-type/{unit_type}/type/{assignment_type}",  # noqa: FAST003
     summary="Получить мои попытки по заданиям раздела",
     dependencies=[Depends(check_access(READ, get_unit_repo))],
 )

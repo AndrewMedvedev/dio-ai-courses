@@ -30,6 +30,6 @@ class LessonRepository(
 
     async def read_previous_lesson_id(
         self,
-        course_id: UUID,
+        course_version_id: UUID,
         lesson_id: UUID,
     ) -> UUID | None: ...

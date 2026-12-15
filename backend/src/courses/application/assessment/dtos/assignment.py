@@ -42,10 +42,18 @@ class CreateAssignmentDTO(BaseModel):
     )
 
     type: AssignmentType
-    version: int
     title: str
     description: str
 
+    content: CreateAssignmentContent
+    rules: VersionRules
+
+
+class CreateAssignmentRevisionDTO(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+
+    title: str
+    description: str
     content: CreateAssignmentContent
     rules: VersionRules
 

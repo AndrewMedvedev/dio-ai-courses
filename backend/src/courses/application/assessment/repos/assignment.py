@@ -9,9 +9,11 @@ from src.courses.domain.assessment.enums import AssignmentType
 
 
 class AssignmentRepository(Repository[Assignment], Protocol):
+    async def lock_for_update(self, assignment_id: UUID) -> Assignment | None: ...
+
     async def list_ids_for_unit(
         self,
         unit_id: UUID,
-        course_version: int,
+        course_version_id: UUID,
         assignment_type: AssignmentType,
     ) -> list[UUID]: ...

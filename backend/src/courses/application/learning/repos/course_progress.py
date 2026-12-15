@@ -19,7 +19,7 @@ class CourseProgressRepository(ProgressRepository[CourseProgress], Protocol):
     ) -> CourseProgress | None: ...
     async def count_lesson_completion(
         self,
-        course_id: UUID,
+        course_version_id: UUID,
         course_progress_id: UUID,
         *,
         practice_enabled: bool,

@@ -1,109 +1,122 @@
 from typing import Any
 
-import logging
 from uuid import UUID
 
 from ddf.application.dtos import OffsetPagination, Page, Sort
-from ddf.application.dtos.sorting import parse_sort_query_param
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from ddf.infra.database.sqlalchemy.utils import paginate
-from sqlalchemy import ColumnElement, String, case, func, select
+from sqlalchemy import ColumnElement, String, func, select
 from sqlalchemy.dialects.postgresql import array
 
-from src.courses.application.catalog.dtos.basic import (
-    BasicInfoDTO,
-    CourseBasicInfoDTO,
-)
-from src.courses.application.catalog.dtos.course import (
-    AssignmentSettingsDTO,
-    CourseSettingsDTO,
-)
-from src.courses.application.catalog.enums import CourseVisibility
-from src.courses.domain.assessment.enums import AssignmentStatus, AssignmentType
-from src.courses.domain.catalog.entities import (
-    Course,
-)
-from src.courses.domain.catalog.enums import (
-    CourseStatus,
-)
+from src.courses.application.catalog.dtos.basic import BasicInfoDTO, CourseBasicInfoDTO
+from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO, CourseSettingsDTO
+from src.courses.domain.assessment.enums import AssignmentStatus
+from src.courses.domain.catalog.entities import Course
+from src.courses.domain.catalog.enums import CourseVersionStatus, CourseVisibility
 from src.courses.infra.assessment.database.models import AssignmentOrm, AssignmentVersionOrm
 from src.courses.infra.enrollment.database.models import MemberOrm
 from src.shared.application.dtos import BaseQueryParamFilters
 
-from ..mappers import (
-    CourseMapper,
-)
-from ..models import CourseOrm, ModuleOrm
-
-logger = logging.getLogger(__name__)
+from ..mappers import CourseMapper, CourseVersionMapper
+from ..models import CourseOrm, CourseVersionOrm, ModuleOrm
 
 
 class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
     model = CourseOrm
-    data_mapper = CourseMapper  # type: ignore
+    data_mapper = CourseMapper
 
-    async def read_course_settings(self, course_id: UUID) -> CourseSettingsDTO:
-        stmt = select(self.model.course_settings).where(self.model.id == course_id)
-        result = await self._session.execute(stmt)
-        settings = result.scalar_one_or_none()
-        return CourseSettingsDTO.model_validate(settings)
-
-    async def read_assignment_settings(self, course_id: UUID) -> AssignmentSettingsDTO:
-        stmt = select(self.model.assignment_settings).where(self.model.id == course_id)
-        result = await self._session.execute(stmt)
-        settings = result.scalar_one_or_none()
-        return AssignmentSettingsDTO.model_validate(settings)
-
-    async def find(
-        self,
-        pagination: OffsetPagination,
-        filters: BaseQueryParamFilters | None = None,
-    ) -> Page[Course]:
-
+    async def lock_for_update(self, course_id: UUID) -> Course | None:
         stmt = (
             select(self.model)
-            .order_by(self.model.created_at.desc())
             .where(
-                self.model.status == CourseStatus.PUBLISHED,
+                self.model.id == course_id,
                 self.model.deleted_at.is_(None),
-                self.model.course_settings["visibility"].astext == CourseVisibility.PUBLIC.value,
+            )
+            .with_for_update()
+        )
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        return self.data_mapper.from_model(model) if model is not None else None
+
+    async def read_course_settings(self, course_id: UUID) -> CourseSettingsDTO | None:
+        settings = await self._published_settings(course_id, CourseVersionOrm.course_settings)
+        return CourseSettingsDTO.model_validate(settings) if settings is not None else None
+
+    async def read_assignment_settings(self, course_id: UUID) -> AssignmentSettingsDTO | None:
+        settings = await self._published_settings(course_id, CourseVersionOrm.assignment_settings)
+        return AssignmentSettingsDTO.model_validate(settings) if settings is not None else None
+
+    async def read_course_settings_for_version(self, version_id: UUID) -> CourseSettingsDTO | None:
+        value = await self._session.scalar(
+            select(CourseVersionOrm.course_settings).where(
+                CourseVersionOrm.id == version_id, CourseVersionOrm.deleted_at.is_(None)
             )
         )
+        return CourseSettingsDTO.model_validate(value) if value is not None else None
 
+    async def read_assignment_settings_for_version(
+        self, version_id: UUID
+    ) -> AssignmentSettingsDTO | None:
+        value = await self._session.scalar(
+            select(CourseVersionOrm.assignment_settings).where(
+                CourseVersionOrm.id == version_id, CourseVersionOrm.deleted_at.is_(None)
+            )
+        )
+        return AssignmentSettingsDTO.model_validate(value) if value is not None else None
+
+    async def _published_settings(self, course_id: UUID, column):
+        stmt = (
+            select(column)
+            .select_from(CourseOrm)
+            .join(
+                CourseVersionOrm,
+                (CourseVersionOrm.id == CourseOrm.published_version_id)
+                & (CourseVersionOrm.course_id == CourseOrm.id),
+            )
+            .where(CourseOrm.id == course_id, CourseOrm.deleted_at.is_(None))
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def find(
+        self, pagination: OffsetPagination, filters: BaseQueryParamFilters | None = None
+    ) -> Page[Course]:
+        stmt = (
+            select(CourseOrm)
+            .join(
+                CourseVersionOrm,
+                (CourseVersionOrm.id == CourseOrm.published_version_id)
+                & (CourseVersionOrm.course_id == CourseOrm.id),
+            )
+            .where(
+                CourseOrm.deleted_at.is_(None),
+                CourseOrm.archived_at.is_(None),
+                CourseOrm.visibility == CourseVisibility.PUBLIC.value,
+                CourseVersionOrm.deleted_at.is_(None),
+                CourseVersionOrm.status == CourseVersionStatus.PUBLISHED.value,
+            )
+        )
+        sort = Sort(field="created_at", direction="desc")
+        if filters is not None and filters.sort:
+            sort = Sort(field="created_at", direction="desc")
         return await paginate(
             session=self._session,
-            model=self.model,
+            model=CourseOrm,
             stmt=stmt,
             pagination=pagination,
             from_model=self.data_mapper.from_model,
-            sort=(
-                parse_sort_query_param(filters.sort)
-                if filters and filters.sort
-                else Sort(field="created_at", direction="desc")
-            ),
+            sort=sort,
         )
 
     async def find_user_courses(
-        self,
-        user_id: UUID,
-        pagination: OffsetPagination,
-        *,
-        organization_id: UUID,
+        self, user_id: UUID, pagination: OffsetPagination, *, organization_id: UUID
     ) -> Page[Course]:
-
-        stmt = (
-            select(self.model)
-            .order_by(self.model.created_at.desc())
-            .where(
-                self.model.creator_id == user_id,
-                self.model.organization_id == organization_id,
-                self.model.deleted_at.is_(None),
-            )
+        stmt = select(CourseOrm).where(
+            CourseOrm.creator_id == user_id,
+            CourseOrm.organization_id == organization_id,
+            CourseOrm.deleted_at.is_(None),
         )
-
         return await paginate(
             session=self._session,
-            model=self.model,
+            model=CourseOrm,
             stmt=stmt,
             pagination=pagination,
             from_model=self.data_mapper.from_model,
@@ -111,37 +124,22 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
         )
 
     async def find_member_courses(
-        self,
-        user_id: UUID,
-        pagination: OffsetPagination,
-        *,
-        organization_id: UUID,
+        self, user_id: UUID, pagination: OffsetPagination, *, organization_id: UUID
     ) -> Page[Course]:
-        """Получает курсы, на которые записан студент."""
-
         stmt = (
-            select(self.model)
-            .join(
-                MemberOrm,
-                MemberOrm.course_id == self.model.id,
-            )
+            select(CourseOrm)
+            .join(MemberOrm, MemberOrm.course_id == CourseOrm.id)
             .where(
                 MemberOrm.user_id == user_id,
                 MemberOrm.deleted_at.is_(None),
-                self.model.organization_id == organization_id,
-                self.model.deleted_at.is_(None),
-                self.model.status.notin_(
-                    [
-                        CourseStatus.ARCHIVED,
-                        CourseStatus.DRAFT,
-                    ]
-                ),
+                CourseOrm.organization_id == organization_id,
+                CourseOrm.deleted_at.is_(None),
             )
+            .distinct()
         )
-
         return await paginate(
             session=self._session,
-            model=self.model,
+            model=CourseOrm,
             stmt=stmt,
             pagination=pagination,
             from_model=self.data_mapper.from_model,
@@ -149,59 +147,58 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
         )
 
     async def select_modules_by_id_course(self, course_id: UUID) -> list[BasicInfoDTO]:
-        """Выбирает modules by id course из хранилища для использования в бизнес-логике."""
-        modules_stmt = (
-            select(
-                ModuleOrm.id,
-                ModuleOrm.title,
-                ModuleOrm.rank,
+        stmt = (
+            select(ModuleOrm.id, ModuleOrm.title, ModuleOrm.rank)
+            .join(CourseVersionOrm, CourseVersionOrm.id == ModuleOrm.course_version_id)
+            .join(
+                CourseOrm,
+                (CourseOrm.id == CourseVersionOrm.course_id)
+                & (CourseOrm.published_version_id == CourseVersionOrm.id),
             )
-            .where(ModuleOrm.course_id == course_id)
-            .order_by(
-                ModuleOrm.rank,
-                ModuleOrm.id,
+            .where(
+                CourseOrm.id == course_id,
+                ModuleOrm.deleted_at.is_(None),
+                CourseVersionOrm.deleted_at.is_(None),
             )
+            .order_by(ModuleOrm.rank, ModuleOrm.id)
         )
-        modules_result = await self._session.execute(modules_stmt)
+        rows = (await self._session.execute(stmt)).all()
+        return [BasicInfoDTO(id=row.id, title=row.title, rank=row.rank) for row in rows]
 
-        return [
-            BasicInfoDTO(
-                id=row.id,
-                title=row.title,
-                rank=row.rank,
+    @staticmethod
+    def _assignment_types() -> ColumnElement[list[str]]:
+        latest_version = (
+            select(func.max(AssignmentVersionOrm.version))
+            .where(
+                AssignmentVersionOrm.assignment_id == AssignmentOrm.id,
+                AssignmentVersionOrm.deleted_at.is_(None),
             )
-            for row in modules_result.all()
-        ]
-
-    def _assignment_types(self) -> ColumnElement[list[str]]:
-        settings = self.model.assignment_settings
-
+            .scalar_subquery()
+        )
         return (
             select(
                 func.coalesce(
-                    func.array_agg(AssignmentOrm.type.distinct()),
-                    array([], type_=String),
+                    func.array_agg(AssignmentOrm.type.distinct()), array([], type_=String)
                 )
             )
             .select_from(AssignmentOrm)
-            .join(AssignmentVersionOrm, AssignmentVersionOrm.assignment_id == AssignmentOrm.id)
+            .join(CourseVersionOrm, CourseVersionOrm.id == AssignmentOrm.course_version_id)
+            .join(
+                CourseOrm,
+                (CourseOrm.id == CourseVersionOrm.course_id)
+                & (CourseOrm.published_version_id == CourseVersionOrm.id),
+            )
+            .join(
+                AssignmentVersionOrm,
+                (AssignmentVersionOrm.assignment_id == AssignmentOrm.id)
+                & (AssignmentVersionOrm.version == latest_version),
+            )
             .where(
+                AssignmentOrm.unit_type == "course",
                 AssignmentOrm.unit_id == CourseOrm.id,
                 AssignmentOrm.status == AssignmentStatus.PUBLISHED.value,
                 AssignmentOrm.deleted_at.is_(None),
-                AssignmentVersionOrm.version == CourseOrm.version,
                 AssignmentVersionOrm.deleted_at.is_(None),
-                case(
-                    (
-                        AssignmentOrm.type == AssignmentType.PRACTICE.value,
-                        func.coalesce(settings["practice_enabled"].as_boolean(), True),
-                    ),
-                    (
-                        AssignmentOrm.type == AssignmentType.TEST.value,
-                        func.coalesce(settings["tests_enabled"].as_boolean(), True),
-                    ),
-                    else_=False,
-                ),
             )
             .correlate(CourseOrm)
             .scalar_subquery()
@@ -209,94 +206,91 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
         )
 
     async def get_by_id_basic_info(self, uid: UUID) -> CourseBasicInfoDTO | None:
-        """Получает by id basic info, чтобы вызывающий код работал через единый интерфейс."""
-        stmt = select(
-            self.model.id,
-            self.model.title,
-            self.model.description,
-            self.model.difficulty,
-            self.model.tags,
-            self.model.learning_objectives,
-            self.model.version,
-            self.model.course_settings,
-            self.model.assignment_settings,
-            self._assignment_types(),
-        ).where(self.model.id == uid)
-
-        result = await self._session.execute(stmt)
-        row = result.one_or_none()
-
+        stmt = (
+            select(
+                CourseVersionOrm.course_id,
+                CourseVersionOrm.title,
+                CourseVersionOrm.description,
+                CourseVersionOrm.difficulty,
+                CourseVersionOrm.tags,
+                CourseVersionOrm.learning_objectives,
+                CourseVersionOrm.version,
+                CourseVersionOrm.course_settings,
+                CourseVersionOrm.assignment_settings,
+                self._assignment_types(),
+            )
+            .select_from(CourseOrm)
+            .join(
+                CourseVersionOrm,
+                (CourseVersionOrm.id == CourseOrm.published_version_id)
+                & (CourseVersionOrm.course_id == CourseOrm.id),
+            )
+            .where(
+                CourseOrm.id == uid,
+                CourseOrm.deleted_at.is_(None),
+                CourseOrm.archived_at.is_(None),
+                CourseVersionOrm.status == CourseVersionStatus.PUBLISHED.value,
+                CourseVersionOrm.deleted_at.is_(None),
+                CourseOrm.visibility != CourseVisibility.PRIVATE.value,
+            )
+        )
+        row = (await self._session.execute(stmt)).one_or_none()
         if row is None:
             return None
-
         modules = await self.select_modules_by_id_course(uid)
-
-        return self.data_mapper.basic_info_mapper(row, modules)
+        return CourseVersionMapper.basic_info_mapper(row, modules)
 
     async def read_course_version(self, uid: UUID) -> int | None:
-        stmt = select(self.model.version).where(
-            self.model.id == uid,
-            self.model.deleted_at.is_(None),
+        stmt = (
+            select(CourseVersionOrm.version)
+            .select_from(CourseOrm)
+            .join(
+                CourseVersionOrm,
+                (CourseVersionOrm.id == CourseOrm.published_version_id)
+                & (CourseVersionOrm.course_id == CourseOrm.id),
+            )
+            .where(CourseOrm.id == uid, CourseVersionOrm.deleted_at.is_(None))
         )
         return (await self._session.execute(stmt)).scalar_one_or_none()
 
-    async def get_course_status(
-        self,
-        course_id: UUID,
-        user_id: UUID,
-    ) -> CourseStatus | None:
-        """Получает статус курса по его идентификатору."""
-        stmt = select(self.model.status).where(
-            self.model.id == course_id,
-            self.model.creator_id == user_id,
+    async def read_course_organization_id(self, uid: UUID) -> UUID | None:
+        stmt = select(CourseOrm.organization_id).where(
+            CourseOrm.id == uid,
+            CourseOrm.deleted_at.is_(None),
         )
+        return await self._session.scalar(stmt)
 
-        result = await self._session.execute(stmt)
+    async def read_course_ownership(self, uid: UUID) -> tuple[UUID, UUID, UUID | None] | None:
+        course = await self._session.get(CourseOrm, uid)
+        if course is None or course.deleted_at is not None:
+            return None
+        return uid, course.creator_id, course.published_version_id
 
-        return result.scalar_one_or_none()
-
-    async def find_members(
-        self,
-        course_id: UUID,
-        pagination: OffsetPagination,
-    ) -> Page[Course]:
-        """Для расширения логики фильтрации можно переопределить в дочерних классах."""
-
-        stmt = (
-            select(self.model.members)
-            .order_by(self.model.created_at.desc())
-            .where(self.model.id == course_id)
-        )
-
+    async def find_members(self, course_id: UUID, pagination: OffsetPagination) -> Page[Course]:
+        stmt = select(CourseOrm).where(CourseOrm.id == course_id)
         return await paginate(
             session=self._session,
-            model=self.model,
-            stmt=stmt,  # pyright: ignore[reportArgumentType]
+            model=CourseOrm,
+            stmt=stmt,
             pagination=pagination,
             from_model=self.data_mapper.from_model,
             sort=Sort(field="created_at", direction="desc"),
         )
-
-    async def read_course_ownership(self, uid: UUID) -> tuple[UUID, UUID, int] | None:
-        """Получает существующую запись по идентификатору или заданным параметрам."""
-        stmt = select(self.model.creator_id, self.model.version).where(self.model.id == uid)
-        result = (await self._session.execute(stmt)).one_or_none()
-
-        if result is None:
-            return None
-        return uid, result.creator_id, result.version
 
     async def read_assignment_context(self, uid: UUID) -> dict[str, Any] | None:
         course = (
             (
                 await self._session.execute(
                     select(
-                        self.model.title,
-                        self.model.description,
-                        self.model.difficulty,
-                        self.model.tags,
-                        self.model.learning_objectives,
-                    ).where(self.model.id == uid)
+                        CourseVersionOrm.title,
+                        CourseVersionOrm.description,
+                        CourseVersionOrm.difficulty,
+                        CourseVersionOrm.tags,
+                        CourseVersionOrm.learning_objectives,
+                    )
+                    .select_from(CourseOrm)
+                    .join(CourseVersionOrm, CourseVersionOrm.id == CourseOrm.published_version_id)
+                    .where(CourseOrm.id == uid, CourseVersionOrm.deleted_at.is_(None))
                 )
             )
             .mappings()
@@ -304,15 +298,18 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
         )
         if course is None:
             return None
-
-        modules_stmt = (
-            select(ModuleOrm.title, ModuleOrm.description, ModuleOrm.learning_objectives)
-            .where(ModuleOrm.course_id == uid, ModuleOrm.deleted_at.is_(None))
-            .order_by(ModuleOrm.rank, ModuleOrm.id)
-        )
-        modules = (await self._session.execute(modules_stmt)).mappings()
-
-        return {
-            "course": {**course, "difficulty": course["difficulty"].value},
-            "modules": [dict(module) for module in modules],
-        }
+        modules = (
+            await self._session.execute(
+                select(ModuleOrm.title, ModuleOrm.description, ModuleOrm.learning_objectives)
+                .select_from(ModuleOrm)
+                .join(CourseVersionOrm, CourseVersionOrm.id == ModuleOrm.course_version_id)
+                .join(CourseOrm, CourseOrm.id == CourseVersionOrm.course_id)
+                .where(
+                    CourseVersionOrm.id == CourseOrm.published_version_id,
+                    CourseOrm.id == uid,
+                    ModuleOrm.deleted_at.is_(None),
+                )
+                .order_by(ModuleOrm.rank, ModuleOrm.id)
+            )
+        ).mappings()
+        return {"course": dict(course), "modules": [dict(module) for module in modules]}

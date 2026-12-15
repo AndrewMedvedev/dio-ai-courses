@@ -30,12 +30,12 @@ async def require_module_member(
     if ownership is None:
         raise NotFoundError("Module not found")
 
-    course_id, _, _ = ownership
-    member = await member_repo.read_with_course_id(
+    course_id, _, version_id = ownership
+    member = await member_repo.read_active_student_for_course(
         user_id=identity.id,
         course_id=course_id,
     )
-    if member is None:
+    if member is None or member.course_version_id != version_id:
         raise ForbiddenError
     return member
 
@@ -55,8 +55,12 @@ async def create(
     session: DBSession,
 ) -> ModuleProgressResponse:
     ownership = await module_repo.read_course_ownership(module_id)
-    if ownership is None or ownership[0] != member.course_id:
-        raise NotFoundError("Module not found in this course")
+    if (
+        ownership is None
+        or ownership[0] != member.course_id
+        or ownership[2] != member.course_version_id
+    ):
+        raise NotFoundError("Module not found in the student's program")
 
     course_progress = await course_progress_repo.get_by_member(
         member_id=member.id,

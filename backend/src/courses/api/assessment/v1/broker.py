@@ -10,6 +10,7 @@ from src.courses.api.dependencies.repos import (
     AssignmentRepoDep,
     AttemptRepoDep,
     CourseRepoDep,
+    CourseVersionRepoDep,
     EvaluationRepoDep,
     MemberRepoDep,
     VersionRepoDep,
@@ -20,7 +21,7 @@ from src.courses.application.assessment.dtos.version import (
     VersionRules,
 )
 from src.courses.application.catalog.enums import AssignmentPolicy
-from src.courses.domain.assessment.entities import AssignmentEvaluation
+from src.courses.domain.assessment.entities import Assignment, AssignmentEvaluation
 from src.courses.domain.assessment.enums import AttemptStatus, EvaluationStatus, ExaminerType
 from src.courses.domain.assessment.events import (
     AttemptReadyForTeacher,
@@ -46,6 +47,7 @@ async def on_attempt_submitted(
     evaluation_repo: EvaluationRepoDep,
     member_repo: MemberRepoDep,
     course_repo: CourseRepoDep,
+    program_repo: CourseVersionRepoDep,
     transaction: EventDispatcherDep,
     assignment_repo: AssignmentRepoDep,
 ) -> None:
@@ -56,7 +58,21 @@ async def on_attempt_submitted(
     if version is None:
         raise NotFoundError("Assignment version for submitted attempt not found")
     member = await get_or_raise_not_found(member_repo.read, event.member_id, Member)
-    policy = (await course_repo.read_assignment_settings(member.course_id)).evaluation_policy
+    assignment = await get_or_raise_not_found(
+        assignment_repo.read, event.assignment_id, Assignment
+    )
+    program = await program_repo.read(assignment.course_version_id)
+    if (
+        member.course_version_id is None
+        or assignment.course_version_id != member.course_version_id
+        or program is None
+        or program.course_id != member.course_id
+    ):
+        raise NotFoundError("Attempt assignment does not belong to the student's pinned program")
+    settings = await course_repo.read_assignment_settings_for_version(assignment.course_version_id)
+    if settings is None:
+        raise NotFoundError("Assignment settings for the attempt program not found")
+    policy = settings.evaluation_policy
 
     if policy == AssignmentPolicy.TEACHER_ONLY:
         ready_for_teacher = AttemptReadyForTeacher(

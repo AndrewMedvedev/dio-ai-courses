@@ -14,13 +14,15 @@ from src.shared.domain.exceptions import ForbiddenError
 
 async def require_previous_lesson_completed(
     progress: LessonProgress,
-    course_id: UUID,
+    course_version_id: UUID,
     course_repo: CourseRepository,
 ) -> None:
     if progress.theory_completed_at is None:
         raise ForbiddenError("Complete the theory of the previous lesson first")
 
-    settings = await course_repo.read_assignment_settings(course_id)
+    settings = await course_repo.read_assignment_settings_for_version(course_version_id)
+    if settings is None:
+        raise ForbiddenError("Program assignment settings are unavailable")
 
     if settings.practice_enabled and progress.practice_completed_at is None:
         raise ForbiddenError("Complete the practice of the previous lesson first")
@@ -39,12 +41,16 @@ async def require_lesson_navigation(
     if member.role in {MemberRole.TEACHER, MemberRole.MODERATOR}:
         return
 
-    settings = await course_repo.read_course_settings(member.course_id)
+    if member.course_version_id is None:
+        raise ForbiddenError("Student has no assigned program")
+    settings = await course_repo.read_course_settings_for_version(member.course_version_id)
+    if settings is None:
+        raise ForbiddenError("Student program settings are unavailable")
 
     if settings.navigation_policy == NavigationPolicy.FREE:
         return
 
-    previous_id = await lesson_repo.read_previous_lesson_id(member.course_id, lesson_id)
+    previous_id = await lesson_repo.read_previous_lesson_id(member.course_version_id, lesson_id)
     if previous_id is None:
         return
 
@@ -60,6 +66,6 @@ async def require_lesson_navigation(
 
     await require_previous_lesson_completed(
         progress=previous,
-        course_id=member.course_id,
+        course_version_id=member.course_version_id,
         course_repo=course_repo,
     )

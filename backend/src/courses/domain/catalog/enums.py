@@ -45,13 +45,31 @@ class ContentType(StrEnum):
 
 
 class CourseStatus(StrEnum):
-    """Статусы жизненного цикла курса."""
+    """Legacy course states retained for explicit API/data migration mapping."""
 
     IN_GENERATION = auto()
     DRAFT = auto()
     INVITE_ONLY = auto()
     PUBLISHED = auto()
     ARCHIVED = auto()
+
+
+class CourseVersionStatus(StrEnum):
+    IN_GENERATION = auto()
+    DRAFT = auto()
+    PUBLISHED = auto()
+    ARCHIVED = auto()
+
+
+class CourseEnrollmentMode(StrEnum):
+    OPEN = auto()
+    INVITE_ONLY = auto()
+
+
+class CourseVisibility(StrEnum):
+    PUBLIC = auto()
+    PRIVATE = auto()
+    UNLISTED = auto()
 
 
 class DifficultyLevel(StrEnum):
