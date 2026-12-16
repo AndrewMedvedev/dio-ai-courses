@@ -6,15 +6,23 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, status
 
 from src.courses.api.dependencies.access import check_access
-from src.courses.api.dependencies.catalog import LessonCrudDep
 from src.courses.api.dependencies.catalog.lesson import (
+    create_lesson,
     delete_lesson,
     get_lesson_basic_info,
     move_lesson,
     read_content_blocks,
-    require_lesson_access,
+    require_lesson_catalog_access,
+    update_lesson,
 )
-from src.courses.api.dependencies.repos import LessonRepoDep, get_lesson_repo, get_module_repo
+from src.courses.api.dependencies.repos import (
+    CourseRepoDep,
+    CourseVersionRepoDep,
+    LessonRepoDep,
+    ModuleRepoDep,
+    get_lesson_repo,
+    get_module_repo,
+)
 from src.courses.application.catalog.dtos import MoveLessonDTO
 from src.courses.application.catalog.dtos.basic import LessonBasicInfoDTO
 from src.courses.application.catalog.dtos.lesson import (
@@ -38,11 +46,25 @@ router = APIRouter(prefix="/lessons", tags=["Lessons"])
     dependencies=[Depends(check_access(UPDATE, get_module_repo))],
 )
 async def create(
-    crud: LessonCrudDep,
     dto: CreateLessonDTO,
     uid: UUID,
+    repo: LessonRepoDep,
+    module_repo: ModuleRepoDep,
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
+    session: DBSession,
+    transaction: EventDispatcherDep,
 ) -> LessonResponse:
-    return await crud.create(dto=dto, options=uid)
+    return await create_lesson(
+        uid,
+        dto,
+        repository=repo,
+        module_repository=module_repo,
+        course_repository=course_repo,
+        version_repository=version_repo,
+        transaction=transaction,
+        session=session,
+    )
 
 
 @router.get(
@@ -52,7 +74,7 @@ async def create(
     status_code=status.HTTP_200_OK,
     dependencies=[
         Depends(check_access(READ, get_lesson_repo)),
-        Depends(require_lesson_access),
+        Depends(require_lesson_catalog_access),
     ],
 )
 async def get_basic_info(
@@ -69,7 +91,7 @@ async def get_basic_info(
     status_code=status.HTTP_200_OK,
     dependencies=[
         Depends(check_access(READ, get_lesson_repo)),
-        Depends(require_lesson_access),
+        Depends(require_lesson_catalog_access),
     ],
 )
 async def get_theory(
@@ -87,12 +109,25 @@ async def get_theory(
     dependencies=[Depends(check_access(UPDATE, get_lesson_repo))],
 )
 async def edit_lesson(
-    crud: LessonCrudDep,
     uid: UUID,
     dto: UpdateLessonDTO,
+    repo: LessonRepoDep,
+    module_repo: ModuleRepoDep,
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
+    session: DBSession,
+    transaction: EventDispatcherDep,
 ) -> LessonResponse:
-
-    return await crud.update(uid=uid, dto=dto)
+    return await update_lesson(
+        uid,
+        dto,
+        repository=repo,
+        module_repository=module_repo,
+        course_repository=course_repo,
+        version_repository=version_repo,
+        transaction=transaction,
+        session=session,
+    )
 
 
 @router.patch(
@@ -106,13 +141,21 @@ async def move_lesson_placement(
     uid: UUID,
     dto: MoveLessonDTO,
     repo: LessonRepoDep,
+    module_repo: ModuleRepoDep,
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
+    session: DBSession,
     transaction: EventDispatcherDep,
 ) -> LessonResponse:
     return await move_lesson(
         lesson_id=uid,
         dto=dto,
         repository=repo,
+        module_repository=module_repo,
+        course_repository=course_repo,
+        version_repository=version_repo,
         transaction=transaction,
+        session=session,
     )
 
 
@@ -125,11 +168,19 @@ async def move_lesson_placement(
 )
 async def delete(
     repo: LessonRepoDep,
+    module_repo: ModuleRepoDep,
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
     session: DBSession,
+    transaction: EventDispatcherDep,
     uid: UUID,
 ) -> None:
     return await delete_lesson(
         repo,
-        session,
+        transaction,
         uid,
+        module_repo,
+        course_repo,
+        version_repo,
+        session,
     )

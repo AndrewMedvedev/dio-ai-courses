@@ -18,6 +18,7 @@ from src.courses.domain.assessment.enums import (
     ExaminerType,
     UnitType,
 )
+from src.courses.domain.catalog.enums import CourseVersionStatus
 from src.courses.domain.enrollment.vo import MemberRole
 from src.courses.infra.catalog.database.models import CourseOrm, CourseVersionOrm
 from src.courses.infra.enrollment.database.models import MemberOrm
@@ -78,6 +79,15 @@ class SqlAssignmentAttemptRepository(
     model = AssignmentAttemptOrm
     data_mapper = AssignmentAttemptMapper  # pyright: ignore[reportAssignmentType]
 
+    async def read(self, entity_id: UUID) -> AssignmentAttempt | None:
+        model = await self._session.scalar(
+            select(self.model).where(
+                self.model.id == entity_id,
+                self.model.deleted_at.is_(None),
+            )
+        )
+        return None if model is None else self.data_mapper.from_model(model)
+
     async def read_for_lock(self, attempt_id: UUID) -> AssignmentAttempt | None:
         stmt = (
             select(self.model)
@@ -96,6 +106,7 @@ class SqlAssignmentAttemptRepository(
         member_id: UUID,
         unit_id: UUID,
         *,
+        unit_type: UnitType,
         assignment_type: AssignmentType,
         course_version_id: UUID,
     ) -> AssignmentAttempt | None:
@@ -108,6 +119,7 @@ class SqlAssignmentAttemptRepository(
                 self.model.status == AttemptStatus.IN_PROGRESS.value,
                 self.model.deleted_at.is_(None),
                 AssignmentOrm.unit_id == unit_id,
+                AssignmentOrm.unit_type == unit_type.value,
                 AssignmentOrm.type == assignment_type.value,
                 AssignmentOrm.status == AssignmentStatus.PUBLISHED.value,
                 AssignmentOrm.deleted_at.is_(None),
@@ -174,6 +186,8 @@ class SqlAssignmentAttemptRepository(
                 attempt.assignment_id,
                 attempt.version_id,
                 attempt.member_id,
+                CourseVersionOrm.id.label("course_version_id"),
+                CourseVersionOrm.version.label("course_version"),
             )
             .join(attempt.assignment)
             .join(attempt.version)
@@ -188,6 +202,10 @@ class SqlAssignmentAttemptRepository(
                 CourseVersionOrm.course_id == course_id,
                 MemberOrm.course_version_id == AssignmentOrm.course_version_id,
                 MemberOrm.role == MemberRole.STUDENT.value,
+                MemberOrm.deleted_at.is_(None),
+                CourseVersionOrm.status.in_(
+                    (CourseVersionStatus.PUBLISHED.value, CourseVersionStatus.ARCHIVED.value)
+                ),
                 CourseOrm.id == course_id,
                 CourseOrm.deleted_at.is_(None),
                 in_course_units(course_id),

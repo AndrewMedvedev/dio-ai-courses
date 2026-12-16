@@ -3,6 +3,7 @@ from typing import Annotated
 from uuid import UUID
 
 from ddf.application.dtos import CursorPagination, Page
+from ddf.application.exceptions import NotFoundError
 from fastapi import APIRouter, Depends, Query, status
 
 from src.courses.api.dependencies.access import check_access
@@ -14,14 +15,48 @@ from src.courses.api.dependencies.learning.course_progress import (
 from src.courses.api.dependencies.repos import (
     CourseProgressRepoDep,
     get_course_repo,
+    get_module_repo,
 )
 from src.courses.api.dependencies.services import get_progress
+from src.courses.application.catalog.dtos.basic import StudentLearningProgramDTO
+from src.courses.application.catalog.repos.course import CourseRepository
+from src.courses.application.catalog.repos.module import ModuleRepository
 from src.courses.application.learning.dtos.progress import (
     CourseProgressResponse,
 )
 from src.courses.domain.permissions.courses import READ, UPDATE
+from src.iam.application.dtos import Identity
+from src.iam.dependencies import get_current_identity
 
 router = APIRouter(tags=["Course Learning Progress"])
+learning_router = APIRouter(tags=["Student Learning Program"])
+
+
+@learning_router.get(
+    "/courses/{uid}/learning",
+    summary="Получить закреплённую программу обучения",
+    dependencies=[Depends(check_access(READ, get_course_repo))],
+)
+async def read_learning_program(
+    member: GetMemberDep,
+    identity: Annotated[Identity, Depends(get_current_identity)],
+    course_repo: Annotated[CourseRepository, Depends(get_course_repo)],
+    module_repo: Annotated[ModuleRepository, Depends(get_module_repo)],
+) -> StudentLearningProgramDTO:
+    if member.course_version_id is None:
+        raise NotFoundError("Student program is not assigned")
+    program = await course_repo.get_student_learning_program(
+        member_id=member.id,
+        user_id=identity.id,
+        course_id=member.course_id,
+        course_version_id=member.course_version_id,
+    )
+    if program is None:
+        raise NotFoundError("Pinned student program not found")
+    program.modules = await module_repo.select_learning_structure_by_version(
+        member.course_version_id
+    )
+    return program
 
 
 @router.post(

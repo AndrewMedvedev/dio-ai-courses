@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -15,6 +15,8 @@ from src.courses.domain.catalog.enums import (
     DifficultyLevel,
 )
 from src.courses.domain.enrollment.entities import Member
+
+_UNSET = object()
 
 
 @dataclass(kw_only=True, slots=True)
@@ -105,11 +107,11 @@ class CourseVersion(Entity):
         description: str | None = None,
         difficulty: DifficultyLevel | None = None,
         tags: list[str] | None = None,
-        image_url: str | None = None,
+        image_url: str | object | None = _UNSET,
         learning_objectives: list[str] | None = None,
         course_settings: dict[str, Any] | None = None,
         assignment_settings: dict[str, Any] | None = None,
-        changelog: str | None = None,
+        changelog: str | object | None = _UNSET,
     ) -> None:
         if self.status != CourseVersionStatus.DRAFT:
             raise ValueError("Only draft course versions can be edited")
@@ -121,16 +123,16 @@ class CourseVersion(Entity):
             self.difficulty = difficulty
         if tags is not None:
             self.tags = list(tags)
-        if image_url is not None:
-            self.image_url = image_url
+        if image_url is not _UNSET:
+            self.image_url = cast(str | None, image_url)
         if learning_objectives is not None:
             self.learning_objectives = list(learning_objectives)
         if course_settings is not None:
             self.course_settings = dict(course_settings)
         if assignment_settings is not None:
             self.assignment_settings = dict(assignment_settings)
-        if changelog is not None:
-            self.changelog = changelog
+        if changelog is not _UNSET:
+            self.changelog = cast(str | None, changelog)
 
     def change_status(self, status: CourseVersionStatus) -> None:
         allowed = {

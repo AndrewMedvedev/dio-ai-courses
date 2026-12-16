@@ -30,7 +30,13 @@ class CourseVersionRepository(Protocol):
 
     async def active_count(self, course_id: UUID) -> int: ...
 
-    async def publish_readiness(self, version_id: UUID) -> dict[str, int]: ...
+    async def publish_readiness(
+        self,
+        version_id: UUID,
+        *,
+        practice_enabled: bool,
+        tests_enabled: bool,
+    ) -> dict[str, int]: ...
 
     async def clone_structure(
         self,

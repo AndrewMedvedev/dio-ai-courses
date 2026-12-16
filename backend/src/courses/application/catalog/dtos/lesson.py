@@ -47,6 +47,16 @@ class CreateLessonDTO(BaseModel):
     )
 
 
+class CopyLessonDTO(BaseModel):
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel, extra="forbid")
+
+    source_lesson_id: UUID
+    target_module_id: UUID
+    copy_content: bool = True
+    copy_assignments: bool = True
+    position: RelativePosition = Field(default_factory=RelativePosition)
+
+
 class MoveLessonDTO(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -62,6 +72,7 @@ class UpdateLessonDTO(BaseModel):
         populate_by_name=True,
         alias_generator=to_camel,
         from_attributes=True,
+        extra="forbid",
     )
     title: str | None = None
     description: str | None = None

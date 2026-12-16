@@ -117,13 +117,8 @@ async def patch_version_settings(
     _identity: CurrentIdentity,
     _access: None = Depends(check_access(UPDATE, get_course_repo)),
 ) -> CourseSettingsDTO:
-    version = await version_repo.read_for_course(uid, version_id)
-    if version is None:
-        raise NotFoundError(f"Course version {version_id} not found")
-    current = CourseSettingsDTO.model_validate(version.course_settings)
-    merged = current.model_dump() | dto.model_dump(exclude_unset=True)
     updated = await CourseVersioningService(course_repo, version_repo, session).update_draft(
-        uid, version_id, UpdateCourseVersionDTO(course_settings=merged)
+        uid, version_id, UpdateCourseVersionDTO(course_settings=dto.model_dump(exclude_unset=True))
     )
     return CourseSettingsDTO.model_validate(updated.course_settings)
 
@@ -153,13 +148,10 @@ async def patch_version_assignment_settings(
     _identity: CurrentIdentity,
     _access: None = Depends(check_access(UPDATE, get_course_repo)),
 ) -> AssignmentSettingsDTO:
-    version = await version_repo.read_for_course(uid, version_id)
-    if version is None:
-        raise NotFoundError(f"Course version {version_id} not found")
-    current = AssignmentSettingsDTO.model_validate(version.assignment_settings)
-    merged = current.model_dump() | dto.model_dump(exclude_unset=True)
     updated = await CourseVersioningService(course_repo, version_repo, session).update_draft(
-        uid, version_id, UpdateCourseVersionDTO(assignment_settings=merged)
+        uid,
+        version_id,
+        UpdateCourseVersionDTO(assignment_settings=dto.model_dump(exclude_unset=True)),
     )
     return AssignmentSettingsDTO.model_validate(updated.assignment_settings)
 

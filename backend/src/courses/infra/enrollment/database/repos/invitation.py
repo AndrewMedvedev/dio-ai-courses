@@ -20,9 +20,22 @@ class SqlInvitationRepository(SqlAlchemyRepository[Invitation, InvitationOrm]):
     data_mapper = InvitationMapper
 
     async def get_by_token(self, token: str) -> Invitation | None:
-        stmt = select(self.model).where(self.model.token == token)
+        stmt = (
+            select(self.model)
+            .where(self.model.token == token)
+            .execution_options(populate_existing=True)
+        )
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()
+        return None if model is None else self.data_mapper.from_model(model)
+
+    async def read(self, uid: UUID) -> Invitation | None:
+        stmt = (
+            select(self.model)
+            .where(self.model.id == uid)
+            .execution_options(populate_existing=True)
+        )
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
         return None if model is None else self.data_mapper.from_model(model)
 
     async def find_by_course(
@@ -62,6 +75,7 @@ class SqlInvitationRepository(SqlAlchemyRepository[Invitation, InvitationOrm]):
                 (self.model.email == email.value)
                 & (self.model.course_id == course_id)
                 & (self.model.is_used.is_(False))
+                & (self.model.expires_at > current_datetime())
             )
             .limit(1)
         )

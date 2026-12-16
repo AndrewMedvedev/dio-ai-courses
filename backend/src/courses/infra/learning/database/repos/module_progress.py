@@ -27,6 +27,8 @@ class SqlModuleProgressRepository(SqlAlchemyRepository[ModuleProgress, ModulePro
                 MemberOrm.course_version_id == ModuleOrm.course_version_id,
                 self.model.module_id == resource_id,
                 CourseProgressOrm.deleted_at.is_(None),
+                MemberOrm.deleted_at.is_(None),
+                MemberOrm.role == "student",
                 ModuleOrm.deleted_at.is_(None),
                 self.model.deleted_at.is_(None),
             )
@@ -37,9 +39,18 @@ class SqlModuleProgressRepository(SqlAlchemyRepository[ModuleProgress, ModulePro
 
     async def exist_by_member(self, member_id: UUID, resource_id: UUID) -> bool:
         stmt = select(
-            exists().where(
-                self.model.course_progress.has(member_id=member_id),
-                self.model.module_id == resource_id,
+            exists(
+                select(1)
+                .select_from(self.model)
+                .join(CourseProgressOrm, CourseProgressOrm.id == self.model.course_progress_id)
+                .join(MemberOrm, MemberOrm.id == CourseProgressOrm.member_id)
+                .join(ModuleOrm, ModuleOrm.id == self.model.module_id)
+                .where(
+                    MemberOrm.id == member_id,
+                    MemberOrm.course_id == CourseProgressOrm.course_id,
+                    MemberOrm.course_version_id == ModuleOrm.course_version_id,
+                    self.model.module_id == resource_id,
+                )
             )
         )
         return bool(await self._session.scalar(stmt))

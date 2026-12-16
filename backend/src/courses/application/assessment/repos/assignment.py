@@ -14,6 +14,8 @@ class AssignmentRepository(Repository[Assignment], Protocol):
     async def list_ids_for_unit(
         self,
         unit_id: UUID,
+        course_id: UUID,
         course_version_id: UUID,
+        unit_type: UnitType,
         assignment_type: AssignmentType,
     ) -> list[UUID]: ...

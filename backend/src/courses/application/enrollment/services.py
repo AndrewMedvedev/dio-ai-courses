@@ -11,6 +11,7 @@ from ddf.application.exceptions import (
 from ddf.application.utils import get_or_raise_not_found
 from ddf.domain.exceptions import InvalidStateError
 from ddf.domain.vo import Email
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.courses.application.catalog.repos import CourseRepository, CourseVersionRepository
 from src.courses.application.enrollment.dtos import (
@@ -26,10 +27,10 @@ from src.courses.application.enrollment.repos import (
     OrganizationRepository,
 )
 from src.courses.domain.catalog.entities import Course
+from src.courses.domain.catalog.enums import CourseVersionStatus
 from src.courses.domain.enrollment.entities import Invitation, Member
 from src.courses.domain.enrollment.vo import MemberRole
 from src.courses.domain.permissions.invitations import INVITE
-from src.courses.infra.services import course_client
 from src.iam.application.dtos import Identity
 from src.iam.application.dtos import InvitationCreate as IAMInvitationCreate
 from src.iam.application.policies import authorize
@@ -50,6 +51,7 @@ class InvitationService:
         member_repo: MemberRepository,
         iam_repo: IAMRepository,
         organization_repo: OrganizationRepository,
+        session: AsyncSession,
     ) -> None:
         self.dispatcher = dispatcher
         self.invitation_repo = invitation_repo
@@ -58,6 +60,7 @@ class InvitationService:
         self.member_repo = member_repo
         self.iam_repo = iam_repo
         self.organization_repo = organization_repo
+        self.session = session
 
     async def _check_access(
         self,
@@ -74,9 +77,16 @@ class InvitationService:
             identity,
             permission,
             InviteCourseOptions(
-                course=course,
-                member=member,
-                role=role,
+                creator_id=course.creator_id,
+                organization_id=course.organization_id,
+                member_role=(
+                    MemberRole.TEACHER
+                    if identity.id == course.creator_id and member is None
+                    else member.role
+                    if member is not None
+                    else None
+                ),
+                assigned_role=role,
             ),
         )
         return course, member
@@ -90,17 +100,28 @@ class InvitationService:
         """
         Создаёт приглашение + публикует событие для отправки на почту.
         """
-        course, _ = await self._check_access(
+        course, member = await self._check_access(
             identity,
             permission=INVITE,
             course_id=course_id,
             role=dto.role,
         )
+        course = await self.course_repo.lock_for_update(course_id)
+        if course is None:
+            raise NotFoundError
+        if course.archived_at is not None:
+            raise InvalidStateError("Archived courses cannot issue invitations")
+        if identity.organization_id != course.organization_id:
+            raise ForbiddenError
+        course, member = await self._check_access(identity, INVITE, course_id, dto.role)
 
         invitation = await self.invitation_repo.get_active(
             email=Email(dto.email),
             course_id=course_id,
         )
+        if invitation is not None and invitation.role is not dto.role:
+            raise InvalidStateError("An active invitation already exists with a different role")
+
         user = await self.iam_repo.get_user_by_email(dto.email)
         if user is not None:
             membership = await self.iam_repo.get_user_membership(
@@ -109,7 +130,6 @@ class InvitationService:
             )
             if membership is None:
                 await self.organization_repo(
-                    client=course_client,
                     dto=OrganizationInvitationCreate(
                         email=dto.email,
                         granted_roles=set(),
@@ -119,8 +139,6 @@ class InvitationService:
             await self.iam_repo.invite_user_in_system(
                 dto=IAMInvitationCreate(email=dto.email, organization_id=identity.organization_id),
             )
-        if course.archived_at is not None:
-            raise InvalidStateError("Archived courses cannot issue invitations")
         course_version = (
             await self.version_repo.read(course.published_version_id)
             if course.published_version_id is not None
@@ -150,43 +168,50 @@ class InvitationService:
         token: str,
         identity: Identity,
     ) -> MemberResponse:
-        invitation = await self.invitation_repo.get_by_token(token)
-        if invitation is None or not invitation.is_valid:
-            raise NotFoundError(f"Invitation with token - '{token}' not found or invalid.")
-        if identity.email != invitation.email:
-            raise ForbiddenError
+        try:
+            invitation = await self.invitation_repo.get_by_token(token)
+            if invitation is None or not invitation.is_valid:
+                raise NotFoundError(f"Invitation with token - '{token}' not found or invalid.")
+            if identity.email != invitation.email:
+                raise ForbiddenError
 
-        course = await self.course_repo.lock_for_update(invitation.course_id)
-        if course is None or course.archived_at is not None:
-            raise InvalidStateError("Course is unavailable for new members")
-        invitation = await self.invitation_repo.get_by_token(token)
-        if invitation is None or not invitation.is_valid or identity.email != invitation.email:
-            raise NotFoundError(f"Invitation with token - '{token}' not found or invalid.")
-        if await self.member_repo.exists(user_id=identity.id, course_id=invitation.course_id):
-            raise AlreadyExistsError("User is already a member of the course.")
+            course = await self.course_repo.lock_for_update(invitation.course_id)
+            if course is None or course.archived_at is not None:
+                raise InvalidStateError("Course is unavailable for new members")
+            if identity.organization_id != course.organization_id:
+                raise ForbiddenError
+            invitation = await self.invitation_repo.get_by_token(token)
+            if invitation is None or not invitation.is_valid or identity.email != invitation.email:
+                raise NotFoundError(f"Invitation with token - '{token}' not found or invalid.")
+            if await self.member_repo.exists(user_id=identity.id, course_id=invitation.course_id):
+                raise AlreadyExistsError("User is already a member of the course.")
 
-        course_version_id = None
-        if invitation.role is MemberRole.STUDENT:
-            if course.published_version_id is None:
-                raise InvalidStateError("Course has no published program")
-            program = await self.version_repo.read_for_course(
-                course.id, course.published_version_id
+            course_version_id = None
+            if invitation.role is MemberRole.STUDENT:
+                if course.published_version_id is None:
+                    raise InvalidStateError("Course has no published program")
+                program = await self.version_repo.read_for_course(
+                    course.id, course.published_version_id
+                )
+                if program is None or program.status is not CourseVersionStatus.PUBLISHED:
+                    raise InvalidStateError("Course has no available published program")
+                course_version_id = program.id
+
+            member = await self.member_repo.create(
+                Member(
+                    role=invitation.role,
+                    course_id=invitation.course_id,
+                    course_version_id=course_version_id,
+                    user_id=identity.id,
+                )
             )
-            if program is None or program.status is not CourseVersionStatus.PUBLISHED:
-                raise InvalidStateError("Course has no available published program")
-            course_version_id = program.id
-
-        member = await self.member_repo.create(
-            Member(
-                role=invitation.role,
-                course_id=invitation.course_id,
-                course_version_id=course_version_id,
-                user_id=identity.id,
-            )
-        )
-        invitation.mark_as_used()
-        await self.dispatcher(member, invitation)
-        return MemberResponse.model_validate(member)
+            invitation.mark_as_used()
+            await self.invitation_repo.update(invitation)
+            await self.dispatcher(member, invitation)
+            return MemberResponse.model_validate(member)
+        except BaseException:
+            await self.session.rollback()
+            raise
 
     async def get_course_invitations(
         self, course_id: UUID, identity: Identity, pagination: Pagination
@@ -207,13 +232,27 @@ class InvitationService:
         """
         Отзыв ошибочно отправленного приглашения.
         """
-        invitation = await get_or_raise_not_found(
+        initial = await get_or_raise_not_found(
             self.invitation_repo.read, invitation_id, Invitation
         )
         await self._check_access(
             identity,
             permission=INVITE,
-            course_id=invitation.course_id,
+            course_id=initial.course_id,
+            role=initial.role,
+        )
+        course = await self.course_repo.lock_for_update(initial.course_id)
+        if course is None:
+            raise NotFoundError
+        invitation = await get_or_raise_not_found(
+            self.invitation_repo.read, invitation_id, Invitation
+        )
+        if invitation.course_id != course.id:
+            raise NotFoundError
+        await self._check_access(
+            identity,
+            permission=INVITE,
+            course_id=course.id,
             role=invitation.role,
         )
         if invitation.is_used:

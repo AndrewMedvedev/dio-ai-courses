@@ -33,7 +33,7 @@ from src.courses.domain.assessment.enums import UnitType
 from src.courses.domain.permissions.assessment import READ_REVIEW
 from src.courses.domain.permissions.courses import READ
 from src.iam.dependencies import CurrentIdentity
-from src.shared.dependencies import EventDispatcherDep
+from src.shared.dependencies import DBSession, EventDispatcherDep
 
 router = APIRouter(
     prefix="/attempts",
@@ -71,6 +71,7 @@ async def submit(
     assignment_repo: AssignmentRepoDep,
     unit_repo: UnitRepoDep,
     transaction: EventDispatcherDep,
+    session: DBSession,
 ) -> None:
     await send_for_check(
         unit_id=uid,
@@ -84,6 +85,7 @@ async def submit(
         version_repo=version_repo,
         assignment_repo=assignment_repo,
         transaction=transaction,
+        session=session,
     )
 
 

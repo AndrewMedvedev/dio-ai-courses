@@ -30,6 +30,8 @@ class SqlLessonProgressRepository(SqlAlchemyRepository[LessonProgress, LessonPro
             .where(
                 CourseProgressOrm.member_id == member_id,
                 CourseProgressOrm.course_id == MemberOrm.course_id,
+                MemberOrm.deleted_at.is_(None),
+                MemberOrm.role == "student",
                 MemberOrm.course_version_id == ModuleOrm.course_version_id,
                 ModuleProgressOrm.module_id == ModuleOrm.id,
                 self.model.lesson_id == resource_id,
@@ -46,12 +48,7 @@ class SqlLessonProgressRepository(SqlAlchemyRepository[LessonProgress, LessonPro
         lesson_id: UUID,
         member_id: UUID,
     ) -> LessonProgress | None:
-        stmt = select(self.model).where(
-            self.model.lesson_id == lesson_id,
-            self.model.module_progress.has(
-                ModuleProgressOrm.course_progress.has(member_id=member_id)
-            ),
-        )
+        stmt = self._by_member(member_id, lesson_id)
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()
         return None if model is None else self.data_mapper.from_model(model)
@@ -61,9 +58,24 @@ class SqlLessonProgressRepository(SqlAlchemyRepository[LessonProgress, LessonPro
         return None if model is None else self.data_mapper.from_model(model)
 
     async def exist_by_member(self, member_id: UUID, resource_id: UUID) -> bool:
-        return bool(
-            await self._session.scalar(select(self._by_member(member_id, resource_id).exists()))
+        stmt = select(
+            select(1)
+            .select_from(LessonProgressOrm)
+            .join(ModuleProgressOrm, ModuleProgressOrm.id == LessonProgressOrm.module_progress_id)
+            .join(CourseProgressOrm, CourseProgressOrm.id == ModuleProgressOrm.course_progress_id)
+            .join(MemberOrm, MemberOrm.id == CourseProgressOrm.member_id)
+            .join(LessonOrm, LessonOrm.id == LessonProgressOrm.lesson_id)
+            .join(ModuleOrm, ModuleOrm.id == LessonOrm.module_id)
+            .where(
+                CourseProgressOrm.member_id == member_id,
+                MemberOrm.course_id == CourseProgressOrm.course_id,
+                MemberOrm.course_version_id == ModuleOrm.course_version_id,
+                ModuleProgressOrm.module_id == ModuleOrm.id,
+                LessonProgressOrm.lesson_id == resource_id,
+            )
+            .exists()
         )
+        return bool(await self._session.scalar(stmt))
 
     async def read_course_ownership(
         self,

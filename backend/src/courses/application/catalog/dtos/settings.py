@@ -1,6 +1,6 @@
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, StrictBool, model_validator
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, model_validator
 from pydantic.alias_generators import to_camel
 from pydantic.fields import Field
 from pydantic.json_schema import SkipJsonSchema
@@ -23,10 +23,16 @@ class CourseAvailabilityDTO(BaseModel):
 
 
 class CourseAvailabilityUpdateDTO(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
+    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel, extra="forbid")
 
-    visibility: CourseVisibility | None = None
-    enrollment_mode: CourseEnrollmentMode | None = None
+    visibility: CourseVisibility | SkipJsonSchema[None] = None
+    enrollment_mode: CourseEnrollmentMode | SkipJsonSchema[None] = None
+
+    @model_validator(mode="after")
+    def reject_explicit_null(self) -> Self:
+        if any(getattr(self, name) is None for name in self.model_fields_set):
+            raise ValueError("Explicit null is not allowed in course availability")
+        return self
 
 
 class CourseSettingsDTO(BaseModel):
@@ -34,6 +40,7 @@ class CourseSettingsDTO(BaseModel):
         populate_by_name=True,
         alias_generator=to_camel,
         from_attributes=True,
+        extra="forbid",
     )
     navigation_policy: NavigationPolicy = NavigationPolicy.FREE
     completion_policy: CourseCompletionPolicy = CourseCompletionPolicy.ALL_LESSONS
@@ -45,13 +52,14 @@ class AssignmentSettingsDTO(BaseModel):
         populate_by_name=True,
         alias_generator=to_camel,
         from_attributes=True,
+        extra="forbid",
     )
     creation_policy: AssignmentPolicy = AssignmentPolicy.TEACHER_ONLY
     evaluation_policy: AssignmentPolicy = AssignmentPolicy.TEACHER_ONLY
     auto_generate_missing: StrictBool = False
     practice_enabled: StrictBool = True
     tests_enabled: StrictBool = True
-    pool_size: int = Field(default=1, ge=0)
+    pool_size: StrictInt = Field(default=1, ge=0)
 
 
 class SettingsUpdateDTO(BaseModel):
@@ -59,6 +67,7 @@ class SettingsUpdateDTO(BaseModel):
         populate_by_name=True,
         alias_generator=to_camel,
         from_attributes=True,
+        extra="forbid",
     )
 
     @model_validator(mode="after")
@@ -80,3 +89,4 @@ class AssignmentSettingsUpdateDTO(SettingsUpdateDTO):
     auto_generate_missing: StrictBool | SkipJsonSchema[None] = None
     practice_enabled: StrictBool | SkipJsonSchema[None] = None
     tests_enabled: StrictBool | SkipJsonSchema[None] = None
+    pool_size: StrictInt | SkipJsonSchema[None] = Field(default=None, ge=0)

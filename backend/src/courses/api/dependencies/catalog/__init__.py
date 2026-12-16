@@ -1,4 +1,3 @@
-from .lesson import LessonCrud, LessonCrudDep
-from .module import ModuleCrud, ModuleCrudDep
+"""Catalog dependency modules are imported explicitly by their routers."""
 
-__all__ = ("LessonCrud", "LessonCrudDep", "ModuleCrud", "ModuleCrudDep")
+__all__: tuple[str, ...] = ()

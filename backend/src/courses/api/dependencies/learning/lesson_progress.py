@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.courses.api.dependencies.catalog.lesson import RequireLessonMemberDep
 from src.courses.api.dependencies.repos import (
     LessonProgressRepoDep,
+    LessonRepoDep,
     ModuleProgressRepoDep,
 )
 from src.courses.application.learning.dtos.progress import LessonProgressResponse
@@ -25,9 +26,14 @@ async def create(
     module_id: UUID,
     member: RequireLessonMemberDep,
     repo: LessonProgressRepoDep,
+    lesson_repo: LessonRepoDep,
     module_progress_repo: ModuleProgressRepoDep,
     session: DBSession,
 ) -> LessonProgressResponse:
+
+    lesson = await lesson_repo.read_active_for_update(uid)
+    if lesson is None or lesson.module_id != module_id:
+        raise NotFoundError("Lesson not found in the requested module")
 
     module_progress = await module_progress_repo.get_by_member(
         member_id=member.id,

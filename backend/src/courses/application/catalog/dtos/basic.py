@@ -36,6 +36,34 @@ class ModuleBasicInfoDTO(BasicInfoDTO):
     assignment_types: list[AssignmentType]
 
 
+class LearningModuleDTO(BasicInfoDTO):
+    description: str
+    learning_objectives: list[str] = Field(default_factory=list)
+    lessons: list[LessonBasicInfoDTO] = Field(default_factory=list)
+    assignment_types: list[AssignmentType]
+
+
+class StudentLearningProgramDTO(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=to_camel,
+        from_attributes=True,
+    )
+    id: UUID
+    version_id: UUID
+    title: str
+    description: str
+    difficulty: DifficultyLevel
+    tags: list[str]
+    image_url: str | None = None
+    version: int
+    learning_objectives: list[str] = Field(default_factory=list)
+    modules: list[LearningModuleDTO] = Field(default_factory=list)
+    course_settings: CourseSettingsDTO
+    assignment_settings: AssignmentSettingsDTO
+    assignment_types: list[AssignmentType]
+
+
 class CourseBasicInfoDTO(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,

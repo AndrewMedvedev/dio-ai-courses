@@ -5,7 +5,7 @@ from ddf.domain.exceptions import InvalidStateError
 from pydantic import ValidationError
 
 from src.courses.application.assessment.dtos.version import VersionRules
-from src.courses.application.catalog.dtos.course import AssignmentSettingsDTO
+from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO
 from src.courses.domain.assessment.entities import AssignmentAttempt, AssignmentVersion
 from src.courses.domain.assessment.enums import AssignmentType, AttemptStatus
 from src.shared.domain.exceptions import InternalServerError

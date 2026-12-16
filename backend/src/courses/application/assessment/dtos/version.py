@@ -164,6 +164,19 @@ class VersionRules(BaseModel):
         return self
 
 
+class MemberVersionRules(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=to_camel,
+        from_attributes=True,
+    )
+
+    available_from: AwareDatetime | None = None
+    due_at: AwareDatetime | None = None
+    time_limit_seconds: PositiveInt | None = None
+    max_attempts: int | None = Field(default=None, ge=0)
+
+
 class VersionResponseBase(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -190,6 +203,7 @@ class VersionResponse(VersionResponseBase):
 
 
 class MemberVersionResponse(VersionResponseBase):
+    rules: MemberVersionRules
     content: Annotated[
         PracticeContent | MemberTestContent,
         Field(discriminator="type"),

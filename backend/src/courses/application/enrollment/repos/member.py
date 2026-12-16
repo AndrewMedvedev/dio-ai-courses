@@ -16,6 +16,10 @@ class MemberRepository(Repository[Member], Protocol):
         self, user_id: UUID, course_id: UUID
     ) -> Member | None: ...
 
+    async def read_active_member_for_course(
+        self, member_id: UUID, course_id: UUID
+    ) -> Member | None: ...
+
     async def exists(self, user_id: UUID, course_id: UUID) -> bool: ...
 
     async def find_by_course(

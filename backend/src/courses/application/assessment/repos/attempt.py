@@ -19,6 +19,7 @@ class AttemptRepository(Repository[AssignmentAttempt], Protocol):
         member_id: UUID,
         unit_id: UUID,
         *,
+        unit_type: UnitType,
         assignment_type: AssignmentType,
         course_version_id: UUID,
     ) -> AssignmentAttempt | None: ...

@@ -1,6 +1,6 @@
 # pyright: reportArgumentType=false
 
-from src.courses.application.catalog.policies import ManageCourseOptions, can_take_action
+from src.courses.application.catalog.policies import ManageCourseOptions
 from src.courses.domain.enrollment.vo import MemberRole
 from src.courses.domain.permissions.assessment import READ_REVIEW, REVIEW
 from src.iam.application.dtos.identity import Identity
@@ -10,15 +10,20 @@ from src.iam.domain.vo import PermissionScope
 
 @register_policy(READ_REVIEW, PermissionScope.COURSE)
 def can_read_practice(identity: Identity, resource: ManageCourseOptions) -> bool:
-    return can_take_action(identity, resource)
+    return (
+        READ_REVIEW.code in identity.permissions
+        and identity.organization_id == resource.organization_id
+        and (
+            identity.id == resource.creator_id
+            or resource.member_role in {MemberRole.TEACHER, MemberRole.MODERATOR}
+        )
+    )
 
 
 @register_policy(REVIEW, PermissionScope.COURSE)
 def can_review_practice(identity: Identity, resource: ManageCourseOptions) -> bool:
-    if identity.id == resource.creator_id:
-        return True
-
-    if resource.member_role is None:
-        return False
-
-    return resource.member_role == MemberRole.TEACHER
+    return (
+        REVIEW.code in identity.permissions
+        and identity.organization_id == resource.organization_id
+        and (identity.id == resource.creator_id or resource.member_role == MemberRole.TEACHER)
+    )

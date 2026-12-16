@@ -38,6 +38,8 @@ class ReadAttemptBasicInfoDTO(BaseModel):
     assignment_id: UUID
     version_id: UUID
     member_id: UUID
+    course_version_id: UUID | None = None
+    course_version: int | None = None
 
 
 class MyAttemptHistory(ReadAttemptBasicInfoDTO):
