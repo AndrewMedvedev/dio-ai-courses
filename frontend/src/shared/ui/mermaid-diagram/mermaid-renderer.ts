@@ -72,7 +72,7 @@ const lightThemeVariables = {
   noteBkgColor: '#f1dfcf',
   noteTextColor: '#654329',
   noteBorderColor: '#c98245',
-  fontFamily: '"Manrope", Arial, sans-serif',
+  fontFamily: '"Inter", Arial, sans-serif',
 };
 
 const darkThemeVariables = {

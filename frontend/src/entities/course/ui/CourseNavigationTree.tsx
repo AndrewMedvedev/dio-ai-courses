@@ -229,7 +229,7 @@ export function CourseNavigationTree({
         <div className="tw:my-[14px]">
           <p className="tw:m-0 tw:text-[14px] tw:text-(--muted)">
             {isMetrics
-              ? 'Метрики курса'
+              ? 'Статистика курса'
               : `${completed} из ${total} ${isPractice ? 'заданий' : 'уроков'} пройдено · ${percent}%`}
           </p>
           {!isMetrics && (

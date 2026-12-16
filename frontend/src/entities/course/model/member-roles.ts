@@ -10,7 +10,7 @@ export const COURSE_ROLES: ReadonlyArray<{
   {
     id: 'student',
     label: 'Студент',
-    hint: 'Проходит курс: теория, практика, ИИ-ментор.',
+    hint: 'Проходит курс: теория, практика, ИИ-помощник.',
   },
   {
     id: 'moderator',

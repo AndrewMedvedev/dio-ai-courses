@@ -13,7 +13,7 @@ const STATUS: Record<string, string> = {
   pending: 'Ожидает принятия',
   accepted: 'Принято',
   expired: 'Срок истёк',
-  revoked: 'Отозвано',
+  revoked: 'Отменено',
 };
 const date = (value: string | null | undefined) =>
   value ? new Date(value).toLocaleString('ru-RU') : '—';
@@ -69,7 +69,7 @@ export function OrganizationInvitations({ revision }: { revision?: number }) {
       )(invitation.id, invitation.source);
       notify(
         action === 'revoke'
-          ? 'Приглашение отозвано'
+          ? 'Приглашение отменено'
           : 'Приглашение отправлено повторно',
       );
       setConfirmation('');
@@ -153,7 +153,7 @@ export function OrganizationInvitations({ revision }: { revision?: number }) {
                       </p>
                     )}
                     {invitation.revoked_at && (
-                      <p>Отозвано: {date(invitation.revoked_at)}</p>
+                      <p>Отменено: {date(invitation.revoked_at)}</p>
                     )}
                     {actionable && (
                       <div className="organization-panel-actions tw:flex tw:flex-wrap tw:justify-end tw:gap-[10px] tw:max-760:justify-start">
@@ -168,14 +168,17 @@ export function OrganizationInvitations({ revision }: { revision?: number }) {
                         {canRevoke &&
                           (confirmation === key ? (
                             <>
-                              <span>Отозвать приглашение?</span>
+                              <span>
+                                После отмены по этой ссылке нельзя будет
+                                вступить в организацию.
+                              </span>
                               <button
                                 type="button"
                                 className="btn btn-outline organization-danger-btn tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[12px_20px] tw:border-solid tw:border-[rgba(180,_35,_24,_0.34)] tw:font-[700] tw:tracking-[0.01em] tw:text-[#b42318] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:[justify-self:start] tw:hover:[transform:translateY(-1px)]"
                                 disabled={Boolean(pending)}
                                 onClick={() => act(invitation, 'revoke')}
                               >
-                                Да, отозвать
+                                Отменить приглашение
                               </button>
                               <button
                                 type="button"
@@ -183,7 +186,7 @@ export function OrganizationInvitations({ revision }: { revision?: number }) {
                                 disabled={Boolean(pending)}
                                 onClick={() => setConfirmation('')}
                               >
-                                Отмена
+                                Оставить приглашение
                               </button>
                             </>
                           ) : (
@@ -193,7 +196,7 @@ export function OrganizationInvitations({ revision }: { revision?: number }) {
                               disabled={Boolean(pending)}
                               onClick={() => setConfirmation(key)}
                             >
-                              Отозвать
+                              Отменить приглашение
                             </button>
                           ))}
                         {pending === key && (

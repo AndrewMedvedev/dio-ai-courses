@@ -285,9 +285,7 @@ export function CreatorChatView() {
         return true;
       }
       if (['failed', 'cancelled'].includes(normalizedStatus))
-        throw new Error(
-          'Генерация курса не завершена. Попробуйте создать курс снова.',
-        );
+        throw new Error('Курс не был создан. Попробуйте ещё раз.');
       updateGeneration({
         courseStatus: normalizedStatus,
         status: 'Курс генерируется. Мы сообщим, когда он будет готов.',
@@ -307,8 +305,7 @@ export function CreatorChatView() {
           updateGeneration({
             courseStatus: 'not_found',
             error: '',
-            status:
-              'Задача генерации ещё подготавливается. Мы сообщим, когда курс будет готов.',
+            status: 'Готовим курс к созданию.',
           });
           return false;
         }
@@ -323,10 +320,10 @@ export function CreatorChatView() {
           courseStatus: 'not_found',
           progress: 0,
           startedAt: null,
-          error: 'Не удалось сгенерировать курс.',
-          status: 'Не удалось сгенерировать курс.',
+          error: 'Не удалось создать курс.',
+          status: 'Не удалось создать курс.',
         });
-        pushAssistantMessage('Не удалось сгенерировать курс.');
+        pushAssistantMessage('Не удалось создать курс.');
         return true;
       }
 
@@ -512,7 +509,7 @@ export function CreatorChatView() {
       isGenerating: true,
       courseStatus: 'in_generation',
       progress: estimateProgress(savedGeneration.generationStartedAt),
-      status: 'Генерация курса продолжается.',
+      status: 'Курс ещё создаётся.',
       error: '',
     });
     startProgressSimulation(savedGeneration.generationStartedAt);
@@ -762,8 +759,8 @@ export function CreatorChatView() {
       <div className="tw:min-w-0">
         <article className="glass-card creator-chat-main tw:relative tw:flex tw:flex-col tw:h-[calc(100dvh_-_140px)] tw:min-h-[320px] tw:max-760:h-[calc(100dvh_-_124px)] tw:max-760:min-h-[280px] tw:rounded-[22px] tw:overflow-hidden tw:[border:1px_solid_var(--glass-border)] tw:dark:[border-color:rgba(var(--accent-rgb),_0.5)] tw:[background:var(--glass-tint)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))]">
           <header className="creator-chat-head tw:flex tw:max-480:grid tw:max-480:grid-cols-[minmax(0,1fr)_auto] tw:max-480:gap-[4px_8px] tw:max-480:px-[12px] tw:items-center tw:justify-between tw:gap-[12px] tw:shrink-0 tw:min-h-[56px] tw:py-[10px] tw:pr-[12px] tw:pl-[18px] tw:[border-bottom:1px_solid_var(--line)]">
-            <h2 className="tw:m-0 tw:text-[18px] tw:max-480:text-[16px] tw:wrap-anywhere tw:[font-family:Unbounded,sans-serif]">
-              Чат-конструктор
+            <h2 className="tw:m-0 tw:text-[18px] tw:max-480:text-[16px] tw:wrap-anywhere tw:[font-family:Inter,sans-serif]">
+              Создание курса с ИИ
             </h2>
             <span
               role="status"
@@ -825,7 +822,7 @@ export function CreatorChatView() {
               {awaitingLaunchConfirmation ? (
                 <ChatCard
                   className="creator-chat-launch"
-                  title="Проверьте перед запуском"
+                  title="Создание курса"
                   actions={
                     <ChatButton
                       variant="primary"
@@ -833,7 +830,7 @@ export function CreatorChatView() {
                         setConfirmLaunchText(CONFIRM_LAUNCH_MESSAGE)
                       }
                     >
-                      Проверить и запустить
+                      Проверить описание
                     </ChatButton>
                   }
                 >
@@ -974,10 +971,10 @@ export function CreatorChatView() {
       <ConfirmDialog
         open={confirmLaunchText !== null}
         size="lg"
-        eyebrow="Проверьте перед запуском"
-        title="Запустить генерацию курса?"
-        description="Описание и цели обучения, которые подготовил ИИ. Если что-то не так — нажмите «Отмена» и напишите правки в чат."
-        confirmLabel="Подтвердить и запустить"
+        eyebrow="Создание курса"
+        title="Создать курс по этому описанию?"
+        description="Проверьте тему и цели обучения. Если нужно что-то изменить, вернитесь в чат."
+        confirmLabel="Создать курс"
         busyLabel="Отправляем..."
         onCancel={() => setConfirmLaunchText(null)}
         onConfirm={async () => {
@@ -991,8 +988,8 @@ export function CreatorChatView() {
           <ChatMarkdown>{lastAssistantMessage?.text || ''}</ChatMarkdown>
         </div>
         <p className="app-modal-note tw:m-[0] tw:text-(--muted) tw:text-[0.9rem]">
-          После подтверждения ИИ поставит курс в очередь на генерацию. Это
-          займёт несколько минут, страницу можно не держать открытой.
+          После подтверждения начнётся подготовка курса. Страницу можно закрыть
+          — работа продолжится.
         </p>
       </ConfirmDialog>
 
