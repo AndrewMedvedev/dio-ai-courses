@@ -56,14 +56,14 @@ import { useDndActions } from './dnd-actions';
 
 const TABS: Record<string, { id: string; label: string }[]> = {
   material: [
-    { id: 'content', label: 'Контент' },
+    { id: 'content', label: 'Содержимое файла' },
     { id: 'ai', label: 'ИИ-редактор' },
     { id: 'props', label: 'Свойства' },
   ],
   lesson: [
     { id: 'main', label: 'Основное' },
     { id: 'materials', label: 'Материалы' },
-    { id: 'content', label: 'Содержание' },
+    { id: 'content', label: 'Содержание урока' },
   ],
   course: [
     { id: 'main', label: 'Карточка' },
@@ -425,7 +425,7 @@ function MaterialInspector({
             <p className="dnd-muted">
               <Icon name="info" size={14} /> Материал уже в уроке «
               {lesson?.title}». Правки здесь не меняют урок — редактируйте его
-              контент в инспекторе урока.
+              содержимое в настройках урока.
             </p>
           ) : null}
           {editing ? (

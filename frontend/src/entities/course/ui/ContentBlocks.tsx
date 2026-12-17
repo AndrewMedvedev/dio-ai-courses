@@ -36,7 +36,7 @@ interface BlockProps {
 
 export function LessonTheoryTitle({ title }: { title: string }) {
   return (
-    <h1 className="tw:m-[0_0_20px] tw:wrap-anywhere tw:text-balance tw:text-[clamp(23px,2.85vw,41px)] tw:leading-[1.24] tw:text-(--heading) tw:[font-family:Unbounded,sans-serif]">
+    <h1 className="tw:m-[0_0_20px] tw:wrap-anywhere tw:text-balance tw:text-[clamp(23px,2.85vw,41px)] tw:leading-[1.24] tw:text-(--heading) tw:[font-family:Inter,sans-serif]">
       {title.replace(/(\s)([а-яёa-z])\s+/giu, '$1$2\u00a0')}
     </h1>
   );
@@ -88,7 +88,7 @@ const proseStyles = [
   'tw:[&_.lesson-markdown]:text-(--heading)',
   'tw:[&_.lesson-markdown_:is(h2,h3,h4)]:text-balance',
   'tw:[&_.lesson-markdown_:is(h2,h3,h4)]:text-(--heading)',
-  'tw:[&_.lesson-markdown_:is(h2,h3)]:[font-family:Unbounded,sans-serif]',
+  'tw:[&_.lesson-markdown_:is(h2,h3)]:[font-family:Inter,sans-serif]',
   'tw:[&_.lesson-markdown_h2]:text-[clamp(20px,2.1vw,26px)]',
   'tw:[&_.lesson-markdown_h2]:leading-[1.34]',
   'tw:[&_.lesson-markdown_h2]:m-[0_0_16px]',

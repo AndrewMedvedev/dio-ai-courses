@@ -5,14 +5,14 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const directory = await mkdtemp(join(tmpdir(), 'course-state-tests-'));
-const outputs = [join(directory, 'state.cjs'), join(directory, 'dnd.cjs')];
+const outputs = [join(directory, 'state.cjs'), join(directory, 'dnd.cjs'), join(directory, 'home.cjs')];
 try {
   await build({
-    entryPoints: { state: 'src/app/state-persistence.test.tsx', dnd: 'src/pages/dnd-course/model/draft.test.ts' },
+    entryPoints: { state: 'src/app/state-persistence.test.tsx', dnd: 'src/pages/dnd-course/model/draft.test.ts', home: 'src/pages/home/ui/HomePage.test.tsx' },
     outdir: directory, outExtension: { '.js': '.cjs' },
     bundle: true, platform: 'node', format: 'cjs', jsx: 'automatic',
     define: { 'import.meta.env': JSON.stringify({ DEV: false }), 'import.meta.glob': 'undefined', 'process.env.NODE_ENV': '"test"' },
-    loader: { '.svg': 'text' }, logLevel: 'warning',
+    loader: { '.svg': 'text', '.png': 'dataurl' }, logLevel: 'warning',
   });
   // React scheduler оставляет MessagePort в имитации браузера после завершения тестов.
   const result = spawnSync(process.execPath, ['--test', '--test-force-exit', '--test-timeout=30000', ...outputs], { stdio: 'inherit' });

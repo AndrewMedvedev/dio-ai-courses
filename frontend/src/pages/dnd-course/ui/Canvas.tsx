@@ -603,7 +603,7 @@ function CanvasInner({
     state.setPositions(positions);
     state.announce(
       node.type === 'module'
-        ? 'Модуль перемещён. Порядок курса сохранён.'
+        ? 'Модуль перемещён. Новый порядок сохранён.'
         : 'Карточка перемещена.',
     );
   }
@@ -669,7 +669,7 @@ function CanvasInner({
             className="dnd-btn dnd-btn--ghost dnd-btn--sm tw:pointer-events-auto tw:bg-(--dnd-panel)!"
             onClick={onOpenOrder}
           >
-            <Icon name="list" size={16} /> Порядок курса
+            <Icon name="list" size={16} /> Порядок модулей
           </button>
         ) : null}
       </div>

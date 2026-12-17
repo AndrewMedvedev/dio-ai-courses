@@ -459,7 +459,15 @@ export function ContextualHelp() {
       if (anchor?.width && anchor.height)
         positions.unshift({ left: anchor.left, top: anchor.bottom + 16 });
       const reference = anchor?.width && anchor.height ? anchor : bounds;
-      if (reference && step.placement === 'inside-bottom-end') {
+      if (reference && step.placement === 'above-end') {
+        positions.unshift({
+          left: Math.max(
+            panelLeft,
+            Math.min(reference.right - width, right - width - margin),
+          ),
+          top: reference.top - height - 12,
+        });
+      } else if (reference && step.placement === 'inside-bottom-end') {
         const candidate = {
           left: reference.right - width - 12,
           top: reference.bottom - height - 12,

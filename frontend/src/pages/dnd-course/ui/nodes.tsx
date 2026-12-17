@@ -225,7 +225,7 @@ export const LessonNode = memo(function LessonNode({
           {
             key: 'content',
             icon: 'edit',
-            label: 'Редактировать контент',
+            label: 'Редактировать урок',
             onSelect: () => open(id, 'content'),
           },
           {

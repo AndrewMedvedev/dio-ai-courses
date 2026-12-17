@@ -103,7 +103,10 @@ async function refreshAccessToken(): Promise<string | null> {
         }
 
         if (!response.ok) {
-          throw await createApiError(response, 'Сессия истекла.');
+          throw await createApiError(
+            response,
+            'Войдите снова, чтобы продолжить.',
+          );
         }
 
         const data = (await response.json()) as unknown as TokenResponse;

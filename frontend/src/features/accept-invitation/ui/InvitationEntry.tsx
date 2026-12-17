@@ -109,8 +109,8 @@ export function InvitationEntry({
     <section className="container section auth-view tw:relative tw:z-[1] tw:w-[min(1360px,_96vw)] tw:max-w-[100%] tw:mt-[64px] tw:m-[0_auto] tw:min-h-[650px] tw:grid tw:items-center tw:max-760:min-h-[auto] tw:max-760:pt-[24px] tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)]">
       <div className="auth-layout tw:w-[min(1120px,_100%)] tw:m-[0_auto] tw:grid tw:grid-cols-[minmax(0,_1fr)_minmax(400px,_480px)] tw:gap-[64px] tw:items-center tw:max-1100:grid-cols-[minmax(0,1fr)] tw:max-1100:gap-[28px] tw:max-760:gap-[22px]">
         <div className="auth-intro tw:max-w-[540px] tw:min-w-[0] tw:max-1100:max-w-[620px]">
-          <span className="section-top-label">AI Course Lab · Приглашение</span>
-          <h1 className="tw:max-w-[100%] tw:m-[14px_0_16px] tw:text-[clamp(1.8rem,_3.4vw,_2.75rem)] tw:leading-[1.18] tw:wrap-anywhere tw:tracking-[-0.025em] tw:[font-family:'Unbounded',_sans-serif]">
+          <span className="section-top-label">Ai Course Lab · Приглашение</span>
+          <h1 className="tw:max-w-[100%] tw:m-[14px_0_16px] tw:text-[clamp(1.8rem,_3.4vw,_2.75rem)] tw:leading-[1.18] tw:wrap-anywhere tw:tracking-[-0.025em] tw:[font-family:'Inter',_sans-serif]">
             {loadError ? 'Проверьте приглашение' : 'Добро пожаловать в команду'}
           </h1>
           <p className="tw:max-w-[460px] tw:text-(--muted) tw:text-[1rem] tw:leading-[1.72] tw:tracking-[0.012em]">
