@@ -211,6 +211,124 @@ async function unmount(renderer: ReactTestRenderer) {
 }
 
 const mediaUserId = '11111111-1111-4111-8111-111111111111';
+
+void test('course management stays outside the course card and preserves editor and metrics navigation', async (context) => {
+  const permissions = usePermissionStore.getState().permissions;
+  const session = useSessionStore.getState();
+  context.after(() => {
+    usePermissionStore.getState().setPermissions(permissions);
+    useSessionStore.setState({
+      user: session.user,
+      identity: session.identity,
+    });
+  });
+  useSessionStore.setState({ user: { id: 'course-owner' }, identity: null });
+  usePermissionStore
+    .getState()
+    .setPermissions([
+      COURSE_PERMISSIONS.COURSE_READ,
+      COURSE_PERMISSIONS.UPDATE,
+    ]);
+  responder = () => Response.json({ items: [] });
+  const localCourse = {
+    id: 'management-preview',
+    title: 'Курс для автора',
+    creatorId: 'course-owner',
+    blocks: [],
+  };
+  const page = await render(
+    <MemoryRouter initialEntries={['/course/management-preview']}>
+      <Routes>
+        <Route
+          path="/course/:courseId"
+          element={<CourseViewer localCourse={localCourse} />}
+        />
+        <Route
+          path="/course/:courseId/metrics"
+          element={<output>Статистика открыта</output>}
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  try {
+    await act(tick);
+    const management = page.root.findByProps({
+      'aria-label': 'Управление курсом',
+    });
+    const labels = management
+      .findAllByType('span')
+      .map((node) =>
+        node.children.filter((child) => typeof child === 'string').join(''),
+      );
+    assert.ok(labels.some((label) => label.includes('Редактировать курс')));
+    assert.ok(labels.some((label) => label.includes('Посмотреть метрики')));
+    assert.ok(labels.some((label) => label.includes('Пригласить')));
+    const hero = page.root
+      .findAllByType('header')
+      .find((node) => node.findAllByType('h1').length > 0);
+    assert.ok(hero);
+    assert.equal(hero.findAllByType('button').length, 1);
+    await click(
+      management.findByProps({ children: 'Посмотреть метрики' }).parent!,
+    );
+    assert.deepEqual(page.root.findByType('output').children, [
+      'Статистика открыта',
+    ]);
+  } finally {
+    await unmount(page);
+  }
+});
+
+void test('course management is not shown to a non-owner without update permission', async (context) => {
+  const permissions = usePermissionStore.getState().permissions;
+  const session = useSessionStore.getState();
+  context.after(() => {
+    usePermissionStore.getState().setPermissions(permissions);
+    useSessionStore.setState({
+      user: session.user,
+      identity: session.identity,
+    });
+  });
+  useSessionStore.setState({ user: { id: 'student' }, identity: null });
+  usePermissionStore
+    .getState()
+    .setPermissions([COURSE_PERMISSIONS.COURSE_READ]);
+  responder = () => Response.json({ items: [] });
+  const page = await render(
+    <MemoryRouter initialEntries={['/course/student-preview']}>
+      <Routes>
+        <Route
+          path="/course/:courseId"
+          element={
+            <CourseViewer
+              localCourse={{
+                id: 'student-preview',
+                title: 'Курс ученика',
+                creatorId: 'other-owner',
+                blocks: [],
+              }}
+            />
+          }
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+  try {
+    await act(tick);
+    assert.equal(
+      page.root.findAllByProps({ 'aria-label': 'Управление курсом' }).length,
+      0,
+    );
+    assert.equal(
+      page.root
+        .findAllByType('button')
+        .some((node) => node.children.includes('Редактировать курс')),
+      false,
+    );
+  } finally {
+    await unmount(page);
+  }
+});
 const mediaUploadId = '22222222-2222-4222-8222-222222222222';
 const mediaObjectId = '33333333-3333-4333-8333-333333333333';
 const mediaKey = `course-images/${mediaObjectId}/${mediaUploadId}.png`;

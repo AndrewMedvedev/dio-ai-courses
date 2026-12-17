@@ -1,4 +1,8 @@
 import { Breadcrumbs } from '@/widgets/breadcrumbs';
+import {
+  CourseManagementNav,
+  type CourseManagementItem,
+} from '@/widgets/course-management';
 import { CollapsedCourseContents } from '@/entities/course';
 import { toText } from '@/shared/lib/text';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -169,6 +173,16 @@ export function CourseViewer({
   const canViewWithoutEnrollment = isOwnCourse;
   const canInviteToCourse = isOwnCourse || canUpdateCourse;
   const [isInviteOpen, setIsInviteOpen] = useState(false);
+  const inviteDialog = canInviteToCourse ? (
+    <CourseInviteDialog
+      open={isInviteOpen}
+      onClose={() => setIsInviteOpen(false)}
+      courseId={course?.id || effectiveCourseId}
+      courseTitle={course?.title}
+      canViewMembers={canUpdateCourse}
+      currentUserId={currentUserId}
+    />
+  ) : null;
   const inviteControls = canInviteToCourse ? (
     <>
       <button
@@ -178,14 +192,7 @@ export function CourseViewer({
       >
         Пригласить
       </button>
-      <CourseInviteDialog
-        open={isInviteOpen}
-        onClose={() => setIsInviteOpen(false)}
-        courseId={course?.id || effectiveCourseId}
-        courseTitle={course?.title}
-        canViewMembers={canUpdateCourse}
-        currentUserId={currentUserId}
-      />
+      {inviteDialog}
     </>
   ) : null;
   const canNavigateCourseContent = isMetricsMode
@@ -688,6 +695,40 @@ export function CourseViewer({
     }
   };
 
+  const managementItems: CourseManagementItem[] = [];
+  if (canUpdateCourse || canInviteToCourse) {
+    managementItems.push({
+      id: 'overview',
+      label: 'Обзор курса',
+      current: true,
+      onSelect: openCourseOverview,
+    });
+  }
+  if (canUpdateCourse) {
+    managementItems.push({
+      id: 'editor',
+      label: 'Редактировать курс',
+      onSelect: openCourseEditor,
+    });
+    if (import.meta.env.DEV)
+      managementItems.push({
+        id: 'bank',
+        label: 'Задания · демо',
+        href: '/teacher-preview',
+      });
+    managementItems.push({
+      id: 'metrics',
+      label: 'Посмотреть метрики',
+      onSelect: openCourseMetrics,
+    });
+  }
+  if (canInviteToCourse)
+    managementItems.push({
+      id: 'invite',
+      label: 'Пригласить',
+      onSelect: () => setIsInviteOpen(true),
+    });
+
   const enrollToCourse = async () => {
     if (!course?.id || isCourseSigning) {
       return;
@@ -929,56 +970,57 @@ export function CourseViewer({
             onSelectLesson={openLesson}
           />
         ) : (
-          <>
-            <CourseOverview
-              course={course}
-              programRef={courseProgramRef}
-              onSelectModule={openBlock}
-              progress={moduleProgressById}
-              actions={
-                <>
-                  <button
-                    type="button"
-                    className={primaryActionClass}
-                    disabled={progressPending}
-                    onClick={startLearning}
-                  >
-                    {progressPending
-                      ? 'Загружаем прогресс…'
-                      : resumeLessonId
-                        ? 'Продолжить обучение'
-                        : canViewWithoutEnrollment
-                          ? 'Посмотреть теорию'
-                          : 'Перейти к обучению'}
-                  </button>
-                  {canUpdateCourse && (
-                    <>
-                      <button
-                        type="button"
-                        className={courseActionClass}
-                        onClick={openCourseEditor}
-                      >
-                        Редактировать курс
-                      </button>
-                      <button
-                        type="button"
-                        className={courseActionClass}
-                        onClick={openCourseMetrics}
-                      >
-                        Посмотреть метрики
-                      </button>
-                    </>
-                  )}
-                  {inviteControls}
-                </>
-              }
-            />
-            {isProgressTracked && progressSummary.total > 0 && (
-              <div className="tw:mt-[24px] tw:flex">
-                <CourseProgressBar summary={progressSummary} />
-              </div>
+          <div
+            className={
+              managementItems.length
+                ? 'tw:grid tw:grid-cols-[280px_minmax(0,1fr)] tw:items-start tw:gap-[24px] tw:max-1100:grid-cols-1'
+                : undefined
+            }
+          >
+            {managementItems.length > 0 && (
+              <aside className="tw:sticky tw:top-[90px] tw:min-w-0 tw:rounded-[20px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:p-[24px] tw:max-1100:static">
+                <p className="tw:mt-0 tw:mb-[16px] tw:text-[13px] tw:font-bold tw:tracking-[0.04em] tw:text-(--muted)">
+                  УПРАВЛЕНИЕ КУРСОМ
+                </p>
+                <h2 className="tw:mb-[24px] tw:wrap-anywhere tw:text-[22px] tw:leading-[1.4]">
+                  {course.title}
+                </h2>
+                <CourseManagementNav items={managementItems} />
+              </aside>
             )}
-          </>
+            <div className="tw:min-w-0">
+              <CourseOverview
+                course={course}
+                programRef={courseProgramRef}
+                onSelectModule={openBlock}
+                progress={moduleProgressById}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      className={primaryActionClass}
+                      disabled={progressPending}
+                      onClick={startLearning}
+                    >
+                      {progressPending
+                        ? 'Загружаем прогресс…'
+                        : resumeLessonId
+                          ? 'Продолжить обучение'
+                          : canViewWithoutEnrollment
+                            ? 'Посмотреть теорию'
+                            : 'Перейти к обучению'}
+                    </button>
+                  </>
+                }
+              />
+              {isProgressTracked && progressSummary.total > 0 && (
+                <div className="tw:mt-[24px] tw:flex">
+                  <CourseProgressBar summary={progressSummary} />
+                </div>
+              )}
+            </div>
+            {inviteDialog}
+          </div>
         )}
       </section>
     );
