@@ -7,8 +7,7 @@ import {
   useState,
   type ChangeEvent,
 } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { ContentBlocks, LessonTheoryTitle } from '@/entities/course';
 
 import {
   createAgentConversationKey,
@@ -46,7 +45,6 @@ import {
   joinBlocks,
   MAX_CONTENT_BLOCKS,
   normalizeContentBlocks,
-  safeMarkdownUrl,
   stripUiFields,
   templates,
   type EditorBlockFields,
@@ -61,7 +59,6 @@ import {
   readFileAsBase64,
   readImageUrlAsBase64,
 } from '../lib/image-files';
-import { markdownComponents } from './markdown-components';
 
 const IMAGE_MAX_SIZE_BYTES = 15 * 1024 * 1024;
 const MAX_AI_REFERENCE_IMAGES = 2;
@@ -92,6 +89,7 @@ type BlockTextField =
 
 /** Урок в редакторе: блоки или (у старых уроков) один Markdown. */
 export interface EditableLesson {
+  title?: string;
   id: string;
   contentBlocks?: unknown;
   content_blocks?: unknown;
@@ -147,6 +145,7 @@ export function LessonContentEditor({
   aiPanelHost,
   tutorialAiOpen,
 }: LessonContentEditorProps) {
+  const [previewOnly, setPreviewOnly] = useState(false);
   const [blocks, setBlocks] = useState(() =>
     readEditorBlocks(lesson, allowEmptyLesson),
   );
@@ -1215,7 +1214,7 @@ export function LessonContentEditor({
   const activeAiBlock = blocks.find((block) => block.id === activeBlockId);
 
   return (
-    <div className="lesson-content-editor tw:mt-[14px] tw:pt-[14px] tw:grid tw:gap-[12px] tw:[border-top:1px_solid_rgba(var(--accent-rgb),_0.24)] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
+    <div className="lesson-content-editor tw:min-w-0 tw:grid-cols-[minmax(0,1fr)] tw:[&:has(.lesson-draft-preview)_.lesson-content-editor-head]:hidden tw:[&:has(.lesson-draft-preview)]:mt-0! tw:[&:has(.lesson-draft-preview)>button]:ml-[20px] tw:[&:has(.lesson-draft-preview)]:border-0! tw:mt-[14px] tw:pt-[14px] tw:grid tw:gap-[12px] tw:[border-top:1px_solid_rgba(var(--accent-rgb),_0.24)] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
       <div className="lesson-content-editor-head tw:grid tw:grid-cols-[minmax(0,_1fr)] tw:gap-[12px] tw:max-760:grid-cols-[1fr] tw:[align-items:start] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
         <div className="tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
           <span className="tw:block tw:text-(--muted) tw:text-[0.72rem] tw:font-[800] tw:tracking-[0.07em] tw:uppercase tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
@@ -1243,9 +1242,11 @@ export function LessonContentEditor({
           </p>
           <details>
             <summary>Посмотреть сохранённую правку</summary>
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-              {staleProposalContent}
-            </ReactMarkdown>
+            <ContentBlocks
+              blocks={[
+                { content_type: 'text', md_content: staleProposalContent },
+              ]}
+            />
           </details>
           <button type="button" className="btn" onClick={rejectProposal}>
             Удалить сохранённую правку
@@ -1258,190 +1259,190 @@ export function LessonContentEditor({
         </p>
       )}
 
-      <div className="lesson-content-editor-layout tw:grid tw:grid-cols-[minmax(0,_1fr)] tw:gap-[12px] tw:[align-items:start] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
-        <div className="lesson-editor-blocks tw:grid tw:gap-[10px] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px] tw:min-1000:[.page_.dnd-builder_.dnd-inspector_&]:[counter-reset:dnd-block]">
-          {allowEmptyLesson && blocks.length === 0 && (
-            <button
-              type="button"
-              className="tw:justify-self-start tw:cursor-pointer tw:rounded-[10px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:px-[16px] tw:py-[10px] tw:text-[14px]! tw:font-bold tw:text-(--text) tw:hover:border-(--ink-accent)"
-              onClick={startWriting}
-            >
-              Написать текст
-            </button>
-          )}
-          {showInsertControls === true &&
-            blocks.length < MAX_CONTENT_BLOCKS &&
-            renderInsertControl(0)}
-          {blocks.map((block, index) => {
-            const isActive = activeBlockId === block.id;
-            const canUseAiEditor = block.content_type !== 'video';
-            return (
-              <Fragment key={block.id}>
-                <div
-                  ref={(element) => {
-                    if (element) {
-                      blockRefs.current.set(block.id, element);
-                    } else {
-                      blockRefs.current.delete(block.id);
-                    }
-                  }}
-                  className={`lesson-editor-block-row tw:min-w-[0] tw:[&.has-ai]:relative tw:[&.has-ai]:block tw:min-1000:[.page_.dnd-builder_.dnd-inspector_&.has-ai]:static tw:min-1000:[.page_.dnd-builder_.dnd-inspector_&.has-ai]:block tw:max-1100:[&.has-ai]:grid-cols-[1fr] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px] tw:min-1000:[.page_.dnd-builder_.dnd-inspector_&]:[counter-increment:dnd-block] ${!floatingAiEditor && isActive && isAiOpen && canUseAiEditor ? 'has-ai' : ''}`}
-                >
-                  <article
-                    className={`lesson-editor-block tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.3)] tw:rounded-[13px] tw:p-[0] tw:grid tw:gap-[0] tw:overflow-hidden tw:[border-width:1px] tw:dark:border-[rgba(var(--accent-rgb),_0.42)] tw:[&.is-active]:border-[rgba(var(--accent-rgb),_0.78)] tw:[background:rgba(255,_255,_255,_0.16)] tw:[transition:border-color_0.16s_ease,_box-shadow_0.16s_ease] tw:[&.is-preview]:cursor-pointer tw:[&.is-preview:hover]:border-[rgba(var(--accent-rgb),_0.72)] tw:[&.is-preview:focus-within]:border-[rgba(var(--accent-rgb),_0.72)] tw:dark:[&.is-active]:border-[rgba(var(--accent-rgb),_0.42)] tw:dark:[background:var(--surface)] tw:[&.is-active]:[box-shadow:0_0_0_2px_rgba(var(--accent-rgb),_0.12)] tw:[&.is-preview:hover]:[box-shadow:0_0_0_2px_rgba(var(--accent-rgb),_0.1)] tw:[&.is-preview:focus-within]:[box-shadow:0_0_0_2px_rgba(var(--accent-rgb),_0.1)] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px] tw:[&.is-active_>_textarea]:min-h-[380px] tw:[&.is-active_>_textarea]:p-[18px_20px] tw:[&.is-active_>_textarea]:text-[1rem] tw:[&.is-code_textarea]:[font-family:'JetBrains_Mono',_'Fira_Code',_monospace] tw:[&.is-code_textarea]:text-[0.86rem] tw:[&.is-mermaid_textarea]:[font-family:'JetBrains_Mono',_'Fira_Code',_monospace] tw:[&.is-mermaid_textarea]:text-[0.86rem] tw:[&.is-table_textarea]:[font-family:'JetBrains_Mono',_'Fira_Code',_monospace] tw:[&.is-table_textarea]:text-[0.86rem] is-${block.type} ${isActive ? 'is-active' : 'is-preview'}`}
+      <button
+        type="button"
+        className="tw:justify-self-start tw:rounded-full tw:border tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:px-[18px] tw:py-[10px] tw:font-semibold tw:text-(--heading) tw:cursor-pointer tw:hover:border-(--contrast)"
+        onClick={() => setPreviewOnly(!previewOnly)}
+      >
+        {previewOnly ? 'Вернуться к редактированию' : 'Предпросмотр урока'}
+      </button>
+      {previewOnly ? (
+        <div className="lesson-draft-preview lesson-theory-content tw:pt-[14px]! tw:min-w-0 tw:rounded-[24px] tw:bg-(--panel-bg) tw:p-[clamp(20px,2.4vw,44px)]">
+          {lesson.title && <LessonTheoryTitle title={lesson.title} />}
+          <ContentBlocks
+            blocks={blocks.map(stripUiFields)}
+            documentTitle={lesson.title}
+            lessonId={lesson.id}
+            ownerUserId={currentUserId}
+          />
+        </div>
+      ) : (
+        <div className="lesson-content-editor-layout tw:grid tw:grid-cols-[minmax(0,_1fr)] tw:gap-[12px] tw:[align-items:start] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
+          <div className="lesson-editor-blocks tw:grid tw:gap-[10px] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px] tw:min-1000:[.page_.dnd-builder_.dnd-inspector_&]:[counter-reset:dnd-block]">
+            {allowEmptyLesson && blocks.length === 0 && (
+              <button
+                type="button"
+                className="tw:justify-self-start tw:cursor-pointer tw:rounded-[10px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:px-[16px] tw:py-[10px] tw:text-[14px]! tw:font-bold tw:text-(--text) tw:hover:border-(--ink-accent)"
+                onClick={startWriting}
+              >
+                Написать текст
+              </button>
+            )}
+            {showInsertControls === true &&
+              blocks.length < MAX_CONTENT_BLOCKS &&
+              renderInsertControl(0)}
+            {blocks.map((block, index) => {
+              const isActive = activeBlockId === block.id;
+              const canUseAiEditor = block.content_type !== 'video';
+              return (
+                <Fragment key={block.id}>
+                  <div
+                    ref={(element) => {
+                      if (element) {
+                        blockRefs.current.set(block.id, element);
+                      } else {
+                        blockRefs.current.delete(block.id);
+                      }
+                    }}
+                    className={`lesson-editor-block-row tw:min-w-[0] tw:[&.has-ai]:relative tw:[&.has-ai]:block tw:min-1000:[.page_.dnd-builder_.dnd-inspector_&.has-ai]:static tw:min-1000:[.page_.dnd-builder_.dnd-inspector_&.has-ai]:block tw:max-1100:[&.has-ai]:grid-cols-[1fr] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px] tw:min-1000:[.page_.dnd-builder_.dnd-inspector_&]:[counter-increment:dnd-block] ${!floatingAiEditor && isActive && isAiOpen && canUseAiEditor ? 'has-ai' : ''}`}
                   >
-                    {proposal && proposal.blockId === block.id ? (
-                      <div className="lesson-block-proposal tw:grid">
-                        <div className="lesson-block-proposal-head tw:flex tw:items-center tw:justify-between tw:gap-[12px] tw:p-[12px_14px] tw:[border-bottom:1px_solid_rgba(var(--accent-rgb),_0.2)] tw:[background:rgba(var(--accent-soft-rgb),_0.08)]">
-                          <span className="tw:text-(--ink-accent) tw:text-[0.76rem] tw:font-[800] tw:tracking-[0.05em] tw:uppercase">
-                            Предложено ИИ
-                          </span>
-                          <div className="lesson-block-proposal-actions tw:flex tw:gap-[8px] tw:[&_.btn]:p-[7px_14px] tw:[&_.btn]:text-[0.8rem]">
-                            <button
-                              type="button"
-                              className="btn btn-solid tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[7px_14px] tw:border-solid tw:border-(--cta) tw:font-[700] tw:tracking-[0.01em] tw:text-(--text-solid) tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:var(--cta)] tw:[&&]:text-[0.96rem] tw:hover:[transform:translateY(-1px)]"
-                              onClick={applyProposal}
-                            >
-                              Применить
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-outline tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[7px_14px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:[&&]:text-[0.96rem] tw:hover:[transform:translateY(-1px)]"
-                              onClick={rejectProposal}
-                            >
-                              Не применять
-                            </button>
-                          </div>
-                        </div>
-                        <div className="lesson-markdown lesson-proposal-preview tw:p-[clamp(20px,_2.6vw,_32px)] tw:mt-[18px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.38)] tw:rounded-[18px] tw:w-[100%] tw:min-w-[0] tw:max-w-[100%] tw:overflow-x-clip tw:overflow-y-visible tw:[border-width:1px] tw:[background:linear-gradient(145deg,_rgba(255,_255,_255,_0.35),_rgba(255,_255,_255,_0.12))] tw:dark:[background:linear-gradient(145deg,_rgba(255,_255,_255,_0.07),_rgba(255,_255,_255,_0.025))] tw:dark:[box-shadow:none] tw:[.lesson-editor-block-select_&_>_:first-child]:mt-[0] tw:[.lesson-editor-block-select_&_>_:last-child]:mb-[0] tw:[&_>_:first-child]:mt-[0] tw:[&_>_:last-child]:mb-[0] tw:[&_p]:max-w-[100%] tw:[&_p]:text-(--muted) tw:[&_p]:leading-[1.5] tw:[&_p]:wrap-anywhere tw:dark:[.page_&_p]:text-[#e9decb] tw:[.page.is-inner-page_&_p]:text-(--text) tw:[.page.is-inner-page_&_p]:text-[clamp(1rem,_1.15vw,_1.08rem)] tw:[.page.is-inner-page_&_p]:leading-[1.82] tw:[.page.is-inner-page_&_p]:tracking-[0.014em] tw:[.page.is-inner-page_&_p]:m-[0_0_18px] tw:[.generated-course-learning-grid_&_pre]:[border:1px_solid_rgba(255,_255,_255,_0.14)] tw:[.generated-course-learning-grid_&_pre]:[background:#0b1020] tw:[.generated-course-learning-grid_&_pre]:text-[#f8fafc] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:border-[rgba(247,_220,_168,_0.28)] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:[background:#050816] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:text-[#f8fafc] tw:[&_pre]:m-[10px_0] tw:[&_pre]:p-[12px] tw:[&_pre]:rounded-[12px] tw:[&_pre]:[background:rgba(0,_0,_0,_0.08)] tw:[&_pre]:overflow-x-auto tw:dark:[.page_&_pre]:[background:rgba(10,_10,_10,_0.72)] tw:dark:[.page_&_pre]:[border:1px_solid_rgba(var(--accent-rgb),_0.32)] tw:dark:[.page_&_pre]:text-[#f2e7d4] tw:[.page.is-inner-page_&_pre]:w-[100%] tw:[.page.is-inner-page_&_pre]:max-w-[100%] tw:[.page.is-inner-page_&_pre]:m-[24px_0] tw:[.page.is-inner-page_&_pre]:p-[20px] tw:[.page.is-inner-page_&_pre]:[border:1px_solid_rgba(91,_111,_138,_0.44)] tw:[.page.is-inner-page_&_pre]:rounded-[14px] tw:[.page.is-inner-page_&_pre]:[background:#202631] tw:[.page.is-inner-page_&_pre]:text-[#d8dee9] tw:[.page.is-inner-page_&_pre]:[box-shadow:0_14px_32px_rgba(31,_38,_49,_0.16),_inset_0_1px_0_rgba(255,_255,_255,_0.05)] tw:[.page.is-inner-page_&_pre]:overflow-x-auto tw:[.page.is-inner-page_&_pre]:overflow-y-hidden tw:[.page.is-inner-page_&_pre]:[overscroll-behavior-inline:contain] tw:[.page.is-inner-page_&_pre]:[tab-size:4] tw:[&_h2]:m-[0_0_10px] tw:[&_h2]:[font-family:'Inter',_sans-serif] tw:[&_h2]:text-[0.98rem] tw:[&_h2]:text-(--heading) tw:[.page.is-inner-page_&_h2]:[font-family:'Inter',_sans-serif] tw:[.page.is-inner-page_&_h2]:m-[34px_0_16px] tw:[.page.is-inner-page_&_h2]:text-(--heading) tw:[.page.is-inner-page_&_h2]:text-[clamp(1.3rem,_2vw,_1.65rem)] tw:[.page.is-inner-page_&_h2]:leading-[1.38] tw:[.page.is-inner-page_&_ul]:m-[14px_0_22px] tw:[.page.is-inner-page_&_ul]:pl-[28px] tw:[&_li]:max-w-[100%] tw:[&_li]:text-(--muted) tw:[&_li]:leading-[1.5] tw:[&_li]:wrap-anywhere tw:dark:[.page_&_li]:text-[#e9decb] tw:[.page.is-inner-page_&_li]:text-(--text) tw:[.page.is-inner-page_&_li]:text-[clamp(1rem,_1.15vw,_1.08rem)] tw:[.page.is-inner-page_&_li]:leading-[1.82] tw:[.page.is-inner-page_&_li]:tracking-[0.014em] tw:[.page.is-inner-page_&_li]:pl-[5px] tw:[.page.is-inner-page_&_li::marker]:text-(--info-text) tw:[.page.is-inner-page_&_li::marker]:font-[800] tw:[&_h3]:m-[0_0_10px] tw:[&_h3]:[font-family:'Inter',_sans-serif] tw:[&_h3]:text-[0.98rem] tw:[&_h3]:text-(--heading) tw:[&_:not(pre)_>_code]:rounded-[7px] tw:[&_:not(pre)_>_code]:[background:rgba(var(--accent-rgb),_0.14)] tw:[&_:not(pre)_>_code]:p-[2px_5px] tw:[&_:not(pre)_>_code]:text-(--ink-accent) tw:[&_:not(pre)_>_code]:whitespace-normal tw:[&_:not(pre)_>_code]:wrap-anywhere tw:dark:[.page_&_td]:text-[#e9decb] tw:dark:[.page_&_:not(pre)_>_code]:[background:rgba(255,_255,_255,_0.09)] tw:dark:[.page_&_:not(pre)_>_code]:text-[#f7dca8] tw:[&_table]:w-[100%] tw:[&_table]:[border-collapse:collapse] tw:[&_table]:m-[12px_0] tw:[&_th]:[border:1px_solid_rgba(var(--accent-rgb),_0.36)] tw:[&_th]:p-[8px_10px] tw:[&_th]:text-left tw:[&_th]:text-[0.86rem] tw:[&_th]:text-(--text) tw:[&_td]:[border:1px_solid_rgba(var(--accent-rgb),_0.36)] tw:[&_td]:p-[8px_10px] tw:[&_td]:text-left tw:[&_td]:text-[0.86rem] tw:[&_td]:text-(--text) tw:[&_th]:[background:rgba(var(--accent-rgb),_0.12)] tw:dark:[.page_&_table]:[background:rgba(12,_12,_12,_0.42)] tw:dark:[.page_&_th]:border-[rgba(var(--accent-rgb),_0.5)] tw:dark:[.page_&_td]:border-[rgba(var(--accent-rgb),_0.5)] tw:dark:[.page_&_th]:[background:rgba(var(--accent-rgb),_0.22)] tw:dark:[.page_&_th]:text-[#fff2df] tw:[&_a]:text-(--ink-accent) tw:[&_a]:font-[700] tw:[&_img]:block tw:[&_img]:max-w-[100%] tw:[&_img]:h-[auto] tw:[&_img]:m-[12px_0] tw:[&_img]:[border:1px_solid_rgba(var(--accent-rgb),_0.28)] tw:[&_img]:rounded-[12px] tw:[&_img]:[background:rgba(255,_255,_255,_0.34)] tw:[.content-preview-image-trigger_&_img]:m-[0] tw:dark:[.page_&_img]:border-[rgba(var(--accent-rgb),_0.46)] tw:dark:[.page_&_img]:[background:rgba(255,_255,_255,_0.08)] tw:[.page.is-inner-page_&_h3]:[font-family:'Inter',_sans-serif] tw:[.page.is-inner-page_&_h4]:[font-family:'Inter',_sans-serif] tw:[.page.is-inner-page_&_h3]:m-[28px_0_13px] tw:[.page.is-inner-page_&_h3]:text-(--ink-accent) tw:[.page.is-inner-page_&_h3]:text-[clamp(1.08rem,_1.5vw,_1.28rem)] tw:[.page.is-inner-page_&_h3]:leading-[1.45] tw:[.page.is-inner-page_&_h4]:m-[24px_0_11px] tw:[.page.is-inner-page_&_h4]:text-(--info-text) tw:[.page.is-inner-page_&_h4]:text-[1.04rem] tw:[.page.is-inner-page_&_h4]:leading-[1.48] tw:[.page.is-inner-page_&_ol]:m-[14px_0_22px] tw:[.page.is-inner-page_&_ol]:pl-[28px] tw:[.page.is-inner-page_&_li_+_li]:mt-[8px] tw:[.page.is-inner-page_&_em]:text-(--info-text) tw:[.page.is-inner-page_&_a]:text-[#456fa8] tw:[.page.is-inner-page_&_a]:[text-decoration-thickness:1.5px] tw:[.page.is-inner-page_&_a]:[text-underline-offset:3px] tw:[.page.is-inner-page_&_blockquote]:m-[22px_0] tw:[.page.is-inner-page_&_blockquote]:[border-left:4px_solid_#c98245] tw:[.page.is-inner-page_&_blockquote]:rounded-[0_12px_12px_0] tw:[.page.is-inner-page_&_blockquote]:[background:rgba(201,_130,_69,_0.11)] tw:[.page.is-inner-page_&_blockquote]:p-[14px_18px] tw:[.page.is-inner-page_&_blockquote_p]:m-[0] tw:[.page.is-inner-page_&_blockquote_p]:text-[#79502f] tw:[.page.is-inner-page_&_blockquote_strong]:text-[#9a5f2d] tw:[.page.is-inner-page_&_hr]:h-[1px] tw:[.page.is-inner-page_&_hr]:m-[30px_0] tw:[.page.is-inner-page_&_hr]:[border:0] tw:[.page.is-inner-page_&_hr]:[background:linear-gradient(_90deg,_transparent,_rgba(var(--accent-rgb),_0.7),_transparent_)] tw:[.page.is-inner-page_&_table]:w-[100%] tw:[.page.is-inner-page_&_table]:max-w-[100%] tw:[.page.is-inner-page_&_table]:m-[22px_0] tw:[.page.is-inner-page_&_table]:[border-collapse:separate] tw:[.page.is-inner-page_&_table]:[border-spacing:0] tw:[.page.is-inner-page_&_table]:[table-layout:fixed] tw:[.page.is-inner-page_&_th]:p-[12px_14px] tw:[.page.is-inner-page_&_th]:text-[0.96rem] tw:[.page.is-inner-page_&_th]:leading-[1.58] tw:[.page.is-inner-page_&_th]:wrap-anywhere tw:[.page.is-inner-page_&_th]:[word-break:normal] tw:[.page.is-inner-page_&_td]:p-[12px_14px] tw:[.page.is-inner-page_&_td]:text-[0.96rem] tw:[.page.is-inner-page_&_td]:leading-[1.58] tw:[.page.is-inner-page_&_td]:wrap-anywhere tw:[.page.is-inner-page_&_td]:[word-break:normal] tw:[.page.is-inner-page_&_th]:text-(--ink-accent) tw:[.page.is-inner-page_&_th]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[.page.is-inner-page_&_h3]:text-[#e5c07b] tw:dark:[.page.is-inner-page_&_h4]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_em]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_a]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_blockquote_p]:text-[#e5c5a7] tw:dark:[.page.is-inner-page_&_blockquote]:[border-left-color:#d0935f] tw:dark:[.page.is-inner-page_&_blockquote]:[background:rgba(208,_147,_95,_0.12)] tw:dark:[.page.is-inner-page_&_blockquote_strong]:text-[#e0a66c] tw:dark:[.page.is-inner-page_&&&_pre]:border-[rgba(143,_155,_170,_0.3)] tw:dark:[.page.is-inner-page_&&&_pre]:[background:#171c24]">
-                          <ReactMarkdown
-                            remarkPlugins={[remarkGfm]}
-                            components={markdownComponents}
-                            urlTransform={safeMarkdownUrl}
-                          >
-                            {proposal.content}
-                          </ReactMarkdown>
-                        </div>
-                      </div>
-                    ) : isActive ? (
-                      <>
-                        <div className="lesson-editor-block-head tw:p-[12px_14px] tw:flex tw:justify-between tw:gap-[10px] tw:items-center tw:max-760:items-stretch tw:[border-bottom:1px_solid_rgba(var(--accent-rgb),_0.2)] tw:[background:rgba(var(--accent-rgb),_0.06)] tw:max-760:grid-cols-[1fr] tw:dark:[border-bottom-color:rgba(var(--accent-rgb),_0.32)] tw:dark:[background:rgba(var(--accent-rgb),_0.12)] tw:[&_div]:flex tw:[&_div]:flex-wrap tw:[&_div]:gap-[6px] tw:[&_select]:min-w-[150px] tw:[&_select]:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[&_select]:rounded-[10px] tw:[&_select]:[background:rgba(var(--accent-rgb),_0.08)] tw:[&_select]:text-(--text) tw:[&_select]:p-[7px_9px] tw:[&_select]:[font-style:inherit] tw:[&_select]:[font-variant:inherit] tw:[&_select]:[font-weight:inherit] tw:[&_select]:[font-stretch:inherit] tw:[&_select]:leading-[inherit] tw:[&_select]:[font-family:inherit] tw:[&_select]:text-[0.82rem] tw:dark:[.page_&_select]:text-(--heading) tw:dark:[.page_&_select]:[background:rgba(24,_24,_24,_0.74)] tw:dark:[.page_&_select]:border-[rgba(var(--accent-rgb),_0.5)]">
-                          <strong>{getBlockTitle(block)}</strong>
-                          <div className="tw:flex tw:flex-wrap tw:gap-[6px]">
-                            <button
-                              className="tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:max-760:flex-[1_1_auto] tw:[.lesson-editor-block-head_&:disabled]:cursor-not-allowed tw:[.lesson-editor-block-head_&:disabled]:opacity-[0.45]"
-                              type="button"
-                              onClick={() => moveBlock(block.id, -1)}
-                              disabled={index === 0}
-                            >
-                              Выше
-                            </button>
-                            <button
-                              className="tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:max-760:flex-[1_1_auto] tw:[.lesson-editor-block-head_&:disabled]:cursor-not-allowed tw:[.lesson-editor-block-head_&:disabled]:opacity-[0.45]"
-                              type="button"
-                              onClick={() => moveBlock(block.id, 1)}
-                              disabled={index === blocks.length - 1}
-                            >
-                              Ниже
-                            </button>
-                            {canUseAiEditor && (
+                    <article
+                      className={`lesson-editor-block tw:min-w-0 tw:grid-cols-[minmax(0,1fr)] tw:[&.is-preview]:bg-transparent! tw:[&.is-preview:not(:hover):not(:focus-within)]:border-transparent! tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.3)] tw:rounded-[13px] tw:p-[0] tw:grid tw:gap-[0] tw:overflow-hidden tw:[border-width:1px] tw:dark:border-[rgba(var(--accent-rgb),_0.42)] tw:[&.is-active]:border-[rgba(var(--accent-rgb),_0.78)] tw:[background:rgba(255,_255,_255,_0.16)] tw:[transition:border-color_0.16s_ease,_box-shadow_0.16s_ease] tw:[&.is-preview]:cursor-pointer tw:[&.is-preview:hover]:border-[rgba(var(--accent-rgb),_0.72)] tw:[&.is-preview:focus-within]:border-[rgba(var(--accent-rgb),_0.72)] tw:dark:[&.is-active]:border-[rgba(var(--accent-rgb),_0.42)] tw:dark:[background:var(--surface)] tw:[&.is-active]:[box-shadow:0_0_0_2px_rgba(var(--accent-rgb),_0.12)] tw:[&.is-preview:hover]:[box-shadow:0_0_0_2px_rgba(var(--accent-rgb),_0.1)] tw:[&.is-preview:focus-within]:[box-shadow:0_0_0_2px_rgba(var(--accent-rgb),_0.1)] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px] tw:[&.is-active_>_textarea]:min-h-[380px] tw:[&.is-active_>_textarea]:p-[18px_20px] tw:[&.is-active_>_textarea]:text-[1rem] tw:[&.is-code_textarea]:[font-family:'JetBrains_Mono',_'Fira_Code',_monospace] tw:[&.is-code_textarea]:text-[0.86rem] tw:[&.is-mermaid_textarea]:[font-family:'JetBrains_Mono',_'Fira_Code',_monospace] tw:[&.is-mermaid_textarea]:text-[0.86rem] tw:[&.is-table_textarea]:[font-family:'JetBrains_Mono',_'Fira_Code',_monospace] tw:[&.is-table_textarea]:text-[0.86rem] is-${block.type} ${isActive ? 'is-active' : 'is-preview'}`}
+                    >
+                      {proposal && proposal.blockId === block.id ? (
+                        <div className="lesson-block-proposal tw:grid">
+                          <div className="lesson-block-proposal-head tw:flex tw:items-center tw:justify-between tw:gap-[12px] tw:p-[12px_14px] tw:[border-bottom:1px_solid_rgba(var(--accent-rgb),_0.2)] tw:[background:rgba(var(--accent-soft-rgb),_0.08)]">
+                            <span className="tw:text-(--ink-accent) tw:text-[0.76rem] tw:font-[800] tw:tracking-[0.05em] tw:uppercase">
+                              Предложено ИИ
+                            </span>
+                            <div className="lesson-block-proposal-actions tw:flex tw:gap-[8px] tw:[&_.btn]:p-[7px_14px] tw:[&_.btn]:text-[0.8rem]">
                               <button
                                 type="button"
-                                className={`tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.34)] tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border-width:1px] tw:[.lesson-editor-block-head_&.is-active]:border-[rgba(var(--accent-rgb),_0.72)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[.lesson-editor-block-head_&.is-active]:text-(--heading) tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:disabled:cursor-not-allowed tw:max-760:flex-[1_1_auto] tw:disabled:opacity-[0.45] tw:[.lesson-editor-block-head_&.is-active]:[background:rgba(var(--accent-rgb),_0.2)] ${isAiOpen ? 'is-active' : ''}`}
-                                onClick={() => setIsAiOpen((open) => !open)}
+                                className="btn btn-solid tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[7px_14px] tw:border-solid tw:border-(--cta) tw:font-[700] tw:tracking-[0.01em] tw:text-(--text-solid) tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:var(--cta)] tw:[&&]:text-[0.96rem] tw:hover:[transform:translateY(-1px)]"
+                                onClick={applyProposal}
                               >
-                                ИИ-редактор
+                                Применить
                               </button>
-                            )}
-                            <button
-                              className="tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:disabled:cursor-not-allowed tw:max-760:flex-[1_1_auto] tw:disabled:opacity-[0.45]"
-                              type="button"
-                              onClick={() => setActiveBlockId('')}
-                            >
-                              Готово
-                            </button>
-                            <button
-                              className="tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:disabled:cursor-not-allowed tw:max-760:flex-[1_1_auto] tw:disabled:opacity-[0.45]"
-                              type="button"
-                              onClick={() => setBlockToDelete(block)}
-                            >
-                              Удалить
-                            </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[7px_14px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:[&&]:text-[0.96rem] tw:hover:[transform:translateY(-1px)]"
+                                onClick={rejectProposal}
+                              >
+                                Не применять
+                              </button>
+                            </div>
                           </div>
+                          <ContentBlocks
+                            blocks={[{ ...proposal.block }]}
+                            lessonId={lesson.id}
+                            documentTitle={lesson.title}
+                            ownerUserId={currentUserId}
+                            startIndex={index}
+                          />
                         </div>
-                        <div className="lesson-block-fields tw:grid tw:grid-cols-[repeat(2,_minmax(0,_1fr))] tw:gap-[12px] tw:p-[14px]">
-                          {renderBlockFields(block)}
-                        </div>
-                      </>
-                    ) : (
-                      <div
-                        className="lesson-editor-block-select tw:w-[100%] tw:min-w-[0] tw:text-[inherit] tw:p-[14px] tw:text-left tw:cursor-pointer tw:[border:0] tw:[background:transparent] tw:[outline:none] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]"
-                        onClick={() => selectBlock(block.id)}
-                        role="button"
-                        tabIndex={0}
-                        aria-label={`Редактировать блок ${index + 1}: ${getBlockTitle(block)}`}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            selectBlock(block.id);
-                          }
-                        }}
-                      >
-                        <div className="lesson-editor-preview-head tw:grid tw:gap-[3px] tw:mb-[10px] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
-                          <span className="tw:text-(--muted) tw:text-[0.72rem] tw:font-[800] tw:tracking-[0.07em] tw:uppercase tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
-                            {blockTypes.find((type) => type.id === block.type)
-                              ?.label || 'Блок'}
-                          </span>
-                          <strong className="tw:text-(--heading) tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]">
-                            {getBlockTitle(block)}
-                          </strong>
-                        </div>
-                        <div className="lesson-markdown tw:mt-[18px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.38)] tw:rounded-[18px] tw:p-[clamp(20px,_2.6vw,_32px)] tw:w-[100%] tw:min-w-[0] tw:max-w-[100%] tw:overflow-x-clip tw:overflow-y-visible tw:[border-width:1px] tw:[background:linear-gradient(145deg,_rgba(255,_255,_255,_0.35),_rgba(255,_255,_255,_0.12))] tw:dark:[background:linear-gradient(145deg,_rgba(255,_255,_255,_0.07),_rgba(255,_255,_255,_0.025))] tw:dark:[box-shadow:none] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px] tw:[.lesson-editor-block-select_&_>_:first-child]:mt-[0] tw:[.lesson-editor-block-select_&_>_:last-child]:mb-[0] tw:[&_>_:first-child]:mt-[0] tw:[&_>_:last-child]:mb-[0] tw:[&_p]:max-w-[100%] tw:[&_p]:text-(--muted) tw:[&_p]:leading-[1.5] tw:[&_p]:wrap-anywhere tw:dark:[.page_&_p]:text-[#e9decb] tw:[.page.is-inner-page_&_p]:text-(--text) tw:[.page.is-inner-page_&_p]:text-[clamp(1rem,_1.15vw,_1.08rem)] tw:[.page.is-inner-page_&_p]:leading-[1.82] tw:[.page.is-inner-page_&_p]:tracking-[0.014em] tw:[.page.is-inner-page_&_p]:m-[0_0_18px] tw:[.generated-course-learning-grid_&_pre]:[border:1px_solid_rgba(255,_255,_255,_0.14)] tw:[.generated-course-learning-grid_&_pre]:[background:#0b1020] tw:[.generated-course-learning-grid_&_pre]:text-[#f8fafc] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:border-[rgba(247,_220,_168,_0.28)] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:[background:#050816] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:text-[#f8fafc] tw:[&_pre]:m-[10px_0] tw:[&_pre]:p-[12px] tw:[&_pre]:rounded-[12px] tw:[&_pre]:[background:rgba(0,_0,_0,_0.08)] tw:[&_pre]:overflow-x-auto tw:dark:[.page_&_pre]:[background:rgba(10,_10,_10,_0.72)] tw:dark:[.page_&_pre]:[border:1px_solid_rgba(var(--accent-rgb),_0.32)] tw:dark:[.page_&_pre]:text-[#f2e7d4] tw:[.page.is-inner-page_&_pre]:w-[100%] tw:[.page.is-inner-page_&_pre]:max-w-[100%] tw:[.page.is-inner-page_&_pre]:m-[24px_0] tw:[.page.is-inner-page_&_pre]:p-[20px] tw:[.page.is-inner-page_&_pre]:[border:1px_solid_rgba(91,_111,_138,_0.44)] tw:[.page.is-inner-page_&_pre]:rounded-[14px] tw:[.page.is-inner-page_&_pre]:[background:#202631] tw:[.page.is-inner-page_&_pre]:text-[#d8dee9] tw:[.page.is-inner-page_&_pre]:[box-shadow:0_14px_32px_rgba(31,_38,_49,_0.16),_inset_0_1px_0_rgba(255,_255,_255,_0.05)] tw:[.page.is-inner-page_&_pre]:overflow-x-auto tw:[.page.is-inner-page_&_pre]:overflow-y-hidden tw:[.page.is-inner-page_&_pre]:[overscroll-behavior-inline:contain] tw:[.page.is-inner-page_&_pre]:[tab-size:4] tw:[&_h2]:m-[0_0_10px] tw:[&_h2]:[font-family:'Inter',_sans-serif] tw:[&_h2]:text-[0.98rem] tw:[&_h2]:text-(--heading) tw:[.page.is-inner-page_&_h2]:[font-family:'Inter',_sans-serif] tw:[.page.is-inner-page_&_h2]:m-[34px_0_16px] tw:[.page.is-inner-page_&_h2]:text-(--heading) tw:[.page.is-inner-page_&_h2]:text-[clamp(1.3rem,_2vw,_1.65rem)] tw:[.page.is-inner-page_&_h2]:leading-[1.38] tw:[.page.is-inner-page_&_ul]:m-[14px_0_22px] tw:[.page.is-inner-page_&_ul]:pl-[28px] tw:[&_li]:max-w-[100%] tw:[&_li]:text-(--muted) tw:[&_li]:leading-[1.5] tw:[&_li]:wrap-anywhere tw:dark:[.page_&_li]:text-[#e9decb] tw:[.page.is-inner-page_&_li]:text-(--text) tw:[.page.is-inner-page_&_li]:text-[clamp(1rem,_1.15vw,_1.08rem)] tw:[.page.is-inner-page_&_li]:leading-[1.82] tw:[.page.is-inner-page_&_li]:tracking-[0.014em] tw:[.page.is-inner-page_&_li]:pl-[5px] tw:[.page.is-inner-page_&_li::marker]:text-(--info-text) tw:[.page.is-inner-page_&_li::marker]:font-[800] tw:[&_h3]:m-[0_0_10px] tw:[&_h3]:[font-family:'Inter',_sans-serif] tw:[&_h3]:text-[0.98rem] tw:[&_h3]:text-(--heading) tw:[&_:not(pre)_>_code]:rounded-[7px] tw:[&_:not(pre)_>_code]:[background:rgba(var(--accent-rgb),_0.14)] tw:[&_:not(pre)_>_code]:p-[2px_5px] tw:[&_:not(pre)_>_code]:text-(--ink-accent) tw:[&_:not(pre)_>_code]:whitespace-normal tw:[&_:not(pre)_>_code]:wrap-anywhere tw:dark:[.page_&_td]:text-[#e9decb] tw:dark:[.page_&_:not(pre)_>_code]:[background:rgba(255,_255,_255,_0.09)] tw:dark:[.page_&_:not(pre)_>_code]:text-[#f7dca8] tw:[&_table]:w-[100%] tw:[&_table]:[border-collapse:collapse] tw:[&_table]:m-[12px_0] tw:[&_th]:[border:1px_solid_rgba(var(--accent-rgb),_0.36)] tw:[&_th]:p-[8px_10px] tw:[&_th]:text-left tw:[&_th]:text-[0.86rem] tw:[&_th]:text-(--text) tw:[&_td]:[border:1px_solid_rgba(var(--accent-rgb),_0.36)] tw:[&_td]:p-[8px_10px] tw:[&_td]:text-left tw:[&_td]:text-[0.86rem] tw:[&_td]:text-(--text) tw:[&_th]:[background:rgba(var(--accent-rgb),_0.12)] tw:dark:[.page_&_table]:[background:rgba(12,_12,_12,_0.42)] tw:dark:[.page_&_th]:border-[rgba(var(--accent-rgb),_0.5)] tw:dark:[.page_&_td]:border-[rgba(var(--accent-rgb),_0.5)] tw:dark:[.page_&_th]:[background:rgba(var(--accent-rgb),_0.22)] tw:dark:[.page_&_th]:text-[#fff2df] tw:[&_a]:text-(--ink-accent) tw:[&_a]:font-[700] tw:[&_img]:block tw:[&_img]:max-w-[100%] tw:[&_img]:h-[auto] tw:[&_img]:m-[12px_0] tw:[&_img]:[border:1px_solid_rgba(var(--accent-rgb),_0.28)] tw:[&_img]:rounded-[12px] tw:[&_img]:[background:rgba(255,_255,_255,_0.34)] tw:[.content-preview-image-trigger_&_img]:m-[0] tw:dark:[.page_&_img]:border-[rgba(var(--accent-rgb),_0.46)] tw:dark:[.page_&_img]:[background:rgba(255,_255,_255,_0.08)] tw:[.page.is-inner-page_&_h3]:[font-family:'Inter',_sans-serif] tw:[.page.is-inner-page_&_h4]:[font-family:'Inter',_sans-serif] tw:[.page.is-inner-page_&_h3]:m-[28px_0_13px] tw:[.page.is-inner-page_&_h3]:text-(--ink-accent) tw:[.page.is-inner-page_&_h3]:text-[clamp(1.08rem,_1.5vw,_1.28rem)] tw:[.page.is-inner-page_&_h3]:leading-[1.45] tw:[.page.is-inner-page_&_h4]:m-[24px_0_11px] tw:[.page.is-inner-page_&_h4]:text-(--info-text) tw:[.page.is-inner-page_&_h4]:text-[1.04rem] tw:[.page.is-inner-page_&_h4]:leading-[1.48] tw:[.page.is-inner-page_&_ol]:m-[14px_0_22px] tw:[.page.is-inner-page_&_ol]:pl-[28px] tw:[.page.is-inner-page_&_li_+_li]:mt-[8px] tw:[.page.is-inner-page_&_em]:text-(--info-text) tw:[.page.is-inner-page_&_a]:text-[#456fa8] tw:[.page.is-inner-page_&_a]:[text-decoration-thickness:1.5px] tw:[.page.is-inner-page_&_a]:[text-underline-offset:3px] tw:[.page.is-inner-page_&_blockquote]:m-[22px_0] tw:[.page.is-inner-page_&_blockquote]:[border-left:4px_solid_#c98245] tw:[.page.is-inner-page_&_blockquote]:rounded-[0_12px_12px_0] tw:[.page.is-inner-page_&_blockquote]:[background:rgba(201,_130,_69,_0.11)] tw:[.page.is-inner-page_&_blockquote]:p-[14px_18px] tw:[.page.is-inner-page_&_blockquote_p]:m-[0] tw:[.page.is-inner-page_&_blockquote_p]:text-[#79502f] tw:[.page.is-inner-page_&_blockquote_strong]:text-[#9a5f2d] tw:[.page.is-inner-page_&_hr]:h-[1px] tw:[.page.is-inner-page_&_hr]:m-[30px_0] tw:[.page.is-inner-page_&_hr]:[border:0] tw:[.page.is-inner-page_&_hr]:[background:linear-gradient(_90deg,_transparent,_rgba(var(--accent-rgb),_0.7),_transparent_)] tw:[.page.is-inner-page_&_table]:w-[100%] tw:[.page.is-inner-page_&_table]:max-w-[100%] tw:[.page.is-inner-page_&_table]:m-[22px_0] tw:[.page.is-inner-page_&_table]:[border-collapse:separate] tw:[.page.is-inner-page_&_table]:[border-spacing:0] tw:[.page.is-inner-page_&_table]:[table-layout:fixed] tw:[.page.is-inner-page_&_th]:p-[12px_14px] tw:[.page.is-inner-page_&_th]:text-[0.96rem] tw:[.page.is-inner-page_&_th]:leading-[1.58] tw:[.page.is-inner-page_&_th]:wrap-anywhere tw:[.page.is-inner-page_&_th]:[word-break:normal] tw:[.page.is-inner-page_&_td]:p-[12px_14px] tw:[.page.is-inner-page_&_td]:text-[0.96rem] tw:[.page.is-inner-page_&_td]:leading-[1.58] tw:[.page.is-inner-page_&_td]:wrap-anywhere tw:[.page.is-inner-page_&_td]:[word-break:normal] tw:[.page.is-inner-page_&_th]:text-(--ink-accent) tw:[.page.is-inner-page_&_th]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[.page.is-inner-page_&_h3]:text-[#e5c07b] tw:dark:[.page.is-inner-page_&_h4]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_em]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_a]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_blockquote_p]:text-[#e5c5a7] tw:dark:[.page.is-inner-page_&_blockquote]:[border-left-color:#d0935f] tw:dark:[.page.is-inner-page_&_blockquote]:[background:rgba(208,_147,_95,_0.12)] tw:dark:[.page.is-inner-page_&_blockquote_strong]:text-[#e0a66c] tw:dark:[.page.is-inner-page_&&&_pre]:border-[rgba(143,_155,_170,_0.3)] tw:dark:[.page.is-inner-page_&&&_pre]:[background:#171c24]">
-                          {block.content_type === 'image' ? (
-                            block.image_id ? (
-                              <img
-                                className="lesson-image-block-preview-img tw:block tw:max-w-[100%] tw:max-h-[360px] tw:rounded-[14px] tw:object-contain tw:[background:rgba(var(--accent-rgb),_0.06)]"
-                                src={getMediaUrl(
-                                  currentUserId,
-                                  MEDIA_FOLDERS.COURSE_IMAGES,
-                                  block.image_id,
-                                )}
-                                alt="Изображение блока"
-                              />
-                            ) : (
-                              'Блок пока пуст.'
+                      ) : isActive ? (
+                        <>
+                          <div className="lesson-editor-block-head tw:p-[12px_14px] tw:flex tw:justify-between tw:gap-[10px] tw:items-center tw:max-760:items-stretch tw:[border-bottom:1px_solid_rgba(var(--accent-rgb),_0.2)] tw:[background:rgba(var(--accent-rgb),_0.06)] tw:max-760:grid-cols-[1fr] tw:dark:[border-bottom-color:rgba(var(--accent-rgb),_0.32)] tw:dark:[background:rgba(var(--accent-rgb),_0.12)] tw:[&_div]:flex tw:[&_div]:flex-wrap tw:[&_div]:gap-[6px] tw:[&_select]:min-w-[150px] tw:[&_select]:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[&_select]:rounded-[10px] tw:[&_select]:[background:rgba(var(--accent-rgb),_0.08)] tw:[&_select]:text-(--text) tw:[&_select]:p-[7px_9px] tw:[&_select]:[font-style:inherit] tw:[&_select]:[font-variant:inherit] tw:[&_select]:[font-weight:inherit] tw:[&_select]:[font-stretch:inherit] tw:[&_select]:leading-[inherit] tw:[&_select]:[font-family:inherit] tw:[&_select]:text-[0.82rem] tw:dark:[.page_&_select]:text-(--heading) tw:dark:[.page_&_select]:[background:rgba(24,_24,_24,_0.74)] tw:dark:[.page_&_select]:border-[rgba(var(--accent-rgb),_0.5)]">
+                            <strong>{getBlockTitle(block)}</strong>
+                            <div className="tw:flex tw:flex-wrap tw:gap-[6px]">
+                              <button
+                                className="tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:max-760:flex-[1_1_auto] tw:[.lesson-editor-block-head_&:disabled]:cursor-not-allowed tw:[.lesson-editor-block-head_&:disabled]:opacity-[0.45]"
+                                type="button"
+                                onClick={() => moveBlock(block.id, -1)}
+                                disabled={index === 0}
+                              >
+                                Выше
+                              </button>
+                              <button
+                                className="tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:max-760:flex-[1_1_auto] tw:[.lesson-editor-block-head_&:disabled]:cursor-not-allowed tw:[.lesson-editor-block-head_&:disabled]:opacity-[0.45]"
+                                type="button"
+                                onClick={() => moveBlock(block.id, 1)}
+                                disabled={index === blocks.length - 1}
+                              >
+                                Ниже
+                              </button>
+                              {canUseAiEditor && (
+                                <button
+                                  type="button"
+                                  className={`tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.34)] tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border-width:1px] tw:[.lesson-editor-block-head_&.is-active]:border-[rgba(var(--accent-rgb),_0.72)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[.lesson-editor-block-head_&.is-active]:text-(--heading) tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:disabled:cursor-not-allowed tw:max-760:flex-[1_1_auto] tw:disabled:opacity-[0.45] tw:[.lesson-editor-block-head_&.is-active]:[background:rgba(var(--accent-rgb),_0.2)] ${isAiOpen ? 'is-active' : ''}`}
+                                  onClick={() => setIsAiOpen((open) => !open)}
+                                >
+                                  ИИ-редактор
+                                </button>
+                              )}
+                              <button
+                                className="tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:disabled:cursor-not-allowed tw:max-760:flex-[1_1_auto] tw:disabled:opacity-[0.45]"
+                                type="button"
+                                onClick={() => setActiveBlockId('')}
+                              >
+                                Готово
+                              </button>
+                              <button
+                                className="tw:rounded-[999px] tw:text-(--ink-accent) tw:p-[6px_9px] tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:cursor-pointer tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:disabled:cursor-not-allowed tw:max-760:flex-[1_1_auto] tw:disabled:opacity-[0.45]"
+                                type="button"
+                                onClick={() => setBlockToDelete(block)}
+                              >
+                                Удалить
+                              </button>
+                            </div>
+                          </div>
+                          <div className="lesson-block-fields tw:grid tw:grid-cols-[repeat(2,_minmax(0,_1fr))] tw:gap-[12px] tw:p-[14px]">
+                            {renderBlockFields(block)}
+                          </div>
+                        </>
+                      ) : (
+                        <div
+                          className="lesson-editor-block-select tw:w-[100%] tw:min-w-[0] tw:text-[inherit] tw:p-[14px] tw:text-left tw:cursor-pointer tw:[border:0] tw:[background:transparent] tw:[outline:none] tw:[.page_.dnd-builder_&:focus-visible]:[outline:2px_solid_var(--dnd-focus)] tw:[.page_.dnd-builder_&:focus-visible]:[outline-offset:2px]"
+                          onClick={(event) => {
+                            if (
+                              event?.target &&
+                              (event.target as HTMLElement).closest?.(
+                                'a,button,summary,input,video',
+                              )
                             )
-                          ) : (
-                            <ReactMarkdown
-                              remarkPlugins={[remarkGfm]}
-                              components={markdownComponents}
-                              urlTransform={safeMarkdownUrl}
-                            >
-                              {blockToMarkdown(block) || 'Блок пока пуст.'}
-                            </ReactMarkdown>
-                          )}
+                              return;
+                            selectBlock(block.id);
+                          }}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Редактировать блок ${index + 1}: ${getBlockTitle(block)}`}
+                          onKeyDown={(event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              selectBlock(block.id);
+                            }
+                          }}
+                        >
+                          <ContentBlocks
+                            blocks={[{ ...block }]}
+                            startIndex={index}
+                            lessonId={lesson.id}
+                            documentTitle={lesson.title}
+                            ownerUserId={currentUserId}
+                          />
                         </div>
-                      </div>
-                    )}
-                  </article>
-                  {!floatingAiEditor &&
-                    isActive &&
-                    isAiOpen &&
-                    canUseAiEditor &&
-                    renderAiEditor(block)}
-                </div>
-                {showInsertControls === true &&
-                  blocks.length < MAX_CONTENT_BLOCKS &&
-                  renderInsertControl(index + 1)}
-              </Fragment>
-            );
-          })}
-          {showInsertControls === 'after-last' &&
-            blocks.length < MAX_CONTENT_BLOCKS &&
-            renderInsertControl(blocks.length)}
+                      )}
+                    </article>
+                    {!floatingAiEditor &&
+                      isActive &&
+                      isAiOpen &&
+                      canUseAiEditor &&
+                      renderAiEditor(block)}
+                  </div>
+                  {showInsertControls === true &&
+                    blocks.length < MAX_CONTENT_BLOCKS &&
+                    renderInsertControl(index + 1)}
+                </Fragment>
+              );
+            })}
+            {showInsertControls === 'after-last' &&
+              blocks.length < MAX_CONTENT_BLOCKS &&
+              renderInsertControl(blocks.length)}
+          </div>
         </div>
-      </div>
-      {floatingAiEditor && (
+      )}
+      {floatingAiEditor && !previewOnly && (
         <AiChatPanel
           mountTo={aiPanelHost}
           open={

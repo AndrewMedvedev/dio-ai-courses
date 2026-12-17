@@ -114,7 +114,11 @@ export {
   formatModulesCount,
   useCoursesModulesCount,
 } from './model/use-courses-modules-count';
-export { ContentBlocks, type ContentBlocksProps } from './ui/ContentBlocks';
+export {
+  LessonTheoryTitle,
+  ContentBlocks,
+  type ContentBlocksProps,
+} from './ui/ContentBlocks';
 export { ContentBlockSources } from './ui/ContentBlockSources';
 export {
   hasSources,

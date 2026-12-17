@@ -371,6 +371,7 @@ export function DragAndDropCoursePage() {
         >
           {draftPreview && (
             <ContentBlocks
+              documentTitle={draftPreview.title}
               blocks={getLessonBlocks(draftPreview)}
               ownerUserId={ownerUserId}
             />

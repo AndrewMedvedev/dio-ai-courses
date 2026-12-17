@@ -13,6 +13,7 @@ import { EmailRowsField, useEmailRows } from '@/features/invite';
 import { PageLoadBoundary } from '@/app/router';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { apiFetch, attachmentsApi, requestJson } from '@/shared/api';
+import { createRenderCandidates } from '@/shared/ui/mermaid-diagram';
 import { getMediaUrl, MEDIA_FOLDERS } from '@/shared/lib/media';
 import { fetchModelsPage } from '@/entities/ai-model';
 import {
@@ -1220,6 +1221,180 @@ void test('Quick Start resumes unfinished creator answers and clears its start m
 });
 
 const editorCourse = 'editor-course';
+
+void test('sequence notes retry with escaped semicolons without changing valid syntax', () => {
+  const source = [
+    'sequenceDiagram',
+    'A->>B: Ping',
+    'note over A,B: первая часть; вторая часть',
+    'Note left of B: #quot;текст#quot; #59; ещё; конец',
+    'Note right of A: готово;',
+  ].join('\n');
+  const [first, retry] = createRenderCandidates(source);
+  assert.ok(first.includes('первая часть; вторая часть'));
+  assert.equal(
+    retry,
+    first
+      .replace('часть; вторая', 'часть#59; вторая')
+      .replace('ещё; конец', 'ещё#59; конец'),
+  );
+  assert.deepEqual(createRenderCandidates(retry), [retry]);
+  assert.equal(
+    createRenderCandidates('sequenceDiagram\nA->>B: Ping;B-->>A: Pong').length,
+    1,
+  );
+});
+
+void test('lesson layout recognizes structured Markdown without course-specific titles', async () => {
+  const renderer = await render(
+    <ContentBlocks
+      blocks={[
+        {
+          content_type: 'text',
+          md_content: [
+            '## Другой заголовок',
+            '',
+            '1. Выберите файл',
+            '2. Откройте **таблицу**',
+            '',
+            '## Справочник',
+            '',
+            '### Число',
+            '',
+            'Значение для расчётов.',
+            '',
+            '### Строка',
+            '',
+            'Последовательность символов.',
+            '',
+            '## Задачи',
+            '',
+            '4. Ссылка на [пример](https://example.com)',
+            '5. Сравнение',
+            '',
+            '- **Ввод** — данные',
+            '- **Вывод** — результат',
+            '',
+            'Ввод → **Расчёт** → Ответ',
+            '',
+            '1. принимает заявку;',
+            '2. выполняет операцию — вычисляет сумму;',
+            '3. возвращает ответ.',
+            '',
+            '## Свойства',
+            '',
+            '1. показатель;',
+            '2. единица измерения.',
+          ].join('\n'),
+        },
+      ]}
+    />,
+  );
+  try {
+    assert.equal(
+      renderer.root.findAllByProps({ className: 'lesson-flow-step' }).length,
+      8,
+    );
+    assert.equal(
+      renderer.root.findAllByProps({ className: 'lesson-reading-row' }).length,
+      9,
+    );
+    assert.ok(
+      renderer.root
+        .findAllByProps({ className: 'lesson-reading-row-number' })
+        .some((node) => node.children.includes('04')),
+    );
+    assert.equal(renderer.root.findAllByType('a').length, 1);
+  } finally {
+    await unmount(renderer);
+  }
+});
+
+void test('ordinary sections, separators and quoted flows share the lesson layout', async () => {
+  const renderer = await render(
+    <ContentBlocks
+      blocks={[
+        {
+          content_type: 'text',
+          md_content: [
+            '## Первый раздел',
+            '',
+            'Кратко.',
+            '',
+            'Пояснение.',
+            '',
+            '---',
+            '',
+            '## Второй раздел',
+            '',
+            '> **А → Б → В**',
+            '',
+            '### Подраздел',
+            '',
+            'Основное.',
+            '',
+            '- Деталь',
+            '',
+            '---',
+            '',
+            '### Другой пункт',
+            '',
+            'Одна строка.',
+          ].join('\n'),
+        },
+      ]}
+    />,
+  );
+  try {
+    assert.equal(
+      renderer.root.findAllByProps({ className: 'lesson-flow-step' }).length,
+      3,
+    );
+    assert.equal(renderer.root.findAllByType('details').length, 0);
+    assert.equal(renderer.root.findAllByType('summary').length, 0);
+    assert.ok(
+      renderer.root
+        .findAllByType('p')
+        .some((node) => node.children.includes('Пояснение.')),
+    );
+    assert.ok(
+      renderer.root
+        .findAllByProps({ className: 'lesson-reading-row-body' })
+        .some((node) => node.children.includes('Деталь')),
+    );
+    assert.equal(
+      renderer.root.findAllByProps({ className: 'lesson-reading-row-title' })
+        .length,
+      3,
+    );
+  } finally {
+    await unmount(renderer);
+  }
+});
+
+void test('lesson formulas render loose TeX rows between display equations', async () => {
+  const formula = [
+    String.raw`\[i=p(N+1)\]`,
+    String.raw`\text{Если }1\le i\le N\text{, то }\\`,
+    String.raw`\sum_{i=1}^{10} x_i=3120\\`,
+    String.raw`\[p_{95}=2000\ \text{ms}\]`,
+  ].join('\n');
+  const renderer = await render(
+    <ContentBlocks blocks={[{ content_type: 'math_formula', formula }]} />,
+  );
+  try {
+    assert.equal(
+      renderer.root.findAllByProps({ className: 'katex-display' }).length,
+      4,
+    );
+    assert.equal(
+      renderer.root.findAllByProps({ className: 'katex-error' }).length,
+      0,
+    );
+  } finally {
+    await unmount(renderer);
+  }
+});
 
 void test('lesson formulas render multiple LaTeX expressions and retain Markdown explanations', async () => {
   const formula = [

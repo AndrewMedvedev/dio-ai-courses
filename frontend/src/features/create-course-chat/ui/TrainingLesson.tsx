@@ -7,6 +7,7 @@ import {
   CollapsedCourseContents,
   CourseNavigationTree,
   LessonBasicInfo,
+  LessonTheoryTitle,
 } from '@/entities/course';
 import { useUiLayoutStore } from '@/shared/lib/ui-layout';
 import { ChatButton } from '@/shared/ui/ai-chat';
@@ -191,6 +192,7 @@ export function TrainingLesson({
           <CollapsedCourseContents onExpand={() => setCollapsed(false)} />
         ) : (
           <CourseNavigationTree
+            compact
             lessonTabScope={scope}
             selectedCourse={course}
             selectedBlock={block}
@@ -210,26 +212,30 @@ export function TrainingLesson({
           />
         )}
         <article className="training-lesson-content tw:min-w-0 tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:p-[28px] tw:max-760:p-[20px] tw:[&_h2]:[font-family:Inter,sans-serif] tw:[&_h3]:[font-family:Inter,sans-serif]">
-          <LessonBasicInfo
-            compact
-            lesson={{
-              ...lesson,
-              order: block.lessons.indexOf(lesson),
-              estimated_time_minutes: 12,
-            }}
-            level="Начальный"
-          />
+          {activeTab === 'theory' ? (
+            <LessonTheoryTitle title={lesson.title} />
+          ) : (
+            <LessonBasicInfo
+              compact
+              lesson={{
+                ...lesson,
+                order: block.lessons.indexOf(lesson),
+                estimated_time_minutes: 12,
+              }}
+              level="Начальный"
+            />
+          )}
           {activeTab === 'theory' ? (
             <>
               <ContentBlocks
-                presentation="document"
+                documentTitle={lesson.title}
                 blocks={[
                   {
                     content_type: 'text',
                     md_content:
                       selected === 'training-lesson-2'
                         ? theory
-                        : `## ${lesson.title}\n\nВы открыли другой урок из дерева. В рабочем курсе здесь будет его материал. В пробном примере теория, вопросы и практика показаны на уроке «Переменные и типы данных».`,
+                        : `Вы открыли другой урок из дерева. В рабочем курсе здесь будет его материал. В пробном примере теория, вопросы и практика показаны на уроке «Переменные и типы данных».`,
                   },
                 ]}
               />
