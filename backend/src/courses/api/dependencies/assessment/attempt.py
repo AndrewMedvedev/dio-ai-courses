@@ -13,12 +13,10 @@ from fastapi import Depends
 from src.courses.api.dependencies.repos import (
     AssignmentRepoDep,
     AttemptRepoDep,
-    CourseRepoDep,
     CourseVersionRepoDep,
     LessonProgressRepoDep,
     LessonRepoDep,
     MemberRepoDep,
-    ModuleRepoDep,
     UnitRepoDep,
     VersionRepoDep,
 )
@@ -61,22 +59,26 @@ async def require_course_member_for_unit(
     user_id: UUID,
     unit_repo: BasicCourseRepository,
     member_repo: MemberRepository,
-    unit_type: UnitType | None = None,
 ) -> tuple[Member, UUID, UUID]:
     ownership = await unit_repo.read_course_ownership(unit_id)
     if ownership is None:
-        raise NotFoundError
-    course_id, _, unit_version_id = ownership
-    member = await member_repo.read_active_student_for_course(user_id=user_id, course_id=course_id)
-    if member is None or member.course_version_id is None:
-        raise ForbiddenError
+        raise NotFoundError("Assignment unit not found")
+
+    course_id, _, course_version_id = ownership
+
+    member = await member_repo.read_active_student_for_course(
+        user_id=user_id,
+        course_id=course_id,
+    )
+
     if (
-        unit_type is not UnitType.COURSE
-        and unit_version_id is not None
-        and member.course_version_id != unit_version_id
+        member is None
+        or course_version_id is None
+        or member.course_version_id != course_version_id
     ):
         raise ForbiddenError
-    return member, course_id, member.course_version_id
+
+    return member, course_id, course_version_id
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,12 +98,11 @@ async def require_attempt_context(
     unit_repo: UnitRepoDep,
     member_repo: MemberRepoDep,
     lesson_repo: LessonRepoDep,
-    course_repo: CourseRepoDep,
+    program_repo: CourseVersionRepoDep,
     lesson_progress_repo: LessonProgressRepoDep,
 ) -> AttemptContext:
     member, course_id, course_version = await require_course_member_for_unit(
         unit_id=uid,
-        unit_type=unit_type,
         user_id=identity.id,
         unit_repo=unit_repo,
         member_repo=member_repo,
@@ -112,7 +113,7 @@ async def require_attempt_context(
             lesson_id=uid,
             member=member,
             lesson_repo=lesson_repo,
-            course_repo=course_repo,
+            course_version_repo=program_repo,
             progress_repo=lesson_progress_repo,
         )
 
@@ -173,12 +174,11 @@ async def select_assignment_version(
     require_assignment_type_enabled(settings, assignment_type)
 
     pool = await assignment_repo.list_ids_for_unit(
-        context.unit_id,
-        course_id=context.course_id,
-        course_version_id=context.course_version,
+        unit_id=context.unit_id,
         unit_type=context.unit_type,
         assignment_type=assignment_type,
     )
+
     if not pool:
         raise NotFoundError("No published assignments for this unit and course version")
 
@@ -265,16 +265,13 @@ async def start_attempt(
         attempt_id=attempt.id,
         version=MemberVersionResponse.model_validate(version),
     )
-    try:
-        if active_attempt is not None:
-            active_attempt.expire()
-            await attempt_repo.update(active_attempt)
 
-        await attempt_repo.create(attempt)
-        await session.commit()
-    except BaseException:
-        await session.rollback()
-        raise
+    if active_attempt is not None:
+        active_attempt.expire()
+        await attempt_repo.update(active_attempt)
+
+    await attempt_repo.create(attempt)
+    await session.commit()
 
     return response
 
@@ -297,12 +294,9 @@ async def send_for_check(
     version_repo: VersionRepository,
     transaction: EventDispatcher,
     assignment_repo: AssignmentRepository,
-    session: DBSession,
 ) -> None:
-
     member, _, _ = await require_course_member_for_unit(
         unit_id=unit_id,
-        unit_type=unit_type,
         user_id=user_id,
         member_repo=member_repo,
         unit_repo=unit_repo,
@@ -319,8 +313,15 @@ async def send_for_check(
         raise NotFoundError("Assignment for the attempt not found")
     if assignment.unit_id != unit_id or assignment.unit_type is not unit_type:
         raise NotFoundError("Assignment does not belong to the unit specified in the URL.")
-    if assignment.course_version_id != member.course_version_id:
+    ownership = await assignment_repo.read_course_ownership(assignment.id)
+
+    if (
+        ownership is None
+        or ownership[0] != member.course_id
+        or ownership[2] != member.course_version_id
+    ):
         raise ForbiddenError
+
     if attempt.assignment_id != assignment.id:
         raise NotFoundError("Attempt does not belong to the assignment")
 
@@ -337,12 +338,8 @@ async def send_for_check(
         at=current_datetime(),
         due_at=rules.due_at,
     )
-    try:
-        await attempt_repo.update(attempt)
-        await transaction(attempt)
-    except BaseException:
-        await session.rollback()
-        raise
+    await attempt_repo.update(attempt)
+    await transaction(attempt)
     if attempt.status == AttemptStatus.EXPIRED:
         raise InvalidStateError()
 
@@ -355,9 +352,6 @@ async def read_attempt(
     program_repo: CourseVersionRepoDep,
     version_repo: VersionRepoDep,
     member_repo: MemberRepoDep,
-    course_repo: CourseRepoDep,
-    module_repo: ModuleRepoDep,
-    lesson_repo: LessonRepoDep,
 ) -> AttemptResponse:
     attempt = await get_or_raise_not_found(repo.read, attempt_id, AssignmentAttempt)
     if attempt.is_deleted or attempt.id != attempt_id:
@@ -365,35 +359,33 @@ async def read_attempt(
     assignment = await assignment_repo.read(attempt.assignment_id)
     if assignment is None or assignment.is_deleted or assignment.id != attempt.assignment_id:
         raise NotFoundError("Attempt not found")
-    program = await program_repo.read(assignment.course_version_id)
-    version = await version_repo.read_with_assignment_id(assignment.id, attempt.version_id)
+    revision = await version_repo.read_with_assignment_id(assignment.id, attempt.version_id)
+    if revision is None:
+        raise NotFoundError("Assignment version not found")
+    ownership = await assignment_repo.read_course_ownership(assignment.id)
+    if ownership is None or ownership[0] != uid:
+        raise NotFoundError("Attempt not found in the specified course")
+
+    course_id, _, course_version_id = ownership
+
+    program = await program_repo.read_with_course_id(
+        course_id,
+        course_version_id,
+    )
+
     member = await member_repo.read(attempt.member_id)
-    unit_repo = {
-        UnitType.COURSE: course_repo,
-        UnitType.MODULE: module_repo,
-        UnitType.LESSON: lesson_repo,
-    }[assignment.unit_type]
-    ownership = await unit_repo.read_course_ownership(assignment.unit_id)
+
     if (
         program is None
         or program.is_deleted
         or program.status not in {CourseVersionStatus.PUBLISHED, CourseVersionStatus.ARCHIVED}
-        or program.id != assignment.course_version_id
         or program.course_id != uid
-        or version is None
-        or version.is_deleted
-        or version.id != attempt.version_id
-        or version.assignment_id != assignment.id
         or member is None
         or member.is_deleted
         or member.id != attempt.member_id
         or member.role is not MemberRole.STUDENT
         or member.course_id != uid
         or member.course_version_id != program.id
-        or ownership is None
-        or ownership[0] != uid
-        or (assignment.unit_type is UnitType.COURSE and assignment.unit_id != uid)
-        or (assignment.unit_type is not UnitType.COURSE and ownership[2] != program.id)
     ):
         raise NotFoundError("Attempt not found in the specified course")
     return AttemptResponse.model_validate(attempt)
@@ -407,17 +399,9 @@ async def read_my_attempt(
     attempt: GetAttemptDep,
     identity: CurrentIdentity,
     member_repo: MemberRepoDep,
-    assignment_repo: AssignmentRepoDep,
-    program_repo: CourseVersionRepoDep,
 ) -> AttemptResponse:
     member = await member_repo.read_active_student_for_course(user_id=identity.id, course_id=uid)
-    if member is None:
-        raise ForbiddenError
-    if member.id != attempt.member_id:
-        raise ForbiddenError
-    assignment = await assignment_repo.read(attempt.assignment_id)
-    program = None if assignment is None else await program_repo.read(assignment.course_version_id)
-    if program is None or member.course_version_id != program.id:
+    if member is None or member.id != attempt.member_id:
         raise ForbiddenError
     return attempt
 
@@ -437,7 +421,6 @@ async def read_my_unit_attempts(
 ) -> Page[MyAttemptHistory]:
     member, course_id, _ = await require_course_member_for_unit(
         unit_id=uid,
-        unit_type=unit_type,
         user_id=identity.id,
         unit_repo=unit_repo,
         member_repo=member_repo,

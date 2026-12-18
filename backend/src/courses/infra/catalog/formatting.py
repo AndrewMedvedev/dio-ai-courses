@@ -1,29 +1,6 @@
 from src.courses.application.catalog.dtos import AnyContentBlock
 from src.courses.domain.catalog.entities import Lesson
 from src.courses.domain.catalog.enums import ContentType
-from src.courses.domain.catalog.vo import AnyAssignment, AssignmentType
-
-
-def get_assignment_context(assignment: AnyAssignment) -> str:
-    assignment_type_map = {
-        AssignmentType.FILE_UPLOAD: "Задание с загрузкой файла",
-        AssignmentType.GITHUB: "Задание на платформе GitHub",
-    }
-    context = (
-        f"## Практическое задание: '{assignment.title}'\n"
-        f"**{assignment_type_map[assignment.assignment_type]}**\n\n"
-    )
-    match assignment.assignment_type:
-        case AssignmentType.FILE_UPLOAD:
-            context += (
-                "### Постановка задачи\n"
-                f"{assignment.description}\n\n"
-                "### Инструкция по оформлению\n"
-                f"{assignment.submission_instructions}\n\n"  # type: ignore
-            )
-    context += f"### Критерии оценивания{'\n - '.join(assignment.evaluation_criteria)}"
-    context += "\n"
-    return context
 
 
 def get_content_blocks_context(content_blocks: list[AnyContentBlock]) -> str:

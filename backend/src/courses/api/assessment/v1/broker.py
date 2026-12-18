@@ -8,7 +8,6 @@ from src.courses.api.dependencies.assessment.evaluation import register_lesson_p
 from src.courses.api.dependencies.repos import (
     AssignmentRepoDep,
     AttemptRepoDep,
-    CourseRepoDep,
     CourseVersionRepoDep,
     EvaluationRepoDep,
     MemberRepoDep,
@@ -20,6 +19,7 @@ from src.courses.application.assessment.dtos.version import (
     CreateAssignmentContent,
     VersionRules,
 )
+from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO
 from src.courses.application.catalog.enums import AssignmentPolicy
 from src.courses.domain.assessment.entities import Assignment, AssignmentEvaluation
 from src.courses.domain.assessment.enums import EvaluationStatus, ExaminerType
@@ -27,7 +27,9 @@ from src.courses.domain.assessment.events import (
     AttemptReadyForTeacher,
     AttemptSubmitted,
 )
+from src.courses.domain.catalog.enums import CourseVersionStatus
 from src.courses.domain.enrollment.entities import Member
+from src.courses.domain.enrollment.vo import MemberRole
 from src.shared.dependencies import DBSession
 from src.shared.dependencies.database import EventDispatcherDep
 from src.shared.utils.time import current_datetime
@@ -39,7 +41,6 @@ async def _process_attempt_submitted(
     version_repo: VersionRepoDep,
     evaluation_repo: EvaluationRepoDep,
     member_repo: MemberRepoDep,
-    course_repo: CourseRepoDep,
     program_repo: CourseVersionRepoDep,
     transaction: EventDispatcherDep,
     assignment_repo: AssignmentRepoDep,
@@ -61,19 +62,22 @@ async def _process_attempt_submitted(
     if version is None or version.assignment_id != assignment.id:
         raise NotFoundError("Assignment version for submitted attempt not found")
     member = await get_or_raise_not_found(member_repo.read, attempt.member_id, Member)
-    program = await program_repo.read(assignment.course_version_id)
+    ownership = await assignment_repo.read_course_ownership(assignment.id)
     if (
-        member.is_deleted
-        or member.course_version_id is None
-        or assignment.course_version_id != member.course_version_id
-        or program is None
-        or program.id != assignment.course_version_id
-        or program.course_id != member.course_id
+        ownership is None
+        or member.is_deleted
+        or member.role is not MemberRole.STUDENT
+        or ownership[0] != member.course_id
+        or ownership[2] != member.course_version_id
     ):
         raise NotFoundError("Attempt assignment does not belong to the student's pinned program")
-    settings = await course_repo.read_assignment_settings_for_version(assignment.course_version_id)
-    if settings is None:
-        raise NotFoundError("Assignment settings for the attempt program not found")
+    program = await program_repo.read_with_course_id(member.course_id, ownership[2])
+    if program is None or program.status not in {
+        CourseVersionStatus.PUBLISHED,
+        CourseVersionStatus.ARCHIVED,
+    }:
+        raise NotFoundError("Assignment program not available")
+    settings = AssignmentSettingsDTO.model_validate(program.assignment_settings)
     policy = settings.evaluation_policy
 
     if policy == AssignmentPolicy.TEACHER_ONLY:
@@ -139,7 +143,6 @@ async def on_attempt_submitted(
     version_repo: VersionRepoDep,
     evaluation_repo: EvaluationRepoDep,
     member_repo: MemberRepoDep,
-    course_repo: CourseRepoDep,
     program_repo: CourseVersionRepoDep,
     transaction: EventDispatcherDep,
     assignment_repo: AssignmentRepoDep,
@@ -152,7 +155,6 @@ async def on_attempt_submitted(
             version_repo=version_repo,
             evaluation_repo=evaluation_repo,
             member_repo=member_repo,
-            course_repo=course_repo,
             program_repo=program_repo,
             transaction=transaction,
             assignment_repo=assignment_repo,

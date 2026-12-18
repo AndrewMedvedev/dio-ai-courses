@@ -33,7 +33,7 @@ from src.courses.domain.assessment.enums import UnitType
 from src.courses.domain.permissions.assessment import READ_REVIEW
 from src.courses.domain.permissions.courses import READ
 from src.iam.dependencies import CurrentIdentity
-from src.shared.dependencies import DBSession, EventDispatcherDep
+from src.shared.dependencies import EventDispatcherDep
 
 router = APIRouter(
     prefix="/attempts",
@@ -71,7 +71,6 @@ async def submit(
     assignment_repo: AssignmentRepoDep,
     unit_repo: UnitRepoDep,
     transaction: EventDispatcherDep,
-    session: DBSession,
 ) -> None:
     await send_for_check(
         unit_id=uid,
@@ -85,7 +84,6 @@ async def submit(
         version_repo=version_repo,
         assignment_repo=assignment_repo,
         transaction=transaction,
-        session=session,
     )
 
 
@@ -113,6 +111,7 @@ async def get_course_attempts(
 
 @router.get(
     "/{attempt_id}/courses/{uid}",  # noqa: FAST003
+    status_code=status.HTTP_200_OK,
     summary="Получить ответы ученика",
     dependencies=[Depends(check_access(READ_REVIEW, get_course_repo))],
 )
@@ -122,6 +121,7 @@ async def get_attempt(attempt: GetAttemptDep) -> AttemptResponse:
 
 @router.get(
     "/{attempt_id}/my/courses/{uid}",  # noqa: FAST003
+    status_code=status.HTTP_200_OK,
     summary="Получить мои ответы",
     dependencies=[Depends(check_access(READ, get_course_repo))],
 )
@@ -131,6 +131,7 @@ async def get_my_attempt(attempt: GetMyAttemptDep) -> AttemptResponse:
 
 @router.get(
     "/my/unit/{uid}/unit-type/{unit_type}/type/{assignment_type}",  # noqa: FAST003
+    status_code=status.HTTP_200_OK,
     summary="Получить мои попытки по заданиям раздела",
     dependencies=[Depends(check_access(READ, get_unit_repo))],
 )

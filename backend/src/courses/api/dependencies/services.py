@@ -13,6 +13,7 @@ from src.courses.api.dependencies.repos import (
     InvitationRepoDep,
     MemberRepoDep,
 )
+from src.courses.application.catalog.repos.basic import BasicCourseRepository
 from src.courses.application.enrollment.repos import IAMRepository, OrganizationRepository
 from src.courses.application.enrollment.services import InvitationService
 from src.courses.application.learning.repos import ProgressRepository
@@ -71,6 +72,13 @@ async def get_progress[ProgressT: Entity](
     if progress is None:
         raise NotFoundError("Progress was not found")
     return progress
+
+
+async def get_basic_info(repo: BasicCourseRepository, uid: UUID):
+    result = await repo.get_by_id_basic_info(uid)
+    if result is None:
+        raise NotFoundError
+    return result
 
 
 async def get_identity_id(identity: CurrentIdentity) -> str:

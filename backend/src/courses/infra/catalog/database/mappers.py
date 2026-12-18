@@ -4,7 +4,7 @@ from ddf.infra.database.sqlalchemy.data_mapper import DataMapper
 
 from src.courses.application.catalog.dtos.basic import (
     BasicInfoDTO,
-    CourseBasicInfoDTO,
+    CourseVersionBasicInfoDTO,
     LessonBasicInfoDTO,
     ModuleBasicInfoDTO,
 )
@@ -111,12 +111,12 @@ class CourseMapper(DataMapper[Course, CourseOrm]):
             id=model.id,
             created_at=model.created_at,
             updated_at=model.updated_at,
+            deleted_at=model.deleted_at,
             popularity=model.popularity,
             creator_id=model.creator_id,
             organization_id=model.organization_id,
             visibility=CourseVisibility(model.visibility),
             enrollment_mode=CourseEnrollmentMode(model.enrollment_mode),
-            archived_at=model.archived_at,
             published_version_id=model.published_version_id,
         )
 
@@ -126,12 +126,12 @@ class CourseMapper(DataMapper[Course, CourseOrm]):
             id=entity.id,
             created_at=entity.created_at,
             updated_at=entity.updated_at,
+            deleted_at=entity.deleted_at,
             popularity=entity.popularity,
             creator_id=entity.creator_id,
             organization_id=entity.organization_id,
             visibility=entity.visibility.value,
             enrollment_mode=entity.enrollment_mode.value,
-            archived_at=entity.archived_at,
             published_version_id=entity.published_version_id,
         )
 
@@ -150,13 +150,12 @@ class CourseVersionMapper(DataMapper[CourseVersion, CourseVersionOrm]):
             description=model.description,
             difficulty=DifficultyLevel(model.difficulty),
             tags=model.tags,
-            image_url=model.image_url,
+            image_id=model.image_id,
             learning_objectives=model.learning_objectives,
             course_settings=model.course_settings,
             assignment_settings=model.assignment_settings,
             status=CourseVersionStatus(model.status),
             changelog=model.changelog,
-            published_at=model.published_at,
         )
 
     @staticmethod
@@ -172,27 +171,29 @@ class CourseVersionMapper(DataMapper[CourseVersion, CourseVersionOrm]):
             description=entity.description,
             difficulty=entity.difficulty.value,
             tags=entity.tags,
-            image_url=entity.image_url,
+            image_id=entity.image_id,
             learning_objectives=entity.learning_objectives,
             course_settings=entity.course_settings,
             assignment_settings=entity.assignment_settings,
             status=entity.status.value,
             changelog=entity.changelog,
-            published_at=entity.published_at,
         )
 
     @staticmethod
-    def basic_info_mapper(row: tuple, modules: list[BasicInfoDTO]) -> CourseBasicInfoDTO:
-        return CourseBasicInfoDTO(
-            id=row.course_id,
+    def basic_info_mapper(
+        row: CourseVersionOrm, modules: list[BasicInfoDTO], assignment_types: list[str]
+    ) -> CourseVersionBasicInfoDTO:
+        return CourseVersionBasicInfoDTO(
+            id=row.id,
             title=row.title,
             description=row.description,
             difficulty=row.difficulty,
             tags=row.tags,
+            image_id=row.image_id,
             learning_objectives=row.learning_objectives,
             version=row.version,
             modules=modules,
             course_settings=CourseSettingsDTO.model_validate(row.course_settings),
             assignment_settings=AssignmentSettingsDTO.model_validate(row.assignment_settings),
-            assignment_types=row.assignment_types,
+            assignment_types=assignment_types,
         )

@@ -41,7 +41,7 @@ class ModuleRepository(BasicCourseRepository[Module, ModuleBasicInfoDTO], Protoc
 
     async def find_rank_bounds(
         self,
-        course_id: UUID,
+        course_version_id: UUID,
         *,
         before_id: UUID | None = None,
         after_id: UUID | None = None,

@@ -3,7 +3,7 @@ from uuid import UUID
 from ddf.application.exceptions import NotFoundError
 
 from src.courses.application.catalog.policies import ManageCourseOptions
-from src.courses.application.catalog.repos import BasicCourseRepository
+from src.courses.application.catalog.repos.basic import CourseOwnershipRepository
 from src.courses.application.enrollment.repos import MemberRepository
 from src.iam.application.dtos import Identity
 from src.iam.application.policies import authorize
@@ -11,7 +11,7 @@ from src.iam.domain.entities import Permission
 
 
 async def course_access(
-    repo: BasicCourseRepository,
+    repo: CourseOwnershipRepository,
     member_repo: MemberRepository,
     identity: Identity,
     permission: Permission,

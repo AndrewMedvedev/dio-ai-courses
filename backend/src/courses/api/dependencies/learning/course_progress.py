@@ -8,7 +8,6 @@ from fastapi import Depends
 
 from src.courses.api.dependencies.repos import (
     CourseProgressRepoDep,
-    CourseRepoDep,
     CourseVersionRepoDep,
     MemberRepoDep,
 )
@@ -62,7 +61,6 @@ CreateCourseProgressDep = Annotated[CourseProgressResponse, Depends(create)]
 
 async def update(
     repo: CourseProgressRepoDep,
-    course_repo: CourseRepoDep,
     version_repo: CourseVersionRepoDep,
     session: DBSession,
     member: GetMemberDep,

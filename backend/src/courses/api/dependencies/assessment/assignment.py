@@ -1,9 +1,19 @@
+from typing import Annotated
+
+from datetime import UTC, datetime
 from uuid import UUID
 
 from ddf.application.exceptions import NotFoundError
 from ddf.domain.exceptions import InvalidStateError
-from sqlalchemy.ext.asyncio import AsyncSession
+from ddf.domain.utils import apply_changes
+from fastapi import Depends
 
+from src.courses.api.dependencies.repos import (
+    AssignmentRepoDep,
+    CourseVersionRepoDep,
+    UnitRepoDep,
+    VersionRepoDep,
+)
 from src.courses.application.assessment.dtos.assignment import (
     AssignmentResponse,
     CreateAssignmentDTO,
@@ -11,180 +21,192 @@ from src.courses.application.assessment.dtos.assignment import (
     CreateAssignmentVersionResponse,
 )
 from src.courses.application.assessment.dtos.version import VersionResponse
-from src.courses.application.assessment.repos.assignment import AssignmentRepository
-from src.courses.application.assessment.repos.version import VersionRepository
-from src.courses.application.catalog.repos import (
-    BasicCourseRepository,
-    CourseRepository,
-    CourseVersionRepository,
-)
 from src.courses.domain.assessment.entities import Assignment, AssignmentVersion
 from src.courses.domain.assessment.enums import AssignmentSource, AssignmentStatus, UnitType
 from src.courses.domain.catalog.enums import CourseVersionStatus
+from src.shared.dependencies import DBSession
 
 
-async def create(
-    course_id: UUID,
-    version_id: UUID,
-    unit_id: UUID,
+async def get_assignment(
+    uid: UUID,
+    repo: AssignmentRepoDep,
+) -> Assignment:
+    assignment = await repo.read(uid)
+    if assignment is None:
+        raise NotFoundError("Assignment not found")
+
+    return assignment
+
+
+GetAssignmentDep = Annotated[Assignment, Depends(get_assignment)]
+
+
+async def get_editable_assignment(
+    assignment: GetAssignmentDep,
+    repo: AssignmentRepoDep,
+    course_version_repo: CourseVersionRepoDep,
+) -> Assignment:
+    ownership = await repo.read_course_ownership(assignment.id)
+    if ownership is None:
+        raise NotFoundError("Assignment unit not found")
+
+    course_id, _, course_version_id = ownership
+
+    version = await course_version_repo.read_with_course_id(
+        course_id,
+        course_version_id,
+    )
+    if version is None:
+        raise NotFoundError("Course version not found")
+
+    if version.status is not CourseVersionStatus.DRAFT:
+        raise InvalidStateError("Assignments can only be edited in a draft course version")
+
+    if assignment.status is AssignmentStatus.ARCHIVED:
+        raise InvalidStateError("Archived assignments cannot be edited")
+
+    return assignment
+
+
+GetEditableAssignmentDep = Annotated[
+    Assignment,
+    Depends(get_editable_assignment),
+]
+
+
+async def create_assignment(
+    uid: UUID,
     unit_type: UnitType,
     dto: CreateAssignmentDTO,
-    course_repo: CourseRepository,
-    program_repo: CourseVersionRepository,
-    unit_repo: BasicCourseRepository,
-    version_repo: VersionRepository,
-    assignment_repo: AssignmentRepository,
-    session: AsyncSession,
+    unit_repo: UnitRepoDep,
+    course_version_repo: CourseVersionRepoDep,
+    assignment_repo: AssignmentRepoDep,
+    version_repo: VersionRepoDep,
+    session: DBSession,
 ) -> CreateAssignmentVersionResponse:
-    try:
-        course = await course_repo.lock_for_update(course_id)
-        if course is None or course.is_archived:
-            raise NotFoundError("Active course not found")
-        program = await program_repo.lock_for_update(course_id, version_id)
-        if program is None or program.status is not CourseVersionStatus.DRAFT:
-            raise InvalidStateError("Assignments can only be created in a draft program")
-        if unit_type is UnitType.COURSE:
-            if unit_id != course_id:
-                raise NotFoundError("Course-level assignment unit does not match the course")
-        else:
-            ownership = await unit_repo.read_course_ownership(unit_id)
-            if ownership is None or ownership[2] != version_id or ownership[0] != course_id:
-                raise NotFoundError("Assignment unit does not belong to the target program")
+    ownership = await unit_repo.read_course_ownership(uid)
+    if ownership is None:
+        raise NotFoundError("Assignment unit not found")
 
-        assignment = Assignment(
-            course_version_id=version_id,
-            type=dto.type,
-            source=AssignmentSource.TEACHER,
-            status=AssignmentStatus.DRAFT,
-            unit_type=unit_type,
-            unit_id=unit_id,
-        )
-        version = AssignmentVersion(
-            assignment_id=assignment.id,
-            version=1,
-            title=dto.title,
-            description=dto.description,
-            content=dto.content.model_dump(mode="json"),
-            rules=dto.rules.model_dump(mode="json"),
-        )
-        await assignment_repo.create(assignment)
-        await version_repo.create(version)
-        await session.commit()
-        return CreateAssignmentVersionResponse(
-            assignment=AssignmentResponse.model_validate(assignment),
-            version=VersionResponse.model_validate(version),
-        )
-    except BaseException:
-        await session.rollback()
-        raise
+    course_id, _, course_version_id = ownership
+
+    if course_version_id is None:
+        raise NotFoundError("Course version not found")
+
+    course_version = await course_version_repo.read_with_course_id(
+        course_id,
+        course_version_id,
+    )
+    if course_version is None:
+        raise NotFoundError("Course version not found")
+
+    if course_version.status is not CourseVersionStatus.DRAFT:
+        raise InvalidStateError("Assignments can only be created in a draft course version")
+
+    assignment = Assignment(
+        type=dto.type,
+        source=AssignmentSource.TEACHER,
+        status=AssignmentStatus.DRAFT,
+        unit_type=unit_type,
+        unit_id=uid,
+    )
+
+    version = AssignmentVersion(
+        assignment_id=assignment.id,
+        version=1,
+        title=dto.title,
+        description=dto.description,
+        content=dto.content.model_dump(mode="json"),
+        rules=dto.rules.model_dump(mode="json"),
+    )
+
+    await assignment_repo.create(assignment)
+    await version_repo.create(version)
+    await session.commit()
+
+    return CreateAssignmentVersionResponse(
+        assignment=AssignmentResponse.model_validate(assignment),
+        version=VersionResponse.model_validate(version),
+    )
+
+
+CreateAssignmentDep = Annotated[
+    CreateAssignmentVersionResponse,
+    Depends(create_assignment),
+]
 
 
 async def create_revision(
-    assignment_id: UUID,
+    assignment: GetEditableAssignmentDep,
     dto: CreateAssignmentRevisionDTO,
-    assignment_repo: AssignmentRepository,
-    version_repo: VersionRepository,
-    program_repo: CourseVersionRepository,
-    course_repo: CourseRepository,
-    module_repo: BasicCourseRepository,
-    lesson_repo: BasicCourseRepository,
-    session: AsyncSession,
+    repo: VersionRepoDep,
+    session: DBSession,
 ) -> VersionResponse:
-    try:
-        first = await assignment_repo.read(assignment_id)
-        if first is None:
-            raise NotFoundError("Assignment not found")
-        first_program = await program_repo.read(first.course_version_id)
-        if first_program is None:
-            raise NotFoundError("Assignment program not found")
-        course = await course_repo.lock_for_update(first_program.course_id)
-        if course is None or course.is_archived:
-            raise NotFoundError("Active course not found")
-        program = await program_repo.lock_for_update(
-            first_program.course_id, first.course_version_id
-        )
-        if program is None or program.status is not CourseVersionStatus.DRAFT:
-            raise InvalidStateError("Assignments can only be edited in a draft program")
-        assignment = await assignment_repo.lock_for_update(assignment_id)
-        if assignment is None or assignment.course_version_id != program.id:
-            raise NotFoundError("Assignment not found in the target program")
-        if assignment.status is AssignmentStatus.ARCHIVED:
-            raise InvalidStateError("Archived assignments cannot be edited")
-        if assignment.unit_type is UnitType.COURSE:
-            if assignment.unit_id != program.course_id:
-                raise NotFoundError("Course-level assignment unit is inconsistent")
-        else:
-            unit_repo = module_repo if assignment.unit_type is UnitType.MODULE else lesson_repo
-            ownership = await unit_repo.read_course_ownership(assignment.unit_id)
-            if (
-                ownership is None
-                or ownership[0] != program.course_id
-                or ownership[2] != program.id
-            ):
-                raise NotFoundError("Assignment unit does not belong to its program")
-        version = AssignmentVersion(
-            assignment_id=assignment.id,
-            version=await version_repo.next_number(assignment.id),
-            title=dto.title,
-            description=dto.description,
-            content=dto.content.model_dump(mode="json"),
-            rules=dto.rules.model_dump(mode="json"),
-        )
-        await version_repo.create(version)
-        await session.commit()
-        return VersionResponse.model_validate(version)
-    except BaseException:
-        await session.rollback()
-        raise
+    version = AssignmentVersion(
+        assignment_id=assignment.id,
+        version=await repo.next_number(assignment.id),
+        title=dto.title,
+        description=dto.description,
+        content=dto.content.model_dump(mode="json"),
+        rules=dto.rules.model_dump(mode="json"),
+    )
+
+    await repo.create(version)
+    await session.commit()
+
+    return VersionResponse.model_validate(version)
 
 
-async def change_status(
-    unit_id: UUID,
-    unit_type: UnitType,
-    assignment_id: UUID,
-    status: AssignmentStatus,
-    repo: AssignmentRepository,
-    course_repo: CourseRepository,
-    program_repo: CourseVersionRepository,
-    unit_repo: BasicCourseRepository,
-    session: AsyncSession,
+CreateRevisionDep = Annotated[VersionResponse, Depends(create_revision)]
+
+
+async def publish_assignment(
+    assignment: GetEditableAssignmentDep,
+    repo: AssignmentRepoDep,
+    session: DBSession,
 ) -> Assignment:
-    try:
-        initial = await repo.read(assignment_id)
-        if initial is None:
-            raise NotFoundError("Assignment not found")
-        program = await program_repo.read(initial.course_version_id)
-        if program is None:
-            raise NotFoundError("Assignment program not found")
-        course = await course_repo.lock_for_update(program.course_id)
-        if course is None or course.is_archived:
-            raise NotFoundError("Active course not found")
-        program = await program_repo.lock_for_update(program.course_id, initial.course_version_id)
-        if program is None or program.status is not CourseVersionStatus.DRAFT:
-            raise InvalidStateError("Assignments can only be changed in a draft program")
-        assignment = await repo.lock_for_update(assignment_id)
-        if assignment is None or assignment.course_version_id != program.id:
-            raise NotFoundError("Assignment not found in the target program")
-        if assignment.unit_type is not unit_type or assignment.unit_id != unit_id:
-            raise NotFoundError("Assignment does not belong to the specified unit")
-        if unit_type is UnitType.COURSE:
-            if unit_id != course.id:
-                raise NotFoundError("Course-level assignment unit does not match the course")
-        else:
-            ownership = await unit_repo.read_course_ownership(unit_id)
-            if ownership is None or ownership[0] != course.id or ownership[2] != program.id:
-                raise NotFoundError("Assignment unit does not belong to the target program")
-        if assignment.status is AssignmentStatus.ARCHIVED:
-            raise InvalidStateError("Archived assignments cannot be changed")
-        if (
-            status is AssignmentStatus.PUBLISHED
-            and assignment.status is not AssignmentStatus.DRAFT
-        ):
-            raise InvalidStateError("Only draft assignments can be published")
-        assignment.change_status(status)
-        await repo.update(assignment)
-        await session.commit()
-        return assignment
-    except BaseException:
-        await session.rollback()
-        raise
+    if assignment.status is not AssignmentStatus.DRAFT:
+        raise InvalidStateError("Only draft assignments can be published")
+
+    assignment.change_status(AssignmentStatus.PUBLISHED)
+
+    await repo.update(assignment)
+    await session.commit()
+
+    return assignment
+
+
+PublishAssignmentDep = Annotated[
+    Assignment,
+    Depends(publish_assignment),
+]
+
+
+async def archive_assignment(
+    assignment: GetEditableAssignmentDep,
+    repo: AssignmentRepoDep,
+    session: DBSession,
+) -> None:
+    assignment.change_status(AssignmentStatus.ARCHIVED)
+
+    await repo.update(assignment)
+    await session.commit()
+
+
+ArchiveAssignmentDep = Annotated[None, Depends(archive_assignment)]
+
+
+async def delete_assignment(
+    assignment: GetEditableAssignmentDep,
+    repo: AssignmentRepoDep,
+    session: DBSession,
+) -> None:
+    if assignment.status is not AssignmentStatus.DRAFT:
+        raise InvalidStateError("Only draft assignments can be deleted")
+
+    apply_changes(assignment, deleted_at=datetime.now(UTC))
+    await repo.update(assignment)
+    await session.commit()
+
+
+DeleteAssignmentDep = Annotated[None, Depends(delete_assignment)]

@@ -137,7 +137,7 @@ def _install_isolated_imports():
     from src.courses.api.catalog.v1.course import router as course_router
     from src.courses.api.catalog.v1.lesson import router as lesson_router
     from src.courses.api.catalog.v1.module import router as module_router
-    from src.courses.api.catalog.v1.versions import router as versions_router
+    from src.courses.api.catalog.v1.version import router as versions_router
     from src.courses.api.dependencies.learning.lesson_progress import (
         create as lesson_progress_create,
     )

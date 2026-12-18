@@ -134,12 +134,12 @@ def get_assignment_evaluation_repo(session: DBSession) -> EvaluationRepository:
 
 def get_unit_repo(
     unit_type: UnitType,
-    course_repo: CourseRepoDep,
+    course_version_repo: CourseVersionRepoDep,
     module_repo: ModuleRepoDep,
     lesson_repo: LessonRepoDep,
 ) -> BasicCourseRepository:
     return {
-        UnitType.COURSE: course_repo,
+        UnitType.COURSE_VERSION: course_version_repo,
         UnitType.MODULE: module_repo,
         UnitType.LESSON: lesson_repo,
     }[unit_type]

@@ -28,12 +28,6 @@ class CourseAvailabilityUpdateDTO(BaseModel):
     visibility: CourseVisibility | SkipJsonSchema[None] = None
     enrollment_mode: CourseEnrollmentMode | SkipJsonSchema[None] = None
 
-    @model_validator(mode="after")
-    def reject_explicit_null(self) -> Self:
-        if any(getattr(self, name) is None for name in self.model_fields_set):
-            raise ValueError("Explicit null is not allowed in course availability")
-        return self
-
 
 class CourseSettingsDTO(BaseModel):
     model_config = ConfigDict(

@@ -24,6 +24,7 @@ router = APIRouter(
 
 @router.get(
     "/{evaluation_id}",  # noqa: FAST003
+    status_code=status.HTTP_200_OK,
     summary="Получить оценку",
     dependencies=[Depends(check_access(READ_REVIEW, get_course_repo))],
 )
@@ -33,6 +34,7 @@ async def get_evaluation(evaluation: GetEvaluationDep) -> EvaluationResponse:
 
 @router.get(
     "/attempt/{attempt_id}",  # noqa: FAST003
+    status_code=status.HTTP_200_OK,
     summary="Получить ревью попытки",
     dependencies=[Depends(check_access(READ_REVIEW, get_course_repo))],
 )
@@ -54,6 +56,7 @@ async def create(evaluation: CreateEvaluationDep) -> EvaluationResponse:
 
 @router.put(
     "/{evaluation_id}",  # noqa: FAST003
+    status_code=status.HTTP_200_OK,
     summary="Изменить своё ревью попытки",
     dependencies=[Depends(check_access(REVIEW, get_course_repo))],
 )
@@ -63,6 +66,7 @@ async def update(evaluation: UpdateEvaluationDep) -> EvaluationResponse:
 
 @router.get(
     "/my/attempt/{attempt_id}",  # noqa: FAST003
+    status_code=status.HTTP_200_OK,
     summary="Получить все оценки своей попытки",
     dependencies=[Depends(check_access(READ, get_course_repo))],
 )

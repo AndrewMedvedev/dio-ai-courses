@@ -1,9 +1,12 @@
 from uuid import UUID
 
+from ddf.application.dtos import OffsetPagination, Page, Sort
 from ddf.infra.database.sqlalchemy.repository import SqlAlchemyRepository
+from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import func, select
 
 from src.courses.domain.assessment.entities import AssignmentVersion
+from src.courses.infra.assessment.database.assignment_unit import assignment_course_version_id
 from src.courses.infra.assessment.database.repos.assignment import in_course_units
 from src.courses.infra.catalog.database.models import CourseVersionOrm
 
@@ -27,7 +30,10 @@ class SqlAssignmentVersionRepository(
         stmt = (
             select(self.model)
             .join(AssignmentOrm, AssignmentOrm.id == self.model.assignment_id)
-            .join(CourseVersionOrm, CourseVersionOrm.id == AssignmentOrm.course_version_id)
+            .join(
+                CourseVersionOrm,
+                CourseVersionOrm.id == assignment_course_version_id(),
+            )
             .where(
                 self.model.id == version_id,
                 self.model.assignment_id == assignment_id,
@@ -67,7 +73,10 @@ class SqlAssignmentVersionRepository(
         stmt = (
             select(self.model)
             .join(AssignmentOrm, self.model.assignment_id == AssignmentOrm.id)
-            .join(CourseVersionOrm, CourseVersionOrm.id == AssignmentOrm.course_version_id)
+            .join(
+                CourseVersionOrm,
+                CourseVersionOrm.id == assignment_course_version_id(),
+            )
             .where(
                 self.model.id == version_id,
                 self.model.deleted_at.is_(None),
@@ -78,3 +87,19 @@ class SqlAssignmentVersionRepository(
         )
         model = await self._session.scalar(stmt)
         return None if model is None else self.data_mapper.from_model(model)
+
+    async def list_for_assignment(
+        self, assignment_id: UUID, pagination: OffsetPagination
+    ) -> Page[AssignmentVersion]:
+        stmt = select(self.model).where(
+            self.model.assignment_id == assignment_id,
+            self.model.deleted_at.is_(None),
+        )
+        return await paginate(
+            session=self._session,
+            model=self.model,
+            stmt=stmt,
+            pagination=pagination,
+            from_model=self.data_mapper.from_model,
+            sort=Sort(field="version", direction="desc"),
+        )

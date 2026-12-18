@@ -12,12 +12,9 @@ from src.courses.api.dependencies.assessment.attempt import GetMyAttemptDep
 from src.courses.api.dependencies.repos import (
     AssignmentRepoDep,
     AttemptRepoDep,
-    CourseRepoDep,
     CourseVersionRepoDep,
     EvaluationRepoDep,
-    LessonRepoDep,
     MemberRepoDep,
-    ModuleRepoDep,
     VersionRepoDep,
 )
 from src.courses.application.assessment.dtos.evaluation import (
@@ -29,11 +26,13 @@ from src.courses.application.assessment.dtos.version import VersionRules
 from src.courses.application.assessment.repos.assignment import AssignmentRepository
 from src.courses.application.assessment.repos.attempt import AttemptRepository
 from src.courses.application.assessment.repos.version import VersionRepository
+from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO
 from src.courses.application.catalog.enums import AssignmentPolicy
 from src.courses.domain.assessment.entities import (
     Assignment,
     AssignmentAttempt,
     AssignmentEvaluation,
+    AssignmentVersion,
 )
 from src.courses.domain.assessment.enums import (
     AssignmentType,
@@ -43,6 +42,7 @@ from src.courses.domain.assessment.enums import (
     ExaminerType,
     UnitType,
 )
+from src.courses.domain.catalog.entities import CourseVersion
 from src.courses.domain.catalog.enums import CourseVersionStatus
 from src.courses.domain.enrollment.vo import MemberRole
 from src.courses.domain.learning.events import LessonProgressUpdate, LessonProgressUpdated
@@ -61,15 +61,14 @@ async def require_teacher_attempt_course(
     version_repo: VersionRepository,
     program_repo: CourseVersionRepoDep,
     member_repo: MemberRepoDep,
-    course_repo: CourseRepoDep,
-    module_repo: ModuleRepoDep,
-    lesson_repo: LessonRepoDep,
-) -> tuple[AssignmentAttempt, Assignment, UUID]:
+) -> tuple[AssignmentAttempt, Assignment, UUID, CourseVersion, AssignmentVersion]:
     attempt = await get_or_raise_not_found(attempt_repo.read, attempt_id, AssignmentAttempt)
     if attempt.is_deleted or attempt.id != attempt_id:
         raise NotFoundError("Attempt not found")
     assignment = await get_or_raise_not_found(
-        assignment_repo.read, attempt.assignment_id, Assignment
+        assignment_repo.read,
+        attempt.assignment_id,
+        Assignment,
     )
     if assignment.is_deleted or assignment.id != attempt.assignment_id:
         raise NotFoundError("Attempt not found")
@@ -81,24 +80,14 @@ async def require_teacher_attempt_course(
         or version.is_deleted
     ):
         raise NotFoundError("Attempt not found")
-    program = await program_repo.read(assignment.course_version_id)
-    unit_repo = {
-        UnitType.COURSE: course_repo,
-        UnitType.MODULE: module_repo,
-        UnitType.LESSON: lesson_repo,
-    }[assignment.unit_type]
-    ownership = await unit_repo.read_course_ownership(assignment.unit_id)
+    ownership = await assignment_repo.read_course_ownership(assignment.id)
+    if ownership is None or ownership[0] != course_id:
+        raise NotFoundError("Attempt not found in the specified course")
+    program = await program_repo.read_with_course_id(course_id, ownership[2])
     member = await member_repo.read(attempt.member_id)
     if (
         program is None
-        or program.is_deleted
         or program.status not in {CourseVersionStatus.PUBLISHED, CourseVersionStatus.ARCHIVED}
-        or program.id != assignment.course_version_id
-        or program.course_id != course_id
-        or ownership is None
-        or ownership[0] != course_id
-        or (assignment.unit_type is not UnitType.COURSE and ownership[2] != program.id)
-        or (assignment.unit_type is UnitType.COURSE and assignment.unit_id != course_id)
         or member is None
         or member.is_deleted
         or member.id != attempt.member_id
@@ -107,7 +96,7 @@ async def require_teacher_attempt_course(
         or member.course_version_id != program.id
     ):
         raise NotFoundError("Attempt not found in the specified course")
-    return attempt, assignment, member.id
+    return attempt, assignment, member.id, program, version
 
 
 async def read_evaluation(
@@ -119,9 +108,6 @@ async def read_evaluation(
     version_repo: VersionRepoDep,
     program_repo: CourseVersionRepoDep,
     member_repo: MemberRepoDep,
-    course_repo: CourseRepoDep,
-    module_repo: ModuleRepoDep,
-    lesson_repo: LessonRepoDep,
 ) -> EvaluationResponse:
     evaluation = await get_or_raise_not_found(repo.read, evaluation_id, AssignmentEvaluation)
     if evaluation.is_deleted or evaluation.id != evaluation_id:
@@ -134,9 +120,6 @@ async def read_evaluation(
         version_repo=version_repo,
         program_repo=program_repo,
         member_repo=member_repo,
-        course_repo=course_repo,
-        module_repo=module_repo,
-        lesson_repo=lesson_repo,
     )
     return EvaluationResponse.model_validate(evaluation)
 
@@ -153,9 +136,6 @@ async def read_evaluations(
     version_repo: VersionRepoDep,
     program_repo: CourseVersionRepoDep,
     member_repo: MemberRepoDep,
-    course_repo: CourseRepoDep,
-    module_repo: ModuleRepoDep,
-    lesson_repo: LessonRepoDep,
     pagination: Annotated[OffsetPagination, Depends()],
 ) -> Page[EvaluationResponse]:
     await require_teacher_attempt_course(
@@ -166,9 +146,6 @@ async def read_evaluations(
         version_repo=version_repo,
         program_repo=program_repo,
         member_repo=member_repo,
-        course_repo=course_repo,
-        module_repo=module_repo,
-        lesson_repo=lesson_repo,
     )
     reviews = await evaluation_repo.read_attempt_evaluations(attempt_id, pagination)
     return reviews.map(EvaluationResponse.model_validate)
@@ -185,13 +162,10 @@ async def check_attempt_for_evaluation(
     assignment_repo: AssignmentRepository,
     program_repo: CourseVersionRepoDep,
     member_repo: MemberRepoDep,
-    course_repo: CourseRepoDep,
-    module_repo: ModuleRepoDep,
-    lesson_repo: LessonRepoDep,
     evaluation_repo: EvaluationRepoDep,
     score: float | None,
 ) -> tuple[UUID, UUID]:
-    attempt, assignment, member_id = await require_teacher_attempt_course(
+    attempt, assignment, member_id, program, version = await require_teacher_attempt_course(
         attempt_id=attempt_id,
         course_id=course_id,
         attempt_repo=attempt_repo,
@@ -199,23 +173,17 @@ async def check_attempt_for_evaluation(
         version_repo=version_repo,
         program_repo=program_repo,
         member_repo=member_repo,
-        course_repo=course_repo,
-        module_repo=module_repo,
-        lesson_repo=lesson_repo,
     )
     if attempt.status != AttemptStatus.SUBMITTED:
         raise InvalidStateError("Оценить можно только сданную работу")
-    settings = await course_repo.read_assignment_settings_for_version(assignment.course_version_id)
-    if settings is None or settings.evaluation_policy is AssignmentPolicy.AI_ONLY:
+    settings = AssignmentSettingsDTO.model_validate(program.assignment_settings)
+    if settings.evaluation_policy is AssignmentPolicy.AI_ONLY:
         raise ForbiddenError("Ручная проверка недоступна для этой программы")
     if settings.evaluation_policy is AssignmentPolicy.HYBRID:
         ai_reviews = await evaluation_repo.find_completed(attempt.id, ExaminerType.AI)
         if not ai_reviews:
             raise ForbiddenError("Сначала дождитесь завершения автоматической проверки")
 
-    version = await version_repo.read_with_assignment_id(attempt.assignment_id, attempt.version_id)
-    if version is None:
-        raise NotFoundError("Версия задания не найдена")
     rules = VersionRules.model_validate(version.rules)
     if score is not None and score > rules.max_score:
         raise BadRequestError(f"Максимальный балл за работу: {rules.max_score}")
@@ -235,9 +203,6 @@ async def create_evaluation(
     assignment_repo: AssignmentRepoDep,
     program_repo: CourseVersionRepoDep,
     member_repo: MemberRepoDep,
-    course_repo: CourseRepoDep,
-    module_repo: ModuleRepoDep,
-    lesson_repo: LessonRepoDep,
 ) -> EvaluationResponse:
     assignment_id, member_id = await check_attempt_for_evaluation(
         attempt_id=attempt_id,
@@ -246,9 +211,6 @@ async def create_evaluation(
         assignment_repo=assignment_repo,
         program_repo=program_repo,
         member_repo=member_repo,
-        course_repo=course_repo,
-        module_repo=module_repo,
-        lesson_repo=lesson_repo,
         evaluation_repo=evaluation_repo,
         course_id=uid,
         score=dto.score,
@@ -297,9 +259,6 @@ async def update_evaluation(
     assignment_repo: AssignmentRepoDep,
     program_repo: CourseVersionRepoDep,
     member_repo: MemberRepoDep,
-    course_repo: CourseRepoDep,
-    module_repo: ModuleRepoDep,
-    lesson_repo: LessonRepoDep,
 ) -> EvaluationResponse:
     evaluation = await get_or_raise_not_found(repo.read, evaluation_id, AssignmentEvaluation)
     if evaluation.is_deleted or evaluation.id != evaluation_id:
@@ -314,9 +273,6 @@ async def update_evaluation(
         assignment_repo=assignment_repo,
         program_repo=program_repo,
         member_repo=member_repo,
-        course_repo=course_repo,
-        module_repo=module_repo,
-        lesson_repo=lesson_repo,
         evaluation_repo=repo,
         course_id=uid,
         score=dto.score,

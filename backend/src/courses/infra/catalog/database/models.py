@@ -2,14 +2,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from datetime import datetime
 from uuid import UUID
 
 from ddf.infra.database.sqlalchemy.base import Base, EntityMixin
 from sqlalchemy import (
     TEXT,
     CheckConstraint,
-    DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -42,7 +40,6 @@ class CourseOrm(Base, EntityMixin):
     organization_id: Mapped[UUID]
     visibility: Mapped[str]
     enrollment_mode: Mapped[str]
-    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     published_version_id: Mapped[UUID | None] = mapped_column(nullable=True)
 
     versions: Mapped[list[CourseVersionOrm]] = relationship(
@@ -82,13 +79,12 @@ class CourseVersionOrm(Base, EntityMixin):
     description: Mapped[str] = mapped_column(TEXT)
     difficulty: Mapped[str]
     tags: Mapped[list[str]] = mapped_column(JSONB, default=list)
-    image_url: Mapped[str | None] = mapped_column(nullable=True)
+    image_id: Mapped[str | None] = mapped_column(nullable=True)
     learning_objectives: Mapped[list[str]] = mapped_column(JSONB, default=list)
     course_settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     assignment_settings: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     status: Mapped[str]
     changelog: Mapped[str | None] = mapped_column(nullable=True)
-    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     course: Mapped[CourseOrm] = relationship(
         back_populates="versions",

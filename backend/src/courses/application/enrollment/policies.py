@@ -20,11 +20,7 @@ def can_invite_in_course(
     identity: Identity,
     resource: ManageCourseOptions,
 ) -> bool:
-    if (
-        INVITE.code not in identity.permissions
-        or identity.organization_id != resource.organization_id
-        or not can_take_action(identity, resource)
-    ):
+    if not can_take_action(identity, resource):
         return False
 
     if isinstance(resource, InviteCourseOptions):

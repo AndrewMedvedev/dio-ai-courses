@@ -1,8 +1,7 @@
 from typing import Any
 
 import logging
-from copy import deepcopy
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from ddf.application.exceptions import NotFoundError
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
@@ -10,11 +9,8 @@ from sqlalchemy import ColumnElement, String, case, exists, func, select
 from sqlalchemy.dialects.postgresql import array
 
 from src.courses.application.catalog.dtos.basic import LessonBasicInfoDTO
-from src.courses.application.catalog.dtos.position import RelativePosition
 from src.courses.domain.assessment.enums import AssignmentStatus, AssignmentType, UnitType
 from src.courses.domain.catalog.entities import Lesson
-from src.courses.domain.catalog.enums import CourseVersionStatus
-from src.courses.domain.catalog.ranking import rank_between
 from src.courses.infra.assessment.database.models import AssignmentOrm, AssignmentVersionOrm
 from src.courses.infra.learning.database.models import LessonProgressOrm, LessonTheorySessionOrm
 
@@ -22,7 +18,6 @@ from ..mappers import (
     LessonMapper,
 )
 from ..models import CourseOrm, CourseVersionOrm, LessonOrm, ModuleOrm
-from .material_copy import copy_unit_assignments
 
 logger = logging.getLogger(__name__)
 
@@ -193,7 +188,6 @@ class SqlLessonRepository(SqlAlchemyRepository[Lesson, LessonOrm]):
                 AssignmentOrm.unit_id == LessonOrm.id,
                 AssignmentOrm.status == AssignmentStatus.PUBLISHED.value,
                 AssignmentOrm.deleted_at.is_(None),
-                AssignmentOrm.course_version_id == ModuleOrm.course_version_id,
                 AssignmentVersionOrm.version
                 == select(func.max(AssignmentVersionOrm.version))
                 .where(
@@ -301,105 +295,6 @@ class SqlLessonRepository(SqlAlchemyRepository[Lesson, LessonOrm]):
         if blocks is None:
             return None
         return {"theory": blocks}
-
-    async def copy_to_draft(
-        self,
-        source_lesson_id: UUID,
-        target_module_id: UUID,
-        target_version_id: UUID,
-        *,
-        position: RelativePosition,
-        copy_content: bool,
-        copy_assignments: bool,
-    ) -> Lesson:
-        source_context = (
-            await self._session.execute(
-                select(
-                    LessonOrm,
-                    ModuleOrm.course_version_id,
-                    CourseVersionOrm.status,
-                )
-                .join(ModuleOrm, ModuleOrm.id == LessonOrm.module_id)
-                .join(CourseVersionOrm, CourseVersionOrm.id == ModuleOrm.course_version_id)
-                .where(
-                    LessonOrm.id == source_lesson_id,
-                    LessonOrm.deleted_at.is_(None),
-                    ModuleOrm.deleted_at.is_(None),
-                    CourseVersionOrm.deleted_at.is_(None),
-                )
-            )
-        ).one_or_none()
-        target_context = await self._session.execute(
-            select(ModuleOrm, CourseVersionOrm.status)
-            .join(CourseVersionOrm, CourseVersionOrm.id == ModuleOrm.course_version_id)
-            .where(
-                ModuleOrm.id == target_module_id,
-                ModuleOrm.deleted_at.is_(None),
-                CourseVersionOrm.id == target_version_id,
-                CourseVersionOrm.deleted_at.is_(None),
-            )
-        )
-        target_row = target_context.one_or_none()
-        if source_context is None or target_row is None:
-            raise NotFoundError("Source lesson or target module not found")
-        source_lesson, source_version_id, source_status = source_context
-        _, target_status = target_row
-        if target_status != CourseVersionStatus.DRAFT.value:
-            raise ValueError("Target course version must be a draft")
-        source_draft = source_status == CourseVersionStatus.DRAFT.value
-        if source_status not in {
-            CourseVersionStatus.PUBLISHED.value,
-            CourseVersionStatus.ARCHIVED.value,
-            CourseVersionStatus.DRAFT.value,
-        }:
-            raise ValueError("Source course version cannot be copied")
-        if source_draft and source_version_id != target_version_id:
-            raise ValueError("Draft material can only be duplicated within its own version")
-
-        locked_module_ids = set(
-            await self._session.scalars(
-                select(ModuleOrm.id)
-                .where(
-                    ModuleOrm.id.in_({source_lesson.module_id, target_module_id}),
-                    ModuleOrm.deleted_at.is_(None),
-                )
-                .order_by(ModuleOrm.id)
-                .with_for_update()
-            )
-        )
-        if locked_module_ids != {source_lesson.module_id, target_module_id}:
-            raise NotFoundError("Source or target module no longer exists")
-
-        before, after = await self.find_rank_bounds(
-            target_module_id,
-            before_id=position.before_id,
-            after_id=position.after_id,
-        )
-        new_id = uuid4()
-        copied = LessonOrm(
-            id=new_id,
-            module_id=target_module_id,
-            title=source_lesson.title,
-            description=source_lesson.description,
-            rank=rank_between(before, after),
-            learning_objectives=deepcopy(source_lesson.learning_objectives),
-            estimated_time_minutes=source_lesson.estimated_time_minutes,
-            content_blocks=deepcopy(source_lesson.content_blocks) if copy_content else [],
-        )
-        pending: list[object] = [copied]
-        if copy_assignments:
-            pending.extend(
-                await copy_unit_assignments(
-                    self._session,
-                    source_version_id,
-                    target_version_id,
-                    {(UnitType.LESSON.value, source_lesson_id): new_id},
-                    source_is_draft=source_draft,
-                )
-            )
-        self._session.add_all(pending)
-        await self._session.flush()
-        return self.data_mapper.from_model(copied)
 
     async def read_previous_lesson_id(
         self,

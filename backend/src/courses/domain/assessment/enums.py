@@ -8,7 +8,7 @@ class PracticeStatus(StrEnum):
 
 
 class UnitType(StrEnum):
-    COURSE = auto()
+    COURSE_VERSION = auto()
     MODULE = auto()
     LESSON = auto()
 

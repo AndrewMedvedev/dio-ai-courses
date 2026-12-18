@@ -380,7 +380,7 @@ def _install_api_harness(factory, identities):
     from src.courses.api.catalog.v1.course import router as course_router
     from src.courses.api.catalog.v1.lesson import router as lesson_router
     from src.courses.api.catalog.v1.module import router as module_router
-    from src.courses.api.catalog.v1.versions import router as versions_router
+    from src.courses.api.catalog.v1.version import router as versions_router
     from src.courses.api.enrollment.v1.members import router as members_router
     from src.courses.api.learning.v1.course import learning_router
     from src.courses.api.learning.v1.course import router as course_progress_router

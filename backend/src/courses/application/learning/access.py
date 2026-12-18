@@ -2,7 +2,7 @@ from uuid import UUID
 
 from src.courses.application.catalog.enums import NavigationPolicy
 from src.courses.application.catalog.repos import (
-    CourseRepository,
+    CourseVersionRepository,
     LessonRepository,
 )
 from src.courses.application.learning.repos import LessonProgressRepository
@@ -15,12 +15,12 @@ from src.shared.domain.exceptions import ForbiddenError
 async def require_previous_lesson_completed(
     progress: LessonProgress,
     course_version_id: UUID,
-    course_repo: CourseRepository,
+    course_version_repo: CourseVersionRepository,
 ) -> None:
     if progress.theory_completed_at is None:
         raise ForbiddenError("Complete the theory of the previous lesson first")
 
-    settings = await course_repo.read_assignment_settings_for_version(course_version_id)
+    settings = await course_version_repo.read_assignment_settings(course_version_id)
     if settings is None:
         raise ForbiddenError("Program assignment settings are unavailable")
 
@@ -35,7 +35,7 @@ async def require_lesson_navigation(
     lesson_id: UUID,
     member: Member,
     lesson_repo: LessonRepository,
-    course_repo: CourseRepository,
+    course_version_repo: CourseVersionRepository,
     progress_repo: LessonProgressRepository,
 ) -> None:
     if member.role in {MemberRole.TEACHER, MemberRole.MODERATOR}:
@@ -43,7 +43,7 @@ async def require_lesson_navigation(
 
     if member.course_version_id is None:
         raise ForbiddenError("Student has no assigned program")
-    settings = await course_repo.read_course_settings_for_version(member.course_version_id)
+    settings = await course_version_repo.read_course_settings(member.course_version_id)
     if settings is None:
         raise ForbiddenError("Student program settings are unavailable")
 
@@ -67,5 +67,5 @@ async def require_lesson_navigation(
     await require_previous_lesson_completed(
         progress=previous,
         course_version_id=member.course_version_id,
-        course_repo=course_repo,
+        course_version_repo=course_version_repo,
     )

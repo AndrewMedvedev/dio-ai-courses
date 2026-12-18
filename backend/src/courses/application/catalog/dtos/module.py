@@ -43,9 +43,15 @@ class CopyModuleDTO(BaseModel):
 
 
 class MoveModuleDTO(BaseModel):
-    model_config = ConfigDict(populate_by_name=True, alias_generator=to_camel)
-
-    position: RelativePosition = Field(default_factory=RelativePosition)
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=to_camel,
+        from_attributes=True,
+    )
+    course_version_id: UUID
+    position: RelativePosition = Field(
+        default_factory=RelativePosition,
+    )
 
 
 class UpdateModuleDTO(BaseModel):

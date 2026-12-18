@@ -19,16 +19,18 @@ from src.courses.ai.helper import invoke_or_resume
 from src.courses.ai.prompts.generation.structure import COURSE_STRUCTURE_PROMPT
 from src.courses.ai.prompts.models import CourseStructure
 from src.courses.ai.schemas.contexts import Context
-from src.courses.application.catalog.dtos.course import AssignmentSettingsDTO, CourseSettingsDTO
+from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO, CourseSettingsDTO
 from src.courses.application.catalog.repos import (
     CourseRepository,
+    CourseVersionRepository,
 )
 from src.courses.domain.catalog.entities import (
     Course,
+    CourseVersion,
     Module,
 )
 from src.courses.domain.catalog.enums import (
-    CourseStatus,
+    CourseVersionStatus,
 )
 from src.courses.domain.catalog.ranking import (
     generate_ranks,
@@ -45,18 +47,21 @@ class CourseAgentState(TypedDict):
     thinks: NotRequired[str]  # Мысли - план reasoning агента
     course_structure: NotRequired[CourseStructure]  # Сгенерированная структура курса
     course: NotRequired[Course]  # Готовый курс
+    version: NotRequired[CourseVersion]  # Готовая версия курса
 
 
 class CourseAgent:
     def __init__(
         self,
         session: AsyncSession,
-        repo: CourseRepository,
+        course_repo: CourseRepository,
+        version_repo: CourseVersionRepository,
         module_agent: CompiledStateGraph[ModuleAgentState, Any],
         max_parallel: int = 3,
     ):
         self._session = session
-        self._repo = repo
+        self._course_repo = course_repo
+        self._version_repo = version_repo
         self._module_agent = module_agent
         self.semaphore = Semaphore(1)
 
@@ -103,37 +108,43 @@ class CourseAgent:
         if result.output is None:
             raise ValueError
         course = Course(
-            id=state["generation_context"].course_id,
             creator_id=state["generation_context"].user_id,
             organization_id=state["generation_context"].organization_id,
+        )
+        version = CourseVersion(
+            id=state["generation_context"].course_version_id,
+            course_id=course.id,
             difficulty=result.output.difficulty,
-            status=CourseStatus.IN_GENERATION,
+            status=CourseVersionStatus.IN_GENERATION,
             version=1,
-            course_settings=CourseSettingsDTO().model_dump(mode="json"),
-            assignment_settings=AssignmentSettingsDTO().model_dump(mode="json"),
             title=result.output.title,
             description=result.output.description,
             learning_objectives=result.output.learning_objectives,
             tags=result.output.tags,
+            course_settings=CourseSettingsDTO().model_dump(mode="json"),
+            assignment_settings=AssignmentSettingsDTO().model_dump(mode="json"),
         )
+
         logger.info("Added `title`, `description` and `learning_objectives` in course")
         return {
             "course_structure": result.output,
             "course": course,
+            "version": version,
         }
 
     async def save_course(
         self,
         state: CourseAgentState,
     ) -> None:
-        course = state["course"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
+        course, version = state["course"], state["version"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
         try:
-            await self._repo.create(course)
-            logger.info("Saving course '%s' to database ...", course.title)
+            await self._course_repo.create(course)
+            await self._version_repo.create(version)
+            logger.info("Saving course '%s' to database ...", version.title)
             await self._session.commit()
         except IntegrityError:
             await self._session.rollback()
-            logger.info("Course %s alredy exsists", course.title)
+            logger.info("Course %s alredy exsists", version.title)
 
     async def build_module(
         self,
@@ -143,7 +154,7 @@ class CourseAgent:
         audience_description: str,
         learning_objectives: list[str],
     ) -> Module:
-        module_thread_id = f"course:{generation_context.course_id}:module:{rank}"
+        module_thread_id = f"course:{generation_context.course_version_id}:module:{rank}"
 
         logger.info(
             "Generating module with rank %s",
@@ -172,9 +183,9 @@ class CourseAgent:
     async def generate_modules(
         self,
         state: CourseAgentState,
-    ) -> dict[str, Course]:
+    ) -> dict[str, CourseVersion]:
 
-        course_structure, course = state["course_structure"], state["course"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
+        course_structure, version = state["course_structure"], state["version"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
 
         descriptions = course_structure.module_descriptions
         ranks = generate_ranks(len(descriptions))
@@ -198,18 +209,18 @@ class CourseAgent:
             key=lambda module: module.rank,
         )
 
-        course.extend_modules(modules)
+        version.extend_modules(modules)
 
-        return {"course": course}
+        return {"version": version}
 
     async def update_course(
         self,
         state: CourseAgentState,
     ) -> None:
-        course = state["course"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
-        course.change_status(CourseStatus.DRAFT)
-        await self._repo.update(course)
-        logger.info("Update course '%s' to database ...", course.title)
+        version = state["version"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
+        version.change_status(CourseVersionStatus.DRAFT)
+        await self._version_repo.update(version)
+        logger.info("Update course '%s' to database ...", version.title)
 
         await self._session.commit()
 

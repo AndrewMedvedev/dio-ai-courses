@@ -20,6 +20,7 @@ from src.courses.domain.assessment.enums import (
 )
 from src.courses.domain.catalog.enums import CourseVersionStatus
 from src.courses.domain.enrollment.vo import MemberRole
+from src.courses.infra.assessment.database.assignment_unit import assignment_course_version_id
 from src.courses.infra.catalog.database.models import CourseOrm, CourseVersionOrm
 from src.courses.infra.enrollment.database.models import MemberOrm
 
@@ -54,7 +55,7 @@ def _has_completed_review(examiner: ExaminerType) -> ColumnElement[bool]:
 def _needs_teacher_review() -> ColumnElement[bool]:
     policy = func.coalesce(
         select(CourseVersionOrm.assignment_settings["evaluation_policy"].astext)
-        .where(CourseVersionOrm.id == AssignmentOrm.course_version_id)
+        .where(CourseVersionOrm.id == assignment_course_version_id())
         .correlate(AssignmentOrm)
         .scalar_subquery(),
         AssignmentPolicy.TEACHER_ONLY.value,
@@ -123,7 +124,7 @@ class SqlAssignmentAttemptRepository(
                 AssignmentOrm.type == assignment_type.value,
                 AssignmentOrm.status == AssignmentStatus.PUBLISHED.value,
                 AssignmentOrm.deleted_at.is_(None),
-                AssignmentOrm.course_version_id == course_version_id,
+                assignment_course_version_id() == course_version_id,
                 AssignmentVersionOrm.id == self.model.version_id,
                 AssignmentVersionOrm.assignment_id == AssignmentOrm.id,
                 AssignmentVersionOrm.deleted_at.is_(None),
@@ -193,14 +194,17 @@ class SqlAssignmentAttemptRepository(
             .join(attempt.version)
             .join(MemberOrm, MemberOrm.id == attempt.member_id)
             .join(CourseOrm, CourseOrm.id == MemberOrm.course_id)
-            .join(CourseVersionOrm, CourseVersionOrm.id == AssignmentOrm.course_version_id)
+            .join(
+                CourseVersionOrm,
+                CourseVersionOrm.id == assignment_course_version_id(),
+            )
             .where(
                 attempt.deleted_at.is_(None),
                 AssignmentOrm.deleted_at.is_(None),
                 AssignmentVersionOrm.deleted_at.is_(None),
                 AssignmentVersionOrm.assignment_id == AssignmentOrm.id,
                 CourseVersionOrm.course_id == course_id,
-                MemberOrm.course_version_id == AssignmentOrm.course_version_id,
+                MemberOrm.course_version_id == CourseVersionOrm.id,
                 MemberOrm.role == MemberRole.STUDENT.value,
                 MemberOrm.deleted_at.is_(None),
                 CourseVersionOrm.status.in_(
@@ -263,7 +267,7 @@ class SqlAssignmentAttemptRepository(
                 in_course_units(course_id),
                 attempt.deleted_at.is_(None),
                 MemberOrm.deleted_at.is_(None),
-                MemberOrm.course_version_id == AssignmentOrm.course_version_id,
+                MemberOrm.course_version_id == assignment_course_version_id(),
                 AssignmentOrm.deleted_at.is_(None),
                 AssignmentVersionOrm.deleted_at.is_(None),
                 AssignmentVersionOrm.assignment_id == AssignmentOrm.id,

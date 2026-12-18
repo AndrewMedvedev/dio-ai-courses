@@ -359,7 +359,7 @@ class LessonAgent:
                 logger.info("Lesson %s alredy exsists", lesson.title)
 
         await index_lesson.kiq(  # pyright: ignore[reportCallIssue]
-            course_id=state["generation_context"].course_id,
+            course_id=state["generation_context"].course_version_id,
             lesson_id=lesson.id,
         )
 

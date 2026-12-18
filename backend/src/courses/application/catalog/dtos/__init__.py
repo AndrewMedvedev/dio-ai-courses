@@ -1,4 +1,4 @@
-from .basic import BasicInfoDTO, CourseBasicInfoDTO, LessonBasicInfoDTO, ModuleBasicInfoDTO
+from .basic import BasicInfoDTO, CourseVersionBasicInfoDTO, LessonBasicInfoDTO, ModuleBasicInfoDTO
 from .course import CourseResponse, CreateCourseDTO
 from .lesson import CreateLessonDTO, LessonResponse, MoveLessonDTO, UpdateLessonDTO
 from .module import CreateModuleDTO, ModuleResponse, MoveModuleDTO, UpdateModuleDTO
@@ -23,7 +23,7 @@ __all__ = (
     "BasicInfoDTO",
     "ChemicalBlock",
     "CodeBlock",
-    "CourseBasicInfoDTO",
+    "CourseVersionBasicInfoDTO",
     "CourseResponse",
     "CreateCourseDTO",
     "CreateLessonDTO",

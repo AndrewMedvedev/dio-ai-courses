@@ -124,13 +124,11 @@ async def generate_course(
         args={
             "graph": agent,
             "input_data": {
-                "generation_context": Context.model_validate(
-                    context.model_dump(exclude={"settings"})
-                ),
+                "generation_context": Context.model_validate(context.model_dump()),
             },
             "config": RunnableConfig(
                 configurable={
-                    "thread_id": f"course:{context.course_id}:task:{taskiq_context.message.task_id}",
+                    "thread_id": f"course:{context.course_version_id}:task:{taskiq_context.message.task_id}",
                 }
             ),
         },
@@ -138,7 +136,7 @@ async def generate_course(
         session=session,
         taskiq_context=taskiq_context,
     )
-    return {"course_id": context.course_id}
+    return {"course_version_id": context.course_version_id}
 
 
 @taskiq_broker.task(
@@ -158,7 +156,7 @@ async def generate_module(
     session: DBSession,
 ) -> dict[str, UUID | str]:
     before_rank, after_rank = await module_repo.find_rank_bounds(
-        course_id=context.course_id,
+        course_version_id=context.course_version_id,
         before_id=context.position.before_id,
         after_id=context.position.after_id,
     )
@@ -178,7 +176,7 @@ async def generate_module(
             },
             "config": RunnableConfig(
                 configurable={
-                    "thread_id": f"course:{context.course_id}:module:{rank}:task:{taskiq_context.message.task_id}"
+                    "thread_id": f"course:{context.course_version_id}:module:{rank}:task:{taskiq_context.message.task_id}"
                 }
             ),
         },
@@ -186,7 +184,7 @@ async def generate_module(
         session=session,
         taskiq_context=taskiq_context,
     )
-    return {"course_id": context.course_id, "module_rank": rank}
+    return {"course_version_id": context.course_version_id, "module_rank": rank}
 
 
 @taskiq_broker.task(task_name="courses.generate_lesson", **RETRY_OPTS)
@@ -224,7 +222,7 @@ async def generate_lesson(
             },
             "config": RunnableConfig(
                 configurable={
-                    "thread_id": f"course:{context.course_id}:module:{context.module_id}:lesson:{rank}:task:{taskiq_context.message.task_id}"  # noqa: E501
+                    "thread_id": f"course:{context.course_version_id}:module:{context.module_id}:lesson:{rank}:task:{taskiq_context.message.task_id}"  # noqa: E501
                 }
             ),
         },
@@ -234,7 +232,7 @@ async def generate_lesson(
     )
 
     return {
-        "course_id": context.course_id,
+        "course_version_id": context.course_version_id,
         "module_id": context.module_id,  # pyright: ignore[reportReturnType]
         "lesson_rank": rank,
     }
@@ -248,14 +246,14 @@ async def generate_lesson(
     timeout=60,
 )
 async def index_lesson(
-    course_id: UUID,
+    course_version_id: UUID,
     lesson_id: UUID,
     lesson_repo: LessonRepoDep,
     vector_repo: VectorRepoDep,
 ) -> None:
     logger.info(
         "Starting lesson indexing: course_id=%s lesson_id=%s",
-        course_id,
+        course_version_id,
         lesson_id,
     )
     lesson = await lesson_repo.read(lesson_id)
@@ -264,13 +262,13 @@ async def index_lesson(
         return
     try:
         lesson_text = get_lesson_context(lesson)
-        document_id = f"lesson:{course_id}:{lesson.id}"
+        document_id = f"lesson:{course_version_id}:{lesson.id}"
 
         await vector_repo.create(
             text=lesson_text,
             document_id=document_id,
             metadata={
-                "course_id": str(course_id),
+                "course_version_id": str(course_version_id),
                 "lesson_id": str(lesson.id),
                 "document_id": document_id,
                 "source": lesson.title,
@@ -282,13 +280,13 @@ async def index_lesson(
         logger.info(
             "Indexed lesson %s for course %s as document %s",
             lesson.id,
-            course_id,
+            course_version_id,
             document_id,
         )
     except Exception:
         logger.exception(
             "Lesson indexing failed: course_id=%s lesson_id=%s",
-            course_id,
+            course_version_id,
             lesson_id,
         )
         raise

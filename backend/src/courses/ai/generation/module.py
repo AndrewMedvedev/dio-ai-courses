@@ -126,7 +126,7 @@ class ModuleAgent:
         if result.output is None:
             raise ValueError
         module = Module(
-            course_id=state["generation_context"].course_id,
+            course_version_id=state["generation_context"].course_version_id,
             title=result.output.title,
             description=result.output.description,
             learning_objectives=result.output.learning_objectives,
@@ -162,7 +162,7 @@ class ModuleAgent:
         learning_objectives: list[str],
     ) -> Lesson:
         lesson_thread_id = (
-            f"course:{generation_context.course_id}:module:{module_id}:lesson:{rank}"
+            f"course:{generation_context.course_version_id}:module:{module_id}:lesson:{rank}"
         )
 
         async with self.semaphore:

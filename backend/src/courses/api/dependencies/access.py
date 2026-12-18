@@ -7,6 +7,7 @@ from fastapi import Depends
 
 from src.courses.api.dependencies.repos import MemberRepoDep
 from src.courses.application.catalog.repos import BasicCourseRepository
+from src.courses.application.catalog.repos.basic import CourseOwnershipRepository
 from src.courses.application.enrollment.access import course_access
 from src.iam.dependencies import CurrentIdentity
 from src.iam.domain.entities import Permission
@@ -14,7 +15,7 @@ from src.iam.domain.entities import Permission
 
 def check_access(
     permission: Permission,
-    repo_provider: Callable[..., BasicCourseRepository[Any, Any]],
+    repo_provider: Callable[..., CourseOwnershipRepository],
 ) -> Callable[..., Awaitable[None]]:
     async def dependency(
         uid: UUID,

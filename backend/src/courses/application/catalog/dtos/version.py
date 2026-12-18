@@ -1,22 +1,19 @@
-from datetime import datetime
+from typing import Self
+
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic.alias_generators import to_camel
+from pydantic.json_schema import SkipJsonSchema
 
-from src.courses.application.catalog.dtos.image_url import reject_temporary_signed_image_url
-from src.courses.application.catalog.dtos.settings import (
-    AssignmentSettingsDTO,
-    AssignmentSettingsUpdateDTO,
-    CourseSettingsDTO,
-    CourseSettingsUpdateDTO,
-)
 from src.courses.domain.catalog.enums import CourseVersionStatus, DifficultyLevel
 
 
 class CourseVersionResponse(BaseModel):
     model_config = ConfigDict(
-        alias_generator=to_camel, populate_by_name=True, from_attributes=True
+        alias_generator=to_camel,
+        populate_by_name=True,
+        from_attributes=True,
     )
 
     id: UUID
@@ -26,93 +23,43 @@ class CourseVersionResponse(BaseModel):
     description: str
     difficulty: DifficultyLevel
     tags: list[str]
-    image_url: str | None = None
+    image_id: str | None = None
     learning_objectives: list[str] = Field(default_factory=list)
     course_settings: dict
     assignment_settings: dict
     status: CourseVersionStatus
     changelog: str | None = None
-    published_at: datetime | None = None
 
 
-class CourseCreatedResponse(BaseModel):
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+class CreateNewVersionDTO(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=to_camel,
+        extra="forbid",
+    )
 
-    course_id: UUID
-    version_id: UUID
-    version: int
-    version_status: CourseVersionStatus
-
-
-class CreateCourseVersionDTO(BaseModel):
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
-
-    _validate_image_url = field_validator("image_url")(reject_temporary_signed_image_url)
-
-    source_version_id: UUID | None = None
-    title: str | None = None
-    description: str | None = None
-    difficulty: DifficultyLevel | None = None
-    tags: list[str] | None = None
-    image_url: str | None = None
-    learning_objectives: list[str] = Field(default_factory=list)
-    course_settings: dict = Field(default_factory=dict)
-    assignment_settings: dict = Field(default_factory=dict)
-    copy_modules: bool = True
-    copy_lessons: bool = True
-    copy_content: bool = True
-    copy_assignments: bool = True
-    copy_settings: bool = True
+    source_version_id: UUID
+    copy_assessments: bool = True
     changelog: str | None = None
-
-    @model_validator(mode="after")
-    def validate_settings(self) -> CreateCourseVersionDTO:
-        CourseSettingsDTO.model_validate(self.course_settings)
-        AssignmentSettingsDTO.model_validate(self.assignment_settings)
-        return self
-
-    @model_validator(mode="after")
-    def reject_null_for_non_nullable_metadata(self) -> CreateCourseVersionDTO:
-        non_nullable_fields = {"title", "description", "difficulty", "tags", "learning_objectives"}
-        invalid = [
-            name
-            for name in self.model_fields_set & non_nullable_fields
-            if getattr(self, name) is None
-        ]
-        if invalid:
-            raise ValueError(f"Fields cannot be null: {', '.join(sorted(invalid))}")
-        return self
 
 
 class UpdateCourseVersionDTO(BaseModel):
-    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
-
-    _validate_image_url = field_validator("image_url")(reject_temporary_signed_image_url)
-
-    title: str | None = None
-    description: str | None = None
-    difficulty: DifficultyLevel | None = None
-    tags: list[str] | None = None
-    image_url: str | None = None
-    learning_objectives: list[str] | None = None
-    course_settings: dict | None = None
-    assignment_settings: dict | None = None
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=to_camel,
+        extra="forbid",
+    )
+    title: str | SkipJsonSchema[None] = None
+    description: str | SkipJsonSchema[None] = None
+    difficulty: DifficultyLevel | SkipJsonSchema[None] = None
+    tags: list[str] | SkipJsonSchema[None] = None
+    image_id: str | None = None
+    learning_objectives: list[str] | SkipJsonSchema[None] = None
     changelog: str | None = None
 
     @model_validator(mode="after")
-    def validate_settings(self) -> UpdateCourseVersionDTO:
-        if self.course_settings is not None:
-            CourseSettingsUpdateDTO.model_validate(self.course_settings)
-        if self.assignment_settings is not None:
-            AssignmentSettingsUpdateDTO.model_validate(self.assignment_settings)
-        return self
-
-    @model_validator(mode="after")
-    def reject_null_for_non_nullable_fields(self) -> UpdateCourseVersionDTO:
-        nullable_fields = {"image_url", "changelog"}
-        invalid = [
-            name for name in self.model_fields_set - nullable_fields if getattr(self, name) is None
-        ]
-        if invalid:
-            raise ValueError(f"Fields cannot be null: {', '.join(sorted(invalid))}")
+    def reject_explicit_null(self) -> Self:
+        for field in self.model_fields_set - {"image_id", "changelog"}:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
         return self
