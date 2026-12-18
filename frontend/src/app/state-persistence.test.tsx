@@ -407,7 +407,7 @@ void test('practice: draft, result and AI feedback survive remount and storage h
   );
   assert.equal(page.root.findByType('textarea').props.value, 'print(42)');
   assert.equal(calls.length, 1);
-  await click(button(page, 'Проверить решение'));
+  await click(button(page, 'Отправить работу'));
   assert.match(JSON.stringify(page.toJSON()), /Решение верное/);
   const saved = storage.getItem(assessmentKey('practice-1'))!;
   await unmount(page);
@@ -437,7 +437,7 @@ void test('test: selected answers and checked result restore from localStorage',
   await unmount(page);
   page = await render(<LessonTestAgent moduleId="module" lessonId="test-1" />);
   assert.equal(page.root.findAllByType('input')[0].props.checked, true);
-  await click(button(page, 'Проверить ответы'));
+  await click(button(page, 'Отправить ответы'));
   const saved = storage.getItem(assessmentKey('test-1', 'test'))!;
   await unmount(page);
   storage.setItem(assessmentKey('test-restored', 'test'), saved);
@@ -729,7 +729,7 @@ void test('uploaded solution restores with its filename and is checked without r
     <LessonPracticeAgent moduleId="module" lessonId="file-restored" />,
   );
   assert.match(JSON.stringify(page.toJSON()), /saved.py/);
-  await click(button(page, 'Проверить решение'));
+  await click(button(page, 'Отправить работу'));
   assert.match(JSON.stringify(page.toJSON()), /File checked/);
   assert.equal(calls.length, 2);
   await unmount(page);
@@ -2386,7 +2386,7 @@ void test('lesson preflight blocks a paid check on 404 and retains the typed sol
     assert.match(url, /\/lessons\/preflight$/);
     return Response.json({ detail: 'Lesson removed' }, { status: 404 });
   };
-  await click(button(page, 'Проверить решение'));
+  await click(button(page, 'Отправить работу'));
   assert.equal(
     calls.some((url) => url.includes('/agents/check/')),
     false,
@@ -2406,6 +2406,84 @@ void test('lesson preflight blocks a paid check on 404 and retains the typed sol
     calls.filter((url) => url.includes('/agents/practices/')).length,
     1,
   );
+  await unmount(page);
+});
+
+void test('detailed answers: show all questions, require nonblank responses and submit in order', async () => {
+  responder = (url) => {
+    assert.match(url, /agents\/tests\//);
+    return Response.json({
+      practice_id: 'multi',
+      practice: {
+        test_type: 'detailed_answer',
+        questions: [{ text: 'GET?' }, { text: 'POST?' }],
+      },
+    });
+  };
+  const page = await render(
+    <LessonTestAgent moduleId="module" lessonId="details" />,
+  );
+  await click(button(page, 'Получить вопросы'));
+  const fields = page.root.findAllByType('textarea');
+  assert.equal(fields.length, 2);
+  const typeAnswer = (i: number, value: string) =>
+    act(() => {
+      (fields[i].props.onChange as (event: unknown) => void)({
+        target: { value },
+      });
+    });
+  typeAnswer(1, ' POST ');
+  typeAnswer(0, '   ');
+  assert.equal(button(page, 'Отправить ответы').props.disabled, true);
+  typeAnswer(0, 'GET');
+  assert.equal(button(page, 'Отправить ответы').props.disabled, false);
+  let payload: unknown;
+  responder = (url, options) => {
+    if (url.includes('/lessons/'))
+      return Response.json({ id: 'details', title: 'Lesson' });
+    assert.ok(typeof options?.body === 'string');
+    payload = JSON.parse(options.body);
+    return Response.json({ score: 85 });
+  };
+  await click(button(page, 'Отправить ответы'));
+  assert.deepEqual((payload as { answers: unknown }).answers, {
+    'GET?': 'GET',
+    'POST?': 'POST',
+  });
+  assert.ok(fields.every((field) => field.props.disabled));
+  await unmount(page);
+});
+
+void test('practice: dropped files respect formats, single-file limit and removal', async () => {
+  const page = await render(
+    <LessonPracticeAgent moduleId="module" lessonId="drop" />,
+  );
+  await click(button(page, 'Получить задание'));
+  await click(button(page, 'Загрузить файл'));
+  const drop = (...names: string[]) =>
+    act(() => {
+      const zone = page.root
+        .findAllByType('label')
+        .find((item) => item.props.onDrop)!;
+      (zone.props.onDrop as (event: unknown) => void)({
+        preventDefault: () => {},
+        dataTransfer: { files: names.map((name) => new File(['test'], name)) },
+      });
+    });
+  const disabled = () =>
+    Boolean(button(page, 'Отправить работу').props.disabled);
+  drop('wrong.txt');
+  assert.equal(disabled(), true);
+  drop('one.py', 'two.py');
+  assert.equal(disabled(), true);
+  drop('report.PY');
+  assert.equal(disabled(), false);
+  drop('wrong.txt');
+  assert.equal(disabled(), true);
+  assert.match(JSON.stringify(page.toJSON()), /report.PY/);
+  await click(page.root.findByProps({ 'aria-label': 'Удалить файл' }));
+  assert.doesNotMatch(JSON.stringify(page.toJSON()), /report.PY/);
+  assert.equal(disabled(), true);
   await unmount(page);
 });
 
@@ -2491,4 +2569,83 @@ void test('theory retries a failed save, deduplicates requests and shows partial
   } finally {
     await unmount(page);
   }
+});
+
+void test('questions without a test type use options for both rendering and submission', async () => {
+  responder = () =>
+    Response.json({
+      practice_id: 'mixed',
+      practice: {
+        questions: [
+          { text: 'Method?', options: ['GET', 'POST'] },
+          { text: 'Why?' },
+        ],
+      },
+    });
+  const page = await render(
+    <LessonTestAgent moduleId="module" lessonId="mixed" />,
+  );
+  await click(button(page, 'Получить вопросы'));
+  const radios = page.root.findAllByProps({ type: 'radio' });
+  assert.equal(radios.length, 2);
+  act(() => {
+    (radios[1].props.onChange as () => void)();
+    (
+      page.root.findByType('textarea').props.onChange as (
+        event: unknown,
+      ) => void
+    )({ target: { value: ' Create ' } });
+  });
+  let payload: unknown;
+  responder = (url, options) => {
+    if (url.includes('/lessons/')) return Response.json({ id: 'mixed' });
+    assert.ok(typeof options?.body === 'string');
+    payload = JSON.parse(options.body);
+    return Response.json({ score: 85 });
+  };
+  await click(button(page, 'Отправить ответы'));
+  assert.deepEqual((payload as { answers: unknown }).answers, {
+    'Method?': 'POST',
+    'Why?': 'Create',
+  });
+  await unmount(page);
+});
+
+void test('practice submits the selected source extension after restoring a draft', async () => {
+  responder = () =>
+    Response.json({
+      practice_id: 'code',
+      practice: { title: 'Code', allowed_extensions: ['.pdf', '.py', '.cpp'] },
+    });
+  const element = <LessonPracticeAgent moduleId="module" lessonId="code" />;
+  let page = await render(element);
+  await click(button(page, 'Получить задание'));
+  await click(button(page, 'Написать решение'));
+  const select = page.root.findByType('select');
+  assert.deepEqual(
+    select.findAllByType('option').map((o) => String(o.props.value)),
+    ['.py', '.cpp'],
+  );
+  act(() => {
+    (select.props.onChange as (e: unknown) => void)({
+      target: { value: '.cpp' },
+    });
+    (page.root.findByType('textarea').props.onChange as (e: unknown) => void)({
+      target: { value: 'int main() {}' },
+    });
+  });
+  await unmount(page);
+  page = await render(element);
+  assert.equal(page.root.findByType('select').props.value, '.cpp');
+  let submitted: File | null = null;
+  responder = (url, options) => {
+    if (url.includes('/lessons/')) return Response.json({ id: 'code' });
+    submitted = (options?.body as FormData).get('file') as File;
+    return Response.json({ score: 100 });
+  };
+  await click(button(page, 'Отправить работу'));
+  assert.ok(submitted);
+  assert.equal((submitted as File).name, 'solution.cpp');
+  assert.equal(await (submitted as File).text(), 'int main() {}');
+  await unmount(page);
 });

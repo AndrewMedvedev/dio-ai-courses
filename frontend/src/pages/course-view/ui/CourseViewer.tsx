@@ -11,7 +11,6 @@ import {
 import { LessonChatWorkspace } from '@/widgets/lesson-chat-workspace';
 import {
   CourseNavigationTree,
-  formatCourseLevel,
   getCachedCourseBasicInfo as getCourseBasicInfo,
   getCourseLearningStructure,
   getLessonById,
@@ -22,7 +21,6 @@ import {
   ContentBlocks,
   LessonTheoryTitle,
   CourseBasicInfo,
-  LessonBasicInfo,
   type ContentBlock,
   type CourseNode,
   type LearningCourse,
@@ -1073,7 +1071,7 @@ export function CourseViewer({
           }}
         >
           <div
-            className={`lesson-scroll-frame generated-course-scroll-frame tw:[&_.lesson-agent-start]:[background:transparent]! tw:[&_.lesson-agent-start]:border-0! tw:[&_.lesson-agent-start]:p-0! tw:[&_.lesson-agent-head_h2]:text-[22px]! tw:min-w-0 tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:[&_h2]:[font-family:Inter,sans-serif] tw:[&_h3]:[font-family:Inter,sans-serif] tw:[&_.course-category]:hidden ${isReadingTheory ? 'tw:px-[clamp(20px,2.4vw,44px)] tw:pt-[clamp(24px,2.4vw,40px)] tw:pb-[56px] tw:max-760:px-[20px] tw:max-760:pb-[100px]' : 'tw:p-[28px] tw:max-760:p-[20px]'}`}
+            className={`lesson-scroll-frame generated-course-scroll-frame tw:has-[>.lesson-agent-panel:not(.lesson-agent-start)]:p-0! tw:[&_.lesson-agent-start]:[background:transparent]! tw:[&_.lesson-agent-start]:border-0! tw:[&_.lesson-agent-start]:p-0! tw:[&_.lesson-agent-head_h2]:text-[22px]! tw:min-w-0 tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:[&_h2]:[font-family:Inter,sans-serif] tw:[&_h3]:[font-family:Inter,sans-serif] tw:[&_.course-category]:hidden ${isReadingTheory ? 'tw:px-[clamp(20px,2.4vw,44px)] tw:pt-[clamp(24px,2.4vw,40px)] tw:pb-[56px] tw:max-760:px-[20px] tw:max-760:pb-[100px]' : 'tw:p-[28px] tw:max-760:p-[20px]'}`}
           >
             {isMetricsMode ? (
               selectedLesson ? (
@@ -1089,13 +1087,6 @@ export function CourseViewer({
               )
             ) : selectedBlock && selectedLesson ? (
               <>
-                {!isReadingTheory && (
-                  <LessonBasicInfo
-                    lesson={lessonBasicInfo}
-                    compact
-                    level={formatCourseLevel(course.difficulty || course.level)}
-                  />
-                )}
                 {activeTab === 'questions' ? (
                   <LessonTestAgent
                     key={`${selectedBlock.id}:${selectedLesson.id}:test`}
