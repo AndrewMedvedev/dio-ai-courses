@@ -2,8 +2,7 @@
 
 from dataclasses import dataclass
 
-from src.courses.domain.catalog.entities import Course
-from src.courses.domain.enrollment.entities import Member
+from src.courses.application.catalog.policies import ManageCourseOptions, can_take_action
 from src.courses.domain.enrollment.vo import MemberRole
 from src.courses.domain.permissions.invitations import INVITE
 from src.iam.application.dtos.identity import Identity
@@ -12,21 +11,21 @@ from src.iam.domain.vo import PermissionScope
 
 
 @dataclass(kw_only=True, slots=True)
-class InviteCourseOptions:
-    course: Course
-    member: Member | None
-    role: MemberRole
+class InviteCourseOptions(ManageCourseOptions):
+    assigned_role: MemberRole
 
 
 @register_policy(INVITE, PermissionScope.COURSE)
-def can_invite_in_course(identity: Identity, resource: InviteCourseOptions) -> bool:
-    if identity.id == resource.course.creator_id:
-        return True
-
-    if resource.member is None:
+def can_invite_in_course(
+    identity: Identity,
+    resource: ManageCourseOptions,
+) -> bool:
+    if not can_take_action(identity, resource):
         return False
 
-    return resource.member.role.can_assign(resource.role)
+    if isinstance(resource, InviteCourseOptions):
+        return resource.member_role is not None and resource.member_role.can_assign(
+            resource.assigned_role
+        )
 
-
-__all__ = ("InviteCourseOptions", "can_invite_in_course")
+    return True

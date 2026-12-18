@@ -3,6 +3,7 @@ from ddf.domain.exceptions import DomainError
 from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
+
 def value_error_handler(_request: Request, exc: ValueError) -> JSONResponse:
     return JSONResponse(
         status_code=status.HTTP_400_BAD_REQUEST,

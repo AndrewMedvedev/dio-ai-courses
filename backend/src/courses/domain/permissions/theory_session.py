@@ -6,12 +6,14 @@ READ = register_permission(
     Permission(
         resource="theory_session",
         action="read",
-        scopes=frozenset({
-            PermissionScope.COURSE,
-            PermissionScope.ORGANIZATION,
-            PermissionScope.OWN,
-            PermissionScope.COURSE,
-        }),
+        scopes=frozenset(
+            {
+                PermissionScope.COURSE,
+                PermissionScope.ORGANIZATION,
+                PermissionScope.OWN,
+                PermissionScope.COURSE,
+            }
+        ),
         title="Просмотр списка метрик теории",
     ),
 )

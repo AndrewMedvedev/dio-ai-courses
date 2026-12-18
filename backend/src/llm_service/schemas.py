@@ -28,7 +28,6 @@ class LLMTextRequest(BaseModel):
     temperature: float | None = None
     text: dict[str, Any] | None = None
     disable_retries: bool | None = None
-    final_tool_name: str | None = None
 
     def format_schema(self, schema: type[BaseModel]) -> None:
         self.text = {
@@ -51,10 +50,10 @@ class LLMImageRequest(BaseModel):
     output_format: str = "png"
 
 
-class LLMTextResponse(BaseModel):
+class LLMTextResponse[OutputT](BaseModel):
     """Структурированный результат парсинга ответа от Responses API"""
 
-    output: dict[str, Any] | None = Field(None, description="Текст ответа модели в dict формате")
+    output: OutputT | None = Field(None, description="Текст ответа модели")
     raw_text: dict[str, Any] | str | None = Field(
         None, description="Сырой текстовый ответ модели, если JSON не ожидался"
     )

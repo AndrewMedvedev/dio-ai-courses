@@ -42,7 +42,7 @@ export async function askInterviewerAgent(
     await jsonRequest(
       `/agents/courses/interviewer/${encodeURIComponent(String(payload.course_id || payload.courseId))}`,
       'POST',
-      toAgentChatPayload(payload),
+      { ...toAgentChatPayload(payload), settings: payload.settings },
       options,
     ),
   );

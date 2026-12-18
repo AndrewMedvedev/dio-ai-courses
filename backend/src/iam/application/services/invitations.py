@@ -106,7 +106,11 @@ class InvitationService:
         """
         Отзыв ошибочно отправленного приглашения.
         """
-        invitation = await get_or_raise_not_found(self.invitation_repo.read, invitation_id, Invitation)
+        invitation = await get_or_raise_not_found(
+            self.invitation_repo.read,
+            invitation_id,
+            Invitation,
+        )
         if invitation.organization_id != organization_id:
             raise NotFoundError("Invitation not found.")
         if invitation.deleted_at:
@@ -116,6 +120,7 @@ class InvitationService:
             raise NotFoundError("Invitation not found.")
         if invitation.is_used:
             raise AlreadyExistsError("Accepted invitations cannot be revoked.")
-        await self.invitation_repo.update(invitation_id, deleted_at=current_datetime())
+        invitation.delete(current_datetime())
+        await self.invitation_repo.update(invitation)
         await self.transaction(invitation)
         logger.info("Invitation deleted successfully")

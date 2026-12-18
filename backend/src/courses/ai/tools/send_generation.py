@@ -4,14 +4,20 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel
 
 from src.core.database import session_factory
-from src.courses.ai.schemas.contexts import Context, GenerationContext, RuntimeContext
+from src.courses.ai.schemas.contexts import (
+    Context,
+    GenerationContext,
+    RuntimeContext,
+)
 from src.courses.domain.generation.entities import (
     GenerationSession,
 )
 from src.courses.domain.generation.enums import (
     GenerationStatus,
 )
-from src.courses.infra.database.repos.generation_session import SqlGenerationSessionRepository
+from src.courses.infra.generation.database.repos.generation_session import (
+    SqlGenerationSessionRepository,
+)
 from src.llm_service import Runtime, tool
 
 logger = logging.getLogger(__name__)
@@ -34,7 +40,7 @@ class State(RuntimeContext):
 )
 async def send_course_for_generation(
     prompt: str,
-    runtime: Runtime[Context, State],
+    runtime: Runtime[GenerationContext, State],
 ) -> str:
     context = Context(
         user_id=runtime.context.user_id,
@@ -42,7 +48,7 @@ async def send_course_for_generation(
         organization_id=runtime.context.organization_id,
         prompt=prompt,
     )
-    from src.courses.infra.tasks import generate_course  # noqa: PLC0415
+    from src.courses.infra.catalog.tasks import generate_course  # noqa: PLC0415
 
     task_id = f"course-generation:{uuid4()}"
     async with session_factory() as session:
@@ -91,7 +97,7 @@ async def send_module_for_generation(
     structure: GenerationInput,
     runtime: Runtime[GenerationContext, State],
 ) -> str:
-    from src.courses.infra.tasks import generate_module  # noqa: PLC0415
+    from src.courses.infra.catalog.tasks import generate_module  # noqa: PLC0415
 
     task_id = f"module-generation:{uuid4()}"
     async with session_factory() as session:
@@ -144,7 +150,7 @@ async def send_lesson_for_generation(
     structure: GenerationInput,
     runtime: Runtime[GenerationContext, State],
 ) -> str:
-    from src.courses.infra.tasks import generate_lesson  # noqa: PLC0415
+    from src.courses.infra.catalog.tasks import generate_lesson  # noqa: PLC0415
 
     task_id = f"lesson-generation:{uuid4()}"
     async with session_factory() as session:

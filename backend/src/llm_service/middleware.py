@@ -1,15 +1,14 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from abc import ABC
 from collections.abc import Awaitable, Callable
 
-from .protocols import (
-    LLMServiceProtocol,
-    LLMTextServiceProtocol,
-    ResponseT,
-)
+from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from .protocols import LLMServiceProtocol, LLMTextServiceProtocol
 from .schemas import ToolCallParsed
 
 Messages = list[dict[str, Any]] | str
@@ -30,7 +29,7 @@ class BaseAgentMiddleware(ABC):  # noqa: B024
     ) -> Messages:
         return messages
 
-    async def after_agent(
+    async def after_agent[ResponseT: BaseModel](
         self,
         service: LLMServiceProtocol,  # noqa: ARG002
         response: ResponseT,
@@ -45,7 +44,7 @@ class BaseAgentMiddleware(ABC):  # noqa: B024
     ) -> Messages:
         return messages
 
-    async def after_model(
+    async def after_model[ResponseT: BaseModel](
         self,
         service: LLMServiceProtocol,  # noqa: ARG002
         response: ResponseT,

@@ -5,7 +5,7 @@ import logging
 from ddgs import DDGS
 from pydantic import BaseModel, Field
 
-from src.courses.infra.browser_automation import (
+from src.courses.infra.catalog.browser_automation import (
     get_page_text,
 )
 from src.llm_service import tool

@@ -13,6 +13,6 @@ class LessonTheorySessionRepository(Repository[LessonTheorySession], Protocol):
         self,
         *,
         lesson_id: UUID,
-        user_id: UUID,
+        member_id: UUID,
         filters: LessonTheorySessionFilters | None = None,
     ) -> list[LessonTheorySession]: ...

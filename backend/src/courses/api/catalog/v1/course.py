@@ -1,29 +1,33 @@
-import logging
-from uuid import UUID
+from typing import Annotated
+
+from datetime import UTC, datetime
 
 from ddf.application.dtos import OffsetPagination, Page
-from ddf.application.exceptions import NotFoundError
-from fastapi import APIRouter, Depends, status
+from ddf.domain.utils import apply_changes
+from fastapi import APIRouter, Depends, Query, status
 
-from src.courses.api.dependencies.access import course_access
-from src.courses.api.dependencies.catalog import CourseCrudDep
-from src.courses.api.dependencies.catalog.course import change_course_status, map_to_response
+from src.courses.api.dependencies.access import check_access
+from src.courses.api.dependencies.catalog.course import (
+    CreateCourseVersionDep,
+    GetAvailabilityDep,
+    GetCourseDep,
+    UpdateAvailabilityDep,
+)
 from src.courses.api.dependencies.repos import CourseRepoDep, get_course_repo
-from src.courses.application.catalog.dtos.basic_info import CourseBasicInfoDTO
 from src.courses.application.catalog.dtos.course import (
-    CourseResponse,
-    CreateCourseDTO,
-    UpdateCourseDTO,
+    CourseCreateResponse,
+    CourseListResponse,
+    PublicCourseFilters,
+    PublicCourseResponse,
 )
-from src.courses.domain.catalog.enums import (
-    CourseStatus,
+from src.courses.application.catalog.dtos.settings import (
+    CourseAvailabilityDTO,
 )
-from src.courses.domain.permissions.courses import CREATE, DELETE, UPDATE
+from src.courses.domain.catalog.enums import DifficultyLevel
+from src.courses.domain.permissions.courses import CREATE, DELETE, READ, UPDATE
 from src.iam.dependencies import require_permissions
 from src.iam.dependencies.identity import CurrentIdentity
 from src.shared.dependencies import DBSession
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/courses", tags=["Courses"])
 
@@ -31,127 +35,84 @@ router = APIRouter(prefix="/courses", tags=["Courses"])
 @router.post(
     "",
     summary="Создать курс",
-    description="Создаёт новый курс с указанными названием, описанием, уровнем сложности и тегами. Создатель курса становится его автором.",
+    description="Создаёт курс и первую версию с настройками по умолчанию.",
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_permissions(CREATE.code))],
 )
-async def create_course(
-    crud: CourseCrudDep,
-    identity: CurrentIdentity,
-    dto: CreateCourseDTO,
-) -> CourseResponse:
-    return await crud.create(dto, identity)
+async def create_course(result: CreateCourseVersionDep) -> CourseCreateResponse:
+    return result
 
 
 @router.post(
     "/search",
     summary="Получить список курсов",
-    description="Возвращает постраничный список курсов. Параметры пагинации передаются в теле запроса.",
+    description="Возвращает постраничный список опубликованных публичных курсов.",
     status_code=status.HTTP_200_OK,
 )
 async def get_course_with_pagination(
     repo: CourseRepoDep,
     pagination: OffsetPagination,
-) -> Page[CourseResponse]:
-    result = await repo.find(pagination)
-    return result.map(map_to_response)
+    search: str | None = None,
+    sort: str | None = None,
+    tags: Annotated[list[str] | None, Query()] = None,
+    difficulty: DifficultyLevel | None = None,
+) -> Page[PublicCourseResponse]:
+    filters = PublicCourseFilters(search=search, sort=sort, tags=tags, difficulty=difficulty)
+    return await repo.find_public_courses(pagination, filters)
 
 
 @router.post(
     "/my-courses",
     summary="Получить мои курсы",
-    description="Возвращает постраничный список курсов, в которых текущий пользователь является автором или участником.",
+    description="Курсы текущего пользователя в выбранной организации.",
     status_code=status.HTTP_200_OK,
 )
 async def get_user_courses(
     repo: CourseRepoDep,
     identity: CurrentIdentity,
     pagination: OffsetPagination,
-) -> Page[CourseResponse]:
-    result = await repo.find_user_courses(identity.id, pagination)
-    return result.map(map_to_response)
+) -> Page[CourseListResponse]:
+    return await repo.find_user_courses(
+        identity.id,
+        pagination,
+        organization_id=identity.organization_id,
+    )
+
+
+manage = [Depends(check_access(UPDATE, get_course_repo))]
 
 
 @router.get(
-    "/{course_id}",
-    summary="Получить информацию о курсе",
-    description="Возвращает основную информацию о курсе, его модулях и уроках.",
+    "/{uid}/settings",  # noqa: FAST003
+    summary="Получить настройки доступности курса",
     status_code=status.HTTP_200_OK,
+    dependencies=[Depends(check_access(READ, get_course_repo))],
 )
-async def get_course_basic_info(
-    repo: CourseRepoDep,
-    course_id: UUID,
-) -> CourseBasicInfoDTO:
-    result = await repo.get_by_id_basic_info(course_id)
-    if result is None:
-        raise NotFoundError
-    return result
-
-
-@router.put(
-    "/{uid}",
-    summary="Обновить курс",
-    description="Обновляет переданные поля курса. Неуказанные поля остаются без изменений.",
-    status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(UPDATE, get_course_repo))],
-)
-async def edit_course(
-    crud: CourseCrudDep,
-    uid: UUID,
-    dto: UpdateCourseDTO,
-) -> CourseResponse:
-
-    return await crud.update(uid=uid, dto=dto)
+async def get_course_settings(
+    settings: GetAvailabilityDep,
+) -> CourseAvailabilityDTO:
+    return settings
 
 
 @router.patch(
-    "/{uid}/status",
-    summary="Опубликовать курс",
-    description="Меняет статус курса на опубликованный, после чего курс становится доступен для прохождения.",
+    "/{uid}/settings",  # noqa: FAST003
+    summary="Обновить настройки доступности курса",
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(UPDATE, get_course_repo))],
+    dependencies=manage,
 )
-async def publish_course(
-    repo: CourseRepoDep,
-    session: DBSession,
-    uid: UUID,
-) -> None:
-    await change_course_status(
-        course_id=uid,
-        status=CourseStatus.PUBLISHED,
-        repository=repo,
-        session=session,
-    )
-
-
-@router.post(
-    "/{uid}/invite-only",
-    status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(UPDATE, get_course_repo))],
-)
-async def invite_only_course(
-    repo: CourseRepoDep,
-    session: DBSession,
-    uid: UUID,
-) -> None:
-    await change_course_status(
-        course_id=uid,
-        status=CourseStatus.INVITE_ONLY,
-        repository=repo,
-        session=session,
-    )
+async def update_course_settings(
+    settings: UpdateAvailabilityDep,
+) -> CourseAvailabilityDTO:
+    return settings
 
 
 @router.delete(
-    "/{uid}",
-    summary="Архивировать курс",
-    description="Переводит курс в архивный статус. Данные курса при этом сохраняются.",
+    "/{uid}",  # noqa: FAST003
+    summary="Удалить курс",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(course_access(DELETE, get_course_repo))],
+    dependencies=[Depends(check_access(DELETE, get_course_repo))],
 )
-async def delete_course(
-    crud: CourseCrudDep,
-    uid: UUID,
-) -> None:
-
-    await crud.delete(uid)
+async def delete_course(course: GetCourseDep, repo: CourseRepoDep, session: DBSession) -> None:
+    apply_changes(course, deleted_at=datetime.now(UTC))
+    await repo.update(course)
+    await session.commit()

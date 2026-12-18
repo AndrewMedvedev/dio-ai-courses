@@ -13,7 +13,7 @@ class CourseProgressResponse(BaseModel):
     id: UUID = Field(description="Системный уникальный идентификатор.")
     created_at: AwareDatetime = Field(description="Дата создания.")
     updated_at: AwareDatetime = Field(description="Дата последнего обновления.")
-    user_id: UUID
+    member_id: UUID
     course_id: UUID
     progress_percent: float = 0
 

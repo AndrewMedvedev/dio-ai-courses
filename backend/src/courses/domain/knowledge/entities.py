@@ -8,10 +8,11 @@ from src.courses.domain.knowledge.enums import DocumentNodeType
 
 @dataclass(kw_only=True, slots=True)
 class Document(Entity):
-    """Описывает доменную сущность `Document` и её данные для бизнес-логики."""
+    """Узел иерархического документа."""
 
     owner_id: UUID
-    parent_node_id: UUID | None = None
     node_type: DocumentNodeType
+    position: int = 0
+    parent_node_id: UUID | None = None
     title: str | None = None
     content: str | None = None

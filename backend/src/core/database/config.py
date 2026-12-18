@@ -12,7 +12,7 @@ class PostgresConfig(BaseSettings):
     host: str = "localhost"
     port: int = 5432
     username: str = "postgres"
-    password: str = "<PASSWORD>"
+    password: str = "password"  # noqa: S105
     db: str = "postgres"
 
     driver: Literal["asyncpg"] = "asyncpg"

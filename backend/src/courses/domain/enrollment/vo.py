@@ -15,4 +15,4 @@ class MemberRole(StrEnum):
         }[self]
 
     def can_assign(self, role: MemberRole) -> bool:
-        return self.level >= role.level
+        return bool(self.level >= role.level and self.level != 1)

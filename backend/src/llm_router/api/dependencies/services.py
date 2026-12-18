@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import Depends
+from openai import AsyncOpenAI
 
 from src.core.providers import ai_tunnel_client, proxy_api_client
 from src.llm_router.api.dependencies.repos import AIModelsRepoDep
@@ -26,11 +27,33 @@ def get_llm_image_router(
     return LLMImageRouter(
         ai_model_repos=repository,
         event_publisher=event_publisher,
-        client=ai_tunnel_client,
+        client=AsyncOpenAI(
+            api_key="nigga",
+            base_url="http://10.1.50.65:1234/v1",
+            max_retries=0,
+            timeout=3400,
+        ),
         image_client=proxy_api_client,
         media_client=media_client,
         wrapper=cache_ai_models,
     )
+
+
+# def get_llm_text_router(
+#     repository: AIModelsRepoDep,
+#     event_publisher: EventPublisherDep,
+# ) -> LLMTextRouter:
+#     return LLMTextRouter(
+#         ai_model_repos=repository,
+#         event_publisher=event_publisher,
+#         client=AsyncOpenAI(
+#             api_key="nigga",
+#             base_url="http://10.1.50.65:1234/v1",
+#             max_retries=0,
+#             timeout=3400,
+#         ),
+#         wrapper=cache_ai_models,
+#     )
 
 
 def get_llm_text_router(

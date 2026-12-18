@@ -31,6 +31,7 @@ class Member(Entity):
     role: MemberRole
     course_id: UUID
     user_id: UUID
+    course_version_id: UUID | None = None
 
 
 @dataclass(kw_only=True, slots=True)

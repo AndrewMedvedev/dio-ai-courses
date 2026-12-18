@@ -2,103 +2,98 @@ from typing import Annotated
 
 from uuid import UUID
 
-from ddf.application.crud.crud import Crud
 from ddf.application.utils import get_or_raise_not_found
+from ddf.domain.utils import apply_changes
 from fastapi import Depends
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.courses.api.dependencies.repos import CourseRepoDep
+from src.courses.api.dependencies.repos import CourseRepoDep, CourseVersionRepoDep
 from src.courses.application.catalog.dtos.course import (
+    CourseCreateResponse,
     CourseResponse,
     CreateCourseDTO,
-    UpdateCourseDTO,
 )
-from src.courses.application.catalog.repos import CourseRepository
-from src.courses.domain.catalog.entities import Course
-from src.courses.domain.catalog.enums import CourseStatus
-from src.iam.application.dtos import Identity
-from src.shared.dependencies import EventDispatcherDep
-
-CourseCrud = Crud[
-    Course,
-    CourseResponse,
-    CreateCourseDTO,
-    UpdateCourseDTO,
-    Identity,  # create options: creator_id
-    None,  # read options
-    None,  # update options: новый статус
-    None,  # delete options
-]
+from src.courses.application.catalog.dtos.settings import (
+    AssignmentSettingsDTO,
+    CourseAvailabilityDTO,
+    CourseAvailabilityUpdateDTO,
+    CourseSettingsDTO,
+)
+from src.courses.application.catalog.dtos.version import (
+    CourseVersionResponse,
+)
+from src.courses.domain.catalog.entities import Course, CourseVersion
+from src.iam.dependencies import CurrentIdentity
+from src.shared.dependencies import DBSession
 
 
-async def create_handler(
+async def create_course(
     dto: CreateCourseDTO,
-    identity: Identity,
-) -> Course:
-
-    return Course(
+    identity: CurrentIdentity,
+    session: DBSession,
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
+) -> CourseCreateResponse:
+    course = Course(
         creator_id=identity.id,
         organization_id=identity.organization_id,
+    )
+    version = CourseVersion(
+        course_id=course.id,
+        version=1,
         **dto.model_dump(),
+        course_settings=CourseSettingsDTO().model_dump(mode="json"),
+        assignment_settings=AssignmentSettingsDTO().model_dump(mode="json"),
+    )
+    await course_repo.create(course)
+    await version_repo.create(version)
+    await session.commit()
+    return CourseCreateResponse(
+        course=CourseResponse.model_validate(course),
+        version=CourseVersionResponse.model_validate(version),
     )
 
 
-async def update_handler(
-    course: Course,
-    dto: UpdateCourseDTO,
-    options: None = None,
-) -> Course:
-    course.edit(
-        title=dto.title,
-        description=dto.description,
-        difficulty=dto.difficulty,
-        tags=dto.tags,
-    )
-    return course
+CreateCourseVersionDep = Annotated[CourseCreateResponse, Depends(create_course)]
 
 
-async def delete_handler(
-    course: Course,
-    options: None = None,
-) -> Course:
-    course.change_status(CourseStatus.ARCHIVED)
-    return course
+async def get_availability(
+    uid: UUID,
+    repo: CourseRepoDep,
+) -> CourseAvailabilityDTO:
+    course = await get_or_raise_not_found(repo.read, uid, Course)
+    return CourseAvailabilityDTO.model_validate(course)
 
 
-def map_to_response(course: Course) -> CourseResponse:
-    return CourseResponse.model_validate(
-        course,
-        from_attributes=True,
-    )
+GetAvailabilityDep = Annotated[
+    CourseAvailabilityDTO,
+    Depends(get_availability),
+]
 
 
-async def change_course_status(
-    course_id: UUID,
-    status: CourseStatus,
-    repository: CourseRepository,
-    session: AsyncSession,
-) -> None:
-    course = await get_or_raise_not_found(repository.read, course_id, Course)
-    course.change_status(status)
-    await repository.update(course)
+async def update_availability(
+    uid: UUID,
+    dto: CourseAvailabilityUpdateDTO,
+    session: DBSession,
+    repo: CourseRepoDep,
+) -> CourseAvailabilityDTO:
+    course = await get_or_raise_not_found(repo.read, uid, Course)
+
+    apply_changes(course, **dto.model_dump(exclude_unset=True))
+
+    await repo.update(course)
     await session.commit()
 
-
-def get_course_crud(
-    transaction: EventDispatcherDep,
-    repo: CourseRepoDep,
-) -> CourseCrud:
-    return CourseCrud(
-        repository=repo,  # pyright: ignore[reportArgumentType]
-        dispatcher=transaction,
-        to_response=map_to_response,
-        create_handler=create_handler,  # pyright: ignore[reportArgumentType]
-        update_handler=update_handler,
-        delete_handler=delete_handler,
-    )
+    return CourseAvailabilityDTO.model_validate(course)
 
 
-CourseCrudDep = Annotated[
-    CourseCrud,
-    Depends(get_course_crud),
+UpdateAvailabilityDep = Annotated[
+    CourseAvailabilityDTO,
+    Depends(update_availability),
 ]
+
+
+async def get_course(uid: UUID, repo: CourseRepoDep) -> Course:
+    return await get_or_raise_not_found(repo.read, uid, Course)
+
+
+GetCourseDep = Annotated[Course, Depends(get_course)]

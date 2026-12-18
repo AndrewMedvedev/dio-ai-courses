@@ -25,7 +25,7 @@ class UserOrm(Base, EntityMixin):
     password_hash: Mapped[StrUnique]
     is_active: Mapped[bool]
 
-    memberships: Mapped[list["MembershipOrm"]] = relationship(back_populates="user")
+    memberships: Mapped[list[MembershipOrm]] = relationship(back_populates="user")
 
     __table_args__ = (Index("ix_users_is_active", "is_active"),)
 
@@ -61,7 +61,7 @@ class MembershipOrm(Base, EntityMixin):
     expires_at: Mapped[DatetimeTzNull]
     is_active: Mapped[bool]
 
-    user: Mapped["UserOrm"] = relationship(back_populates="memberships")
+    user: Mapped[UserOrm] = relationship(back_populates="memberships")
 
     __table_args__ = (
         Index("ix_memberships_organization_id", "organization_id"),

@@ -93,7 +93,7 @@ def _ensure_strict_json_schema(  # noqa: C901
     показывает, в какой части схемы возникла проблема.
     `root` — ссылка на схему целиком, нужна для разрешения `$ref` вида "#/...".
     """
-    if not is_dict(json_schema):
+    if not isinstance(json_schema, dict):
         raise TypeError(f"Ожидался словарь в {json_schema!r}; путь={path}")
 
     # --- 1. Рекурсивно обходим определения переиспользуемых типов ---
@@ -102,12 +102,12 @@ def _ensure_strict_json_schema(  # noqa: C901
     # pydantic v1, но мы его тоже поддерживаем на случай, если кто-то
     # передаст схему, собранную вручную или сторонним инструментом.
     defs = json_schema.get("$defs")
-    if is_dict(defs):
+    if isinstance(defs, dict):
         for def_name, def_schema in defs.items():
             _ensure_strict_json_schema(def_schema, path=(*path, "$defs", def_name), root=root)
 
     definitions = json_schema.get("definitions")
-    if is_dict(definitions):
+    if isinstance(definitions, dict):
         for definition_name, definition_schema in definitions.items():
             _ensure_strict_json_schema(
                 definition_schema, path=(*path, "definitions", definition_name), root=root
@@ -120,7 +120,7 @@ def _ensure_strict_json_schema(  # noqa: C901
 
     # --- 3. object: все properties -> required, рекурсия внутрь каждого ---
     properties = json_schema.get("properties")
-    if is_dict(properties):
+    if isinstance(properties, dict):
         json_schema["required"] = list(properties.keys())
         json_schema["properties"] = {
             key: _ensure_strict_json_schema(
@@ -131,7 +131,7 @@ def _ensure_strict_json_schema(  # noqa: C901
 
     # --- 4. array: рекурсия в items (список произвольной длины) ---
     items = json_schema.get("items")
-    if is_dict(items):
+    if isinstance(items, dict):
         json_schema["items"] = _ensure_strict_json_schema(items, path=(*path, "items"), root=root)
 
     # --- 4.1 УЛУЧШЕНИЕ: array-tuple: рекурсия в prefixItems ---
@@ -141,7 +141,7 @@ def _ensure_strict_json_schema(  # noqa: C901
     # Без этой обработки вложенные объекты внутри tuple[...] не получали
     # бы additionalProperties/required и strict-режим мог бы их отклонить.
     prefix_items = json_schema.get("prefixItems")
-    if is_list(prefix_items):
+    if isinstance(prefix_items, list):
         json_schema["prefixItems"] = [
             _ensure_strict_json_schema(item, path=(*path, "prefixItems", str(i)), root=root)
             for i, item in enumerate(prefix_items)
@@ -149,7 +149,7 @@ def _ensure_strict_json_schema(  # noqa: C901
 
     # --- 5. anyOf (Union / Optional) ---
     any_of = json_schema.get("anyOf")
-    if is_list(any_of):
+    if isinstance(any_of, list):
         json_schema["anyOf"] = [
             _ensure_strict_json_schema(variant, path=(*path, "anyOf", str(i)), root=root)
             for i, variant in enumerate(any_of)
@@ -159,7 +159,7 @@ def _ensure_strict_json_schema(  # noqa: C901
     # pydantic обычно генерирует anyOf, но некоторые кастомные схемы
     # (например, через json_schema_extra) могут содержать oneOf.
     one_of = json_schema.get("oneOf")
-    if is_list(one_of):
+    if isinstance(one_of, list):
         json_schema["oneOf"] = [
             _ensure_strict_json_schema(variant, path=(*path, "oneOf", str(i)), root=root)
             for i, variant in enumerate(one_of)
@@ -167,7 +167,7 @@ def _ensure_strict_json_schema(  # noqa: C901
 
     # --- 6. allOf (пересечение типов) ---
     all_of = json_schema.get("allOf")
-    if is_list(all_of):
+    if isinstance(all_of, list):
         if len(all_of) == 1:
             # allOf с единственным элементом — это просто "обёртка".
             # Разворачиваем её, чтобы не плодить лишнюю вложенность.
@@ -198,7 +198,7 @@ def _ensure_strict_json_schema(  # noqa: C901
             raise TypeError(f"$ref должен быть строкой, получено: {ref!r}")
 
         resolved = resolve_ref(root=root, ref=ref)
-        if not is_dict(resolved):
+        if not isinstance(resolved, dict):
             raise ValueError(
                 f"$ref: {ref} должен разрешаться в словарь, но получено: {resolved!r}"
             )
@@ -229,10 +229,8 @@ def resolve_ref(*, root: dict[str, object], ref: str) -> object:
     path = ref[2:].split("/")
     resolved: object = root
     for key in path:
-        if not is_dict(resolved):
-            raise ValueError(
-                f"Не удалось разрешить {ref!r}: промежуточный узел '{key}' не словарь"
-            )
+        if not isinstance(resolved, dict):
+            raise TypeError(f"Не удалось разрешить {ref!r}: промежуточный узел '{key}' не словарь")
         resolved = resolved[key]
 
     return resolved
@@ -245,24 +243,9 @@ def is_basemodel_type(typ: type) -> TypeGuard[type[pydantic.BaseModel]]:
     return issubclass(typ, pydantic.BaseModel)
 
 
-def is_dict(obj: object) -> TypeGuard[dict[str, object]]:
-    """Простая проверка на dict (ключи считаем строковыми, отдельно не проверяем — ради скорости)."""
-    return isinstance(obj, dict)
-
-
-def is_list(obj: object) -> TypeGuard[list[Any]]:
-    """Простая проверка на list."""
-    return isinstance(obj, list)
-
-
 def has_more_than_n_keys(obj: dict[str, object], n: int) -> bool:
     """
     Проверяет, что в словаре больше n ключей, не считая все ключи целиком
     (останавливается, как только порог превышен — важно для больших схем).
     """
-    i = 0
-    for _ in obj:
-        i += 1
-        if i > n:
-            return True
-    return False
+    return any(i > n for i, _ in enumerate(obj))
