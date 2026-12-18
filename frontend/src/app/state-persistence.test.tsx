@@ -2279,7 +2279,7 @@ void test('forced refresh bypasses course, module, lesson and theory caches', as
   );
 });
 
-void test('return refresh responds to visible focus, visibility and online, and cleans up listeners', async () => {
+void test('return refresh ignores screenshot focus and short interruptions, refreshes on real return and online, and cleans up listeners', async () => {
   const originalDocument = Object.getOwnPropertyDescriptor(
     globalThis,
     'document',
@@ -2305,23 +2305,31 @@ void test('return refresh responds to visible focus, visibility and online, and 
       events.dispatchEvent(new Event('focus'));
       doc.dispatchEvent(new Event('visibilitychange'));
     });
-    assert.deepEqual(page.root.findByType('span').children, ['1']);
+    assert.deepEqual(page.root.findByType('span').children, ['0']);
     time += 500;
     doc.visibilityState = 'hidden';
     act(() => {
       doc.dispatchEvent(new Event('visibilitychange'));
       events.dispatchEvent(new Event('focus'));
     });
-    assert.deepEqual(page.root.findByType('span').children, ['1']);
+    assert.deepEqual(page.root.findByType('span').children, ['0']);
     doc.visibilityState = 'visible';
     act(() => {
       doc.dispatchEvent(new Event('visibilitychange'));
     });
-    assert.deepEqual(page.root.findByType('span').children, ['2']);
+    assert.deepEqual(page.root.findByType('span').children, ['0']);
+    act(() => {
+      doc.visibilityState = 'hidden';
+      doc.dispatchEvent(new Event('visibilitychange'));
+      time += 6000;
+      doc.visibilityState = 'visible';
+      doc.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.deepEqual(page.root.findByType('span').children, ['1']);
     act(() => {
       events.dispatchEvent(new Event('online'));
     });
-    assert.deepEqual(page.root.findByType('span').children, ['3']);
+    assert.deepEqual(page.root.findByType('span').children, ['2']);
   } finally {
     if (page) await unmount(page);
     Date.now = originalNow;
