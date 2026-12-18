@@ -14,12 +14,11 @@ export interface TheorySessionTrackerOptions {
   scrollContainerRef?: RefObject<HTMLElement | null> | null;
   contentRef?: RefObject<HTMLElement | null> | null;
   isContentReady?: boolean;
-  /** Вызывается один раз за открытие урока, когда низ теории оказался в зоне видимости. */
+  /** Пока низ виден, повтор возможен после ошибки записи. Запросы объединяет useCourseProgress. */
   onReachEnd?: ((lessonId: string) => void) | null;
   canReachEnd?: boolean;
 }
 
-const SCROLL_THROTTLE_MS = 250;
 // Насколько низ теории может не доходить до края видимой области, чтобы считать,
 // что ученик долистал до конца.
 const CONTENT_END_TOLERANCE_PX = 48;
@@ -149,12 +148,11 @@ export function useTheorySessionTracker(
   const sessionPromiseRef = useRef<Promise<RawApiRecord> | null>(null);
   const activeTimeSecondsRef = useRef(0);
   const maxScrollDepthRef = useRef(0);
-  const lastScrollMeasureAtRef = useRef(0);
+
   const latestLessonIdRef = useRef(lessonId);
   const isContentReadyRef = useRef(isContentReady);
   const onReachEndRef = useRef(onReachEnd);
   const canReachEndRef = useRef(canReachEnd);
-  const reachedEndLessonIdRef = useRef<string | null>(null);
 
   latestLessonIdRef.current = lessonId;
   isContentReadyRef.current = isContentReady;
@@ -173,16 +171,10 @@ export function useTheorySessionTracker(
   });
 
   const updateScrollDepth = useCallback(
-    (force = false) => {
+    (checkEnd = true) => {
       if (!isContentReadyRef.current) {
         return;
       }
-
-      const now = Date.now();
-      if (!force && now - lastScrollMeasureAtRef.current < SCROLL_THROTTLE_MS) {
-        return;
-      }
-      lastScrollMeasureAtRef.current = now;
 
       const contentElement = contentRef?.current;
       if (!contentElement) {
@@ -200,13 +192,12 @@ export function useTheorySessionTracker(
 
       const currentLessonId = latestLessonIdRef.current;
       if (
+        checkEnd &&
         onReachEndRef.current &&
         canReachEndRef.current &&
         currentLessonId &&
-        reachedEndLessonIdRef.current !== currentLessonId &&
         isContentEndVisible(contentElement, scrollContainer)
       ) {
-        reachedEndLessonIdRef.current = currentLessonId;
         onReachEndRef.current(currentLessonId);
       }
       markActivity();
@@ -215,7 +206,7 @@ export function useTheorySessionTracker(
   );
 
   const getMetricsSnapshot = useCallback(() => {
-    updateScrollDepth(true);
+    updateScrollDepth(false);
     return buildMetrics(
       activeTimeSecondsRef.current,
       maxScrollDepthRef.current,
@@ -280,8 +271,7 @@ export function useTheorySessionTracker(
 
     activeTimeSecondsRef.current = 0;
     maxScrollDepthRef.current = 0;
-    lastScrollMeasureAtRef.current = 0;
-    reachedEndLessonIdRef.current = null;
+
     reset();
     markActivity();
 
@@ -309,36 +299,41 @@ export function useTheorySessionTracker(
   }, [enabled, finishCurrentSession, lessonId, markActivity, reset]);
 
   useEffect(() => {
-    const scrollContainer = scrollContainerRef?.current;
     if (!enabled || !lessonId || !isContentReady || !contentRef?.current) {
       return undefined;
     }
 
-    const handleScroll = () => updateScrollDepth(false);
-    const handleResize = () => updateScrollDepth(true);
-
-    if (scrollContainer) {
-      scrollContainer.addEventListener('scroll', handleScroll, {
-        passive: true,
+    // Измеряем и последний кадр короткой прокрутки, включая прокрутку вложенных областей.
+    let frame: number | undefined;
+    const handleScroll = () => {
+      if (frame !== undefined) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = undefined;
+        updateScrollDepth();
       });
-    }
-    window.addEventListener('scroll', handleScroll, { passive: true });
+    };
+    const handleResize = () => updateScrollDepth();
+
+    window.addEventListener('scroll', handleScroll, {
+      passive: true,
+      capture: true,
+    });
     window.addEventListener('resize', handleResize);
+    window.addEventListener('online', handleResize);
     // Высота теории меняется после первой отрисовки (картинки, диаграммы) —
     // перемеряем, чтобы короткий урок засчитался без прокрутки.
     const resizeObserver =
       typeof ResizeObserver === 'function'
-        ? new ResizeObserver(() => updateScrollDepth(true))
+        ? new ResizeObserver(() => updateScrollDepth())
         : null;
     resizeObserver?.observe(contentRef.current);
-    updateScrollDepth(true);
+    updateScrollDepth();
 
     return () => {
-      if (scrollContainer) {
-        scrollContainer.removeEventListener('scroll', handleScroll);
-      }
-      window.removeEventListener('scroll', handleScroll);
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', handleScroll, true);
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('online', handleResize);
       resizeObserver?.disconnect();
     };
   }, [

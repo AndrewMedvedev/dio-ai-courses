@@ -1949,6 +1949,17 @@ void test('deep lesson reload requests theory immediately and ignores changes to
     release = resolve;
   });
   responder = async (url) => {
+    if (url.includes('/progress/courses/'))
+      return Response.json({ id: 'owner-progress', courseId, percent: 0 });
+    if (url.endsWith('/progress/modules/' + moduleId))
+      return Response.json({ id: 'owner-module', moduleId });
+    if (url.endsWith('/progress/lessons/' + lessonId))
+      return Response.json({
+        id: 'owner-lesson',
+        lessonId,
+        moduleProgressId: 'owner-module',
+        theory_completed_at: '2026-12-18T10:00:00Z',
+      });
     if (url.endsWith(`/courses/${courseId}`)) {
       return Response.json({ id: courseId, modules: [{ id: moduleId }] });
     }
@@ -2000,6 +2011,13 @@ void test('deep lesson reload requests theory immediately and ignores changes to
     );
     assert.equal(useStudentStore.getState().isCourseEnrolled(courseId), false);
     assert.equal(
+      page.root
+        .findByProps({ 'aria-label': 'Теория' })
+        .findAllByProps({ 'data-progress-status': 'completed' }).length,
+      1,
+      'an unenrolled author sees saved theory progress',
+    );
+    assert.equal(
       calls.filter((url) => url.endsWith('/courses/my-courses')).length,
       1,
     );
@@ -2008,7 +2026,10 @@ void test('deep lesson reload requests theory immediately and ignores changes to
       await tick();
     });
     assert.equal(
-      calls.filter((url) => url.endsWith(`/courses/${courseId}`)).length,
+      calls.filter(
+        (url) =>
+          !url.includes('/progress/') && url.endsWith(`/courses/${courseId}`),
+      ).length,
       1,
     );
     assert.equal(calls.filter((url) => url.includes('/members?')).length, 1);
@@ -2377,4 +2398,88 @@ void test('lesson preflight blocks a paid check on 404 and retains the typed sol
     1,
   );
   await unmount(page);
+});
+
+void test('theory retries a failed save, deduplicates requests and shows partial progress for the selected lesson', async () => {
+  const courseId = '70000000-0000-4000-8000-000000000011';
+  const moduleId = '70000000-0000-4000-8000-000000000012';
+  const lessonId = '70000000-0000-4000-8000-000000000013';
+  const record = { id: 'student-progress', lesson_id: lessonId };
+  let writes = 0;
+  responder = (url, options) => {
+    if (url.endsWith('/progress/lessons/' + lessonId)) {
+      if (options?.method !== 'PATCH') return Response.json(record);
+      writes++;
+      return writes === 1
+        ? Response.json({ detail: 'Interrupted' }, { status: 409 })
+        : Response.json({
+            ...record,
+            theory_completed_at: '2026-12-18T12:00:00Z',
+          });
+    }
+    if (url.includes('/progress/courses/' + courseId))
+      return Response.json({ id: 'c', course_id: courseId, percent: 0 });
+    if (url.endsWith('/courses/' + courseId))
+      return Response.json({ id: courseId, modules: [{ id: moduleId }] });
+    if (url.endsWith('/modules/' + moduleId))
+      return Response.json({ id: moduleId, lessons: [{ id: lessonId }] });
+    assert.fail(url);
+  };
+  let progress!: ReturnType<typeof useCourseProgress>;
+  function Probe() {
+    progress = useCourseProgress(courseId);
+    return (
+      <CourseNavigationTree
+        compact
+        selectedCourse={{
+          title: 'Course',
+          blocks: [
+            {
+              id: moduleId,
+              lessons: [{ id: lessonId, title: 'Lesson' }],
+              practice: [],
+            },
+          ],
+        }}
+        selectedBlock={{ id: moduleId }}
+        selectedLessonId={lessonId}
+        completedLessons={{}}
+        completedPractices={{}}
+        openBlock={() => {}}
+        openLesson={() => {}}
+        openPractice={() => {}}
+        lessonProgressById={progress.lessonProgressById}
+      />
+    );
+  }
+  const page = await render(<Probe />);
+  try {
+    const complete = () => progress.completeTheory(moduleId, lessonId);
+    await act(async () => {
+      await Promise.all([complete(), complete()]);
+    });
+    assert.equal(writes, 1);
+    assert.ok(!progress.lessonProgressById[lessonId]?.theoryCompletedAt);
+    await act(async () => {
+      await complete();
+      await complete();
+    });
+    assert.equal(writes, 2);
+    assert.equal(progress.summary.completed, 0);
+    assert.equal(progress.summary.started, 1);
+    assert.equal(
+      page.root
+        .findByProps({ 'aria-label': 'Теория' })
+        .findAllByProps({ 'data-progress-status': 'completed' }).length,
+      1,
+    );
+    assert.equal(
+      page.root
+        .findByProps({ 'aria-current': 'page' })
+        .findAllByProps({ 'data-progress-status': 'in_progress' }).length,
+      1,
+    );
+  } finally {
+    await unmount(page);
+  }
 });

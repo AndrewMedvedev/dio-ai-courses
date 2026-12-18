@@ -120,7 +120,6 @@ export function CourseViewer({
     typeof resumePosition === 'string'
       ? resumePosition
       : (resumePosition?.lessonId ?? null);
-  const overviewResumeLessonId = !blockId && !lessonId ? lastLessonId : null;
   const savedLessonTab =
     typeof resumePosition === 'string' ? undefined : resumePosition?.tab;
   const [contentsCollapsed, setContentsCollapsed] = useLocalState(
@@ -240,12 +239,8 @@ export function CourseViewer({
     !isMetricsMode && canReadCourseContent && (isEnrolled || isOwnCourse);
   const shouldTrackTheorySession = canResumeCourse && activeTab === 'theory';
 
-  // Прогресс ведём только для записанного на курс ученика.
   const isProgressTracked =
-    mode === 'view' &&
-    canReadCourseContent &&
-    isEnrolled &&
-    isUuid(course?.id || '');
+    mode === 'view' && canResumeCourse && isUuid(course?.id || '');
   const {
     isLoading: isProgressLoading,
     error: progressError,
@@ -331,6 +326,8 @@ export function CourseViewer({
           )
       : null,
     canReachEnd:
+      isProgressTracked &&
+      contentBlocks.length > 0 &&
       !isLoadingLesson &&
       Boolean(selectedLesson?.id) &&
       contentLessonId === selectedLesson?.id,
@@ -433,31 +430,6 @@ export function CourseViewer({
         }
         if (!isMounted) return;
 
-        // Автор читает свой курс без записи ученика, поэтому хук прогресса
-        // не загружает структуру с уроками для проверки сохранённой позиции.
-        if (
-          !isMetricsMode &&
-          canReadCourseContent &&
-          !enrolled &&
-          currentUserId &&
-          getCourseCreatorId(basicCourse) === currentUserId &&
-          isUuid(effectiveCourseId) &&
-          overviewResumeLessonId &&
-          !findBlockByLesson(basicCourse, overviewResumeLessonId)
-        ) {
-          try {
-            const structure =
-              await getCourseLearningStructure(effectiveCourseId);
-            if (!isMounted) return;
-            basicCourse = { ...basicCourse, blocks: structure.blocks };
-          } catch (loadError) {
-            if (!isMounted) return;
-            setError(
-              errorText(loadError, 'Не удалось восстановить последний урок'),
-            );
-          }
-        }
-
         loadedCourseIdRef.current = effectiveCourseId;
         setCourse(basicCourse);
         setIsEnrolled(enrolled);
@@ -498,7 +470,6 @@ export function CourseViewer({
     isMetricsMode,
     lessonId,
     loadMyCourses,
-    overviewResumeLessonId,
     effectiveLocalCourse,
     refreshRevision,
   ]);
