@@ -11,7 +11,6 @@ import {
 import { LessonChatWorkspace } from '@/widgets/lesson-chat-workspace';
 import {
   CourseNavigationTree,
-  formatCourseLevel,
   getCachedCourseBasicInfo as getCourseBasicInfo,
   getCourseLearningStructure,
   getLessonById,
@@ -22,7 +21,6 @@ import {
   ContentBlocks,
   LessonTheoryTitle,
   CourseBasicInfo,
-  LessonBasicInfo,
   type ContentBlock,
   type CourseNode,
   type LearningCourse,
@@ -120,7 +118,6 @@ export function CourseViewer({
     typeof resumePosition === 'string'
       ? resumePosition
       : (resumePosition?.lessonId ?? null);
-  const overviewResumeLessonId = !blockId && !lessonId ? lastLessonId : null;
   const savedLessonTab =
     typeof resumePosition === 'string' ? undefined : resumePosition?.tab;
   const [contentsCollapsed, setContentsCollapsed] = useLocalState(
@@ -240,12 +237,8 @@ export function CourseViewer({
     !isMetricsMode && canReadCourseContent && (isEnrolled || isOwnCourse);
   const shouldTrackTheorySession = canResumeCourse && activeTab === 'theory';
 
-  // Прогресс ведём только для записанного на курс ученика.
   const isProgressTracked =
-    mode === 'view' &&
-    canReadCourseContent &&
-    isEnrolled &&
-    isUuid(course?.id || '');
+    mode === 'view' && canResumeCourse && isUuid(course?.id || '');
   const {
     isLoading: isProgressLoading,
     error: progressError,
@@ -331,6 +324,8 @@ export function CourseViewer({
           )
       : null,
     canReachEnd:
+      isProgressTracked &&
+      contentBlocks.length > 0 &&
       !isLoadingLesson &&
       Boolean(selectedLesson?.id) &&
       contentLessonId === selectedLesson?.id,
@@ -433,31 +428,6 @@ export function CourseViewer({
         }
         if (!isMounted) return;
 
-        // Автор читает свой курс без записи ученика, поэтому хук прогресса
-        // не загружает структуру с уроками для проверки сохранённой позиции.
-        if (
-          !isMetricsMode &&
-          canReadCourseContent &&
-          !enrolled &&
-          currentUserId &&
-          getCourseCreatorId(basicCourse) === currentUserId &&
-          isUuid(effectiveCourseId) &&
-          overviewResumeLessonId &&
-          !findBlockByLesson(basicCourse, overviewResumeLessonId)
-        ) {
-          try {
-            const structure =
-              await getCourseLearningStructure(effectiveCourseId);
-            if (!isMounted) return;
-            basicCourse = { ...basicCourse, blocks: structure.blocks };
-          } catch (loadError) {
-            if (!isMounted) return;
-            setError(
-              errorText(loadError, 'Не удалось восстановить последний урок'),
-            );
-          }
-        }
-
         loadedCourseIdRef.current = effectiveCourseId;
         setCourse(basicCourse);
         setIsEnrolled(enrolled);
@@ -498,7 +468,6 @@ export function CourseViewer({
     isMetricsMode,
     lessonId,
     loadMyCourses,
-    overviewResumeLessonId,
     effectiveLocalCourse,
     refreshRevision,
   ]);
@@ -996,9 +965,6 @@ export function CourseViewer({
   const sectionTitle = isMetricsMode
     ? selectedLesson?.title || selectedBlock?.title || course.title
     : selectedLesson?.title || selectedBlock?.title || course.title;
-  const isLessonChatEnabled =
-    !isMetricsMode && canReadCourseContent && Boolean(selectedLesson);
-  const isChatAvailable = isLessonChatEnabled;
   const showContents = Boolean(selectedLesson);
   const isReadingTheory = !isMetricsMode && activeTab === 'theory';
 
@@ -1035,8 +1001,9 @@ export function CourseViewer({
       )}
       <LessonChatWorkspace
         className={`generated-course-learning-grid ${!showContents ? 'is-overview-layout' : contentsCollapsed ? 'is-contents-collapsed' : ''}`}
-        chatEnabled={isLessonChatEnabled}
-        chatAvailable={isChatAvailable}
+        chatEnabled={
+          isReadingTheory && canReadCourseContent && Boolean(selectedLesson)
+        }
         chatKey={selectedLesson?.id || 'no-lesson'}
         chatProps={{
           courseId: course.id,
@@ -1104,7 +1071,7 @@ export function CourseViewer({
           }}
         >
           <div
-            className={`lesson-scroll-frame generated-course-scroll-frame tw:[&_.lesson-agent-start]:[background:transparent]! tw:[&_.lesson-agent-start]:border-0! tw:[&_.lesson-agent-start]:p-0! tw:[&_.lesson-agent-head_h2]:text-[22px]! tw:min-w-0 tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:[&_h2]:[font-family:Inter,sans-serif] tw:[&_h3]:[font-family:Inter,sans-serif] tw:[&_.course-category]:hidden ${isReadingTheory ? 'tw:px-[clamp(20px,2.4vw,44px)] tw:pt-[clamp(24px,2.4vw,40px)] tw:pb-[56px] tw:max-760:px-[20px] tw:max-760:pb-[100px]' : 'tw:p-[28px] tw:max-760:p-[20px]'}`}
+            className={`lesson-scroll-frame generated-course-scroll-frame tw:has-[>.lesson-agent-panel:not(.lesson-agent-start)]:p-0! tw:[&_.lesson-agent-start]:[background:transparent]! tw:[&_.lesson-agent-start]:border-0! tw:[&_.lesson-agent-start]:p-0! tw:[&_.lesson-agent-head_h2]:text-[22px]! tw:min-w-0 tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:[&_h2]:[font-family:Inter,sans-serif] tw:[&_h3]:[font-family:Inter,sans-serif] tw:[&_.course-category]:hidden ${isReadingTheory ? 'tw:px-[clamp(20px,2.4vw,44px)] tw:pt-[clamp(24px,2.4vw,40px)] tw:pb-[56px] tw:max-760:px-[20px] tw:max-760:pb-[100px]' : 'tw:p-[28px] tw:max-760:p-[20px]'}`}
           >
             {isMetricsMode ? (
               selectedLesson ? (
@@ -1120,13 +1087,6 @@ export function CourseViewer({
               )
             ) : selectedBlock && selectedLesson ? (
               <>
-                {!isReadingTheory && (
-                  <LessonBasicInfo
-                    lesson={lessonBasicInfo}
-                    compact
-                    level={formatCourseLevel(course.difficulty || course.level)}
-                  />
-                )}
                 {activeTab === 'questions' ? (
                   <LessonTestAgent
                     key={`${selectedBlock.id}:${selectedLesson.id}:test`}

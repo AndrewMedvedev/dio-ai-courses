@@ -16,6 +16,7 @@ interface AssessmentState {
   answers: TestAnswers;
   questionIndex: number;
   solution: string;
+  solutionExtension?: string;
   entryMode: 'text' | 'file' | null;
   result: AssessmentResult | null;
   operation: Operation | null;

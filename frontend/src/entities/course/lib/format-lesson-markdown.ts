@@ -132,11 +132,7 @@ function formatList(list: Element) {
   };
 }
 
-function sectionRow(
-  heading: Element,
-  content: ElementContent[],
-  index: number,
-) {
+function sectionRow(heading: Element, content: ElementContent[]) {
   const [first, ...rest] = heading.children;
   const match =
     first?.type === 'text' ? /^(\d+)[.)]\s+/.exec(first.value) : null;
@@ -148,10 +144,16 @@ function sectionRow(
   heading.properties.className = 'lesson-reading-row-title';
   if (isElement(content.at(-1)) && (content.at(-1) as Element).tagName === 'hr')
     content.pop();
-  return readingRow(match ? Number(match[1]) : index + 1, [
-    heading,
-    ...content,
-  ]);
+  // Разные Markdown-блоки образуют один документ. Счётчик разделов общий,
+  // у обычных списков остаются собственные номера и start.
+  const row = readingRow(null, [heading, ...content]);
+  row.properties['data-section'] = '';
+  const marker = row.children[0];
+  if (isElement(marker))
+    marker.children = match
+      ? [{ type: 'text', value: match[1].padStart(2, '0') }]
+      : [];
+  return row;
 }
 
 function composeSubsections(section: ElementContent[]) {
@@ -163,7 +165,6 @@ function composeSubsections(section: ElementContent[]) {
     sectionRow(
       section[start] as Element,
       section.slice(start + 1, starts[index + 1]),
-      index,
     ),
   );
   return [
@@ -197,7 +198,7 @@ function composeDocument(sections: ElementContent[][]) {
       flush();
       result.push(...composeSubsections(section));
     } else {
-      pending.push(sectionRow(headings[index], section.slice(1), index));
+      pending.push(sectionRow(headings[index], section.slice(1)));
     }
   });
   flush();

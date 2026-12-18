@@ -352,8 +352,7 @@ export function CourseNavigationTree({
                               </span>
                             )}
                             <span className="tw:flex tw:min-w-0 tw:items-start tw:gap-[12px]">
-                              {compact &&
-                              (selected || status === 'not_started') ? (
+                              {compact && status === 'not_started' ? (
                                 <span
                                   aria-hidden="true"
                                   className="tw:w-[18px] tw:shrink-0 tw:text-[12px] tw:leading-[20px] tw:tabular-nums tw:text-(--muted)"
@@ -361,7 +360,7 @@ export function CourseNavigationTree({
                                   {String(index + 1).padStart(2, '0')}
                                 </span>
                               ) : (
-                                !selected && (
+                                (!selected || status !== 'not_started') && (
                                   <span className="tw:flex tw:h-[21px] tw:w-[14px] tw:shrink-0 tw:items-center tw:justify-center tw:text-(--muted)">
                                     {status === 'not_started' ? (
                                       <TreeIcon name="next" />
@@ -374,7 +373,8 @@ export function CourseNavigationTree({
                               <span
                                 className={`tw:min-w-0 tw:[overflow-wrap:anywhere] tw:[text-wrap:pretty] ${compact ? '' : selected ? 'tw:line-clamp-3' : 'tw:line-clamp-2'}`}
                               >
-                                {!compact && `${index + 1}. `}
+                                {(!compact || status !== 'not_started') &&
+                                  `${index + 1}. `}
                                 {item.title}
                               </span>
                             </span>

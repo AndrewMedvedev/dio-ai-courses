@@ -80,7 +80,10 @@ const documentLayout = [
 
 const proseStyles = [
   'tw:[&_.lesson-markdown>ul>li]:marker:text-(--ink-accent)',
-  'tw:[&_.lesson-markdown]:@container',
+  'tw:@container',
+  'tw:[&_.content-blocks-list]:[counter-reset:lesson-section]',
+  'tw:[&_[data-section]]:[counter-increment:lesson-section]',
+  'tw:[&_[data-section]>.lesson-reading-row-number:empty]:before:content-[counter(lesson-section,decimal-leading-zero)]',
   'tw:[&_.lesson-markdown]:[background:transparent]!',
   'tw:[&_.lesson-markdown]:p-0!',
   'tw:[&_.lesson-markdown]:mt-0!',
