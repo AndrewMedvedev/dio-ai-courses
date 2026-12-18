@@ -967,9 +967,6 @@ export function CourseViewer({
   const sectionTitle = isMetricsMode
     ? selectedLesson?.title || selectedBlock?.title || course.title
     : selectedLesson?.title || selectedBlock?.title || course.title;
-  const isLessonChatEnabled =
-    !isMetricsMode && canReadCourseContent && Boolean(selectedLesson);
-  const isChatAvailable = isLessonChatEnabled;
   const showContents = Boolean(selectedLesson);
   const isReadingTheory = !isMetricsMode && activeTab === 'theory';
 
@@ -1006,8 +1003,9 @@ export function CourseViewer({
       )}
       <LessonChatWorkspace
         className={`generated-course-learning-grid ${!showContents ? 'is-overview-layout' : contentsCollapsed ? 'is-contents-collapsed' : ''}`}
-        chatEnabled={isLessonChatEnabled}
-        chatAvailable={isChatAvailable}
+        chatEnabled={
+          isReadingTheory && canReadCourseContent && Boolean(selectedLesson)
+        }
         chatKey={selectedLesson?.id || 'no-lesson'}
         chatProps={{
           courseId: course.id,

@@ -199,8 +199,7 @@ export function LessonPage({
         className={
           isCourseEditMode ? 'is-course-edit-layout' : 'is-learning-layout'
         }
-        chatEnabled={!isCourseEditMode}
-        chatAvailable={isChatAvailable}
+        chatEnabled={isChatAvailable}
         chatKey={selectedLesson.id}
         chatProps={{
           courseId: selectedCourse.id,

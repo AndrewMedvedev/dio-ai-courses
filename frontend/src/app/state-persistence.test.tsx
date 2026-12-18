@@ -2037,6 +2037,15 @@ void test('deep lesson reload requests theory immediately and ignores changes to
       calls.filter((url) => url.endsWith(`/lessons/${lessonId}/theory`)).length,
       1,
     );
+    const chatButtons = () =>
+      page!.root.findAllByProps({ 'aria-label': 'Открыть ИИ-чат' });
+    assert.equal(chatButtons().length, 1);
+    for (const tab of ['Проверочные вопросы', 'Практика']) {
+      await click(page.root.findByProps({ 'aria-label': tab }));
+      assert.equal(chatButtons().length, 0);
+    }
+    await click(page.root.findByProps({ 'aria-label': 'Теория' }));
+    assert.equal(chatButtons().length, 1);
   } finally {
     if (page) await unmount(page);
     release();
