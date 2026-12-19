@@ -191,7 +191,7 @@ async def generate_lesson(
     lesson_repo: LessonRepoDep,
     session: DBSession,
 ) -> dict[str, UUID | str]:
-    siblings = await lesson_repo.list_positions(context.module_id)
+    siblings = await lesson_repo.list_positions(context.module_id)  # pyright: ignore[reportArgumentType]
     rank = resolve_rank(siblings, context.position)
     await generation_lifecycle(
         args={

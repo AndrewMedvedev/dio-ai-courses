@@ -11,6 +11,7 @@ from src.courses.application.knowledge.dtos import (
     DocumentMatch,
     DocumentOutlineNode,
 )
+from src.courses.application.knowledge.repos.document import SearchScope
 from src.courses.domain.knowledge.entities import Document
 from src.courses.domain.knowledge.enums import DocumentNodeType
 from src.shared.application.dtos import BaseQueryParamFilters
@@ -373,6 +374,8 @@ class SqlDocumentRepository(SqlAlchemyRepository[Document, DocumentOrm]):
         node_ids: list[UUID] | None,
         limit: int,
         offset: int = 0,
+        *,
+        scope: SearchScope = "all",
     ) -> list[DocumentMatch]:
         d = self.model
         book, section, following = aliased(d), aliased(d), aliased(d)
@@ -394,6 +397,10 @@ class SqlDocumentRepository(SqlAlchemyRepository[Document, DocumentOrm]):
             .over(partition_by=section_id, order_by=(score.desc(), d.preorder))
             .label("pos"),
         ).where(d.owner_id == owner_id, d.deleted_at.is_(None), self._visible(owner_id))
+        if scope == "titles":
+            base = base.where(d.title.is_not(None))
+        elif scope == "content":
+            base = base.where(d.node_type == DocumentNodeType.TEXT)
         if node_ids is not None:
             r = self._roots(owner_id, node_ids).c
             base = base.where(

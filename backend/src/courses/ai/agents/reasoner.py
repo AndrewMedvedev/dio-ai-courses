@@ -111,8 +111,9 @@ async def call_inner_researcher_agent(
                     "list_documents": 3,
                     "get_outline": 4,
                     "read_sections": 5,
-                    "search_documents": 3,
-                }
+                    "search_documents": 4,
+                },
+                show_remaining=True,
             ),
         ],
         output_strategy=ToolOutputStrategy(ResearchResult),

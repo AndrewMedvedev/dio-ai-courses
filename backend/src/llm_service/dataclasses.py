@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from openai.types.responses import FunctionToolParam
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 
 @dataclass
@@ -83,9 +83,18 @@ class StructuredTool:
         return call_kwargs
 
     async def run_tool(self, raw_args: dict[str, Any], *, runtime: Any = None) -> Any:
-        validated = self.args_model.model_validate(raw_args)
-        if self.runtime:
+        try:
+            validated = self.args_model.model_validate(raw_args)
             call_kwargs = self.build_call_kwargs(validated, runtime=runtime)
-        else:
-            call_kwargs = self.build_call_kwargs(validated)
+        except ValidationError as exc:
+            issues = []
+            for error in exc.errors(include_input=False, include_url=False):
+                loc = list(error["loc"])
+                if loc and loc[0] not in self.args_model.model_fields:
+                    loc = []
+                issue = {"field": loc, "type": error["type"]}
+                if error["type"] == "string_pattern_mismatch":
+                    issue["pattern"] = error.get("ctx", {}).get("pattern")
+                issues.append(issue)
+            return {"error": "invalid_arguments", "issues": issues}
         return await self.func(**call_kwargs)

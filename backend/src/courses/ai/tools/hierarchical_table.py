@@ -1,6 +1,7 @@
 from typing import Annotated
 
 import logging
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -15,20 +16,20 @@ from src.courses.ai.prompts.tools import (
 )
 from src.courses.ai.schemas.contexts import Context
 from src.courses.application.knowledge.document_reader import DocumentReader, ReadMode
+from src.courses.application.knowledge.repos.document import SearchScope
 from src.courses.infra.knowledge.database.repos.document import SqlDocumentRepository
 from src.llm_service import Runtime, tool
 
 logger = logging.getLogger(__name__)
-NodeRef = Annotated[str, Field(pattern=r"^[0-9a-f]{12}(:[0-9]{1,10})?$")]
+NODE_PATTERN = r"^[0-9a-f]{12}(:[0-9]{1,10})?$"
+NodeRef = Annotated[str, Field(pattern=NODE_PATTERN)]
 
 
 class CatalogInput(BaseModel):
     cursor: str = Field(
         default="start",
         max_length=48,
-        description=(
-            "Для первого запроса передай start. Для продолжения скопируй next_cursor из ответа."
-        ),
+        description="start — первая страница, next_cursor из ответа — следующая.",
     )
 
     @property
@@ -40,40 +41,51 @@ class OutlineInput(CatalogInput):
     node_ids: list[NodeRef] = Field(
         min_length=1,
         max_length=10,
-        description=(
-            "Только реальные ID из list_documents или get_outline. Не придумывай идентификаторы."
-        ),
+        description="ID документов или разделов, для которых нужно оглавление.",
     )
 
     depth: int = Field(
         default=0,
         ge=0,
         le=6,
-        description="0 — автоматическая глубина, 1–6 — заданная глубина.",
+        description="Число уровней подразделов. 0 — максимальная глубина (6).",
     )
 
 
 class ReadSectionsInput(CatalogInput):
-    node_ids: list[NodeRef] = Field(min_length=1, max_length=15)
-    mode: ReadMode = Field(
-        default="balanced", description="preview — обзор, balanced — поровну, sequential — подряд"
+    cursor: str = Field(
+        default="start",
+        max_length=48,
+        description="start — начало, next_cursor — продолжение, read_cursor — место из поиска.",
     )
-    recursive: bool = Field(default=True, description="Включать подразделы")
+    # Схема для модели строгая, но в смешанном пакете проверяем каждый ID отдельно.
+    node_ids: list[str] = Field(
+        min_length=1,
+        max_length=15,
+        json_schema_extra={"items": {"type": "string", "pattern": NODE_PATTERN}},
+        description="ID для чтения: id, document_id, section_id или source_ref. Не имена файлов.",
+    )
+    mode: ReadMode = Field(
+        default="balanced",
+        description="preview — обзор, balanced — часть каждой ветки, sequential — текст подряд",
+    )
+    recursive: bool = Field(default=True, description="Включать текст вложенных разделов.")
 
 
 class SearchInput(CatalogInput):
+    scope: SearchScope = Field(
+        default="all", description="all — всё, titles — заголовки, content — текстовые блоки"
+    )
     query: str = Field(
         min_length=1,
         max_length=160,
+        description="Термин или короткая фраза для поиска в документах.",
     )
 
     node_ids: list[NodeRef] = Field(
         default_factory=list,
         max_length=10,
-        description=(
-            "Пустой список — поиск по всем доступным документам. "
-            "Иначе передай реальные ID выбранных документов."
-        ),
+        description="ID документов или разделов для поиска. [] — вся библиотека.",
     )
 
 
@@ -117,13 +129,29 @@ async def get_outline(runtime: Runtime[Context, object], schema: OutlineInput) -
     description=READ_SECTIONS_DESCRIPTION,
 )
 async def read_sections(runtime: Runtime[Context, object], schema: ReadSectionsInput) -> str:
+    refs = []
+    invalid = []
+    for i, ref in enumerate(schema.node_ids):
+        if re.fullmatch(NODE_PATTERN, ref):
+            refs.append(ref)
+        else:
+            invalid.append(i)
+    warning = ""
+    if invalid:
+        warning = (
+            f"invalid_arguments: пропущены индексы node_ids {invalid}. "
+            "Копируй ID из выдачи, не из имени файла.\n"
+        )
+        if not refs:
+            return warning
     async with _reader(runtime) as documents:
-        return await documents.read_sections(
-            schema.node_ids,
+        result = await documents.read_sections(
+            refs,
             schema.recursive,
             schema.continuation,
             schema.mode,
         )
+        return warning + result
 
 
 @tool(
@@ -136,4 +164,5 @@ async def search_documents(runtime: Runtime[Context, object], schema: SearchInpu
             schema.query,
             schema.node_ids or None,
             schema.continuation,
+            scope=schema.scope,
         )
