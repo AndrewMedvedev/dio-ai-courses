@@ -1,4 +1,4 @@
-import { asRecords } from '@/shared/api';
+import { asRecord, asRecords } from '@/shared/api';
 // Прогресс прохождения курса (backend: /progress/*).
 import { requestJson, type PageParams, type RawApiRecord } from '@/shared/api';
 
@@ -10,14 +10,15 @@ export async function fetchCourseStudentsProgress(
 ): Promise<{ items: RawApiRecord[]; total: number; hasNext: boolean }> {
   const query = new URLSearchParams({ page: String(page), size: String(size) });
   const data = await requestJson(
-    `/progress/courses/${encodeURIComponent(courseId)}/students?${query.toString()}`,
+    `/progress/courses/${encodeURIComponent(courseId)}/members?${query.toString()}`,
     options,
   );
+  const meta = asRecord(data?.meta);
   const items = Array.isArray(data) ? data : data?.items || [];
   return {
     items: asRecords(items),
-    total: Number(data?.total) || asRecords(items).length,
-    hasNext: Boolean(data?.has_next ?? data?.hasNext),
+    total: Number(meta.total ?? data?.total) || asRecords(items).length,
+    hasNext: Boolean(meta.has_next ?? data?.has_next ?? data?.hasNext),
   };
 }
 
@@ -42,15 +43,10 @@ export async function createCourseProgress(
 
 export async function recalculateCourseProgress(
   courseId: string,
-  totalLessons: number,
 ): Promise<RawApiRecord | null> {
-  const query = new URLSearchParams({
-    total_lessons: String(Math.max(0, Number(totalLessons) || 0)),
+  return requestJson(`/progress/courses/${encodeURIComponent(courseId)}`, {
+    method: 'PATCH',
   });
-  return requestJson(
-    `/progress/courses/${encodeURIComponent(courseId)}?${query.toString()}`,
-    { method: 'PATCH' },
-  );
 }
 
 export async function fetchModuleProgress(

@@ -1,3 +1,10 @@
+export { lessonPolicy, lessonLocks } from './model/lesson-policy';
+export {
+  getStudentProgram,
+  getPublishedProgram,
+  publicCourseCard,
+} from './api/course-api';
+export { createCourseDraft } from './api/versions';
 export {
   archiveCourse,
   assignLessonToModule,
@@ -103,6 +110,7 @@ export {
   forgetLessonTheory,
   getCachedCourse,
   getCachedCourseBasicInfo,
+  loadProgramModules,
   getCourseLearningStructure,
   getLessonById,
   getLessonContentBlocks,
@@ -156,3 +164,5 @@ export {
   type CourseSettingsDraft,
   type CourseSettingsInput,
 } from './model/course-settings';
+
+export { VersionSettings } from './ui/VersionSettings';

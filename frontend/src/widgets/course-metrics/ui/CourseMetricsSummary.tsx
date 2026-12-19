@@ -1,5 +1,6 @@
+import { toText } from '@/shared/lib/text';
 // Сводка по курсу на странице метрик: плитки, таблица студентов и распределение
-// по прогрессу. Данные: участники курса (/members) и их прогресс (/progress/.../students).
+// по прогрессу. Данные: участники курса (/members) и их прогресс (/progress/.../members).
 import { useEffect, useMemo, useState } from 'react';
 import {
   normalizeCourseProgress,
@@ -74,7 +75,10 @@ export function CourseMetricsSummary({
         const byUser: Record<string, CourseProgress> = {};
         response.items.forEach((item) => {
           const record = normalizeCourseProgress(item);
-          if (record?.userId) byUser[record.userId] = record;
+          const key = toText(
+            item.memberId ?? item.member_id ?? record?.userId ?? '',
+          );
+          if (record && key) byUser[key] = record;
         });
         setProgress({ loading: false, error: '', byUser });
       })
@@ -93,7 +97,10 @@ export function CourseMetricsSummary({
     () =>
       students
         .map((student) => {
-          const record = progress.byUser[student.userId] || null;
+          const record =
+            progress.byUser[student.id] ??
+            progress.byUser[student.userId] ??
+            null;
           const user = usersCache[student.userId];
           return {
             key: student.id || student.userId,

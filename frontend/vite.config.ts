@@ -1,5 +1,21 @@
 import { fileURLToPath, URL } from 'node:url';
-import { defineConfig } from 'vite';
+import { defineConfig, type ProxyOptions } from 'vite';
+
+// The signed Host must match the one used by the local S3 client.
+function storageProxy(host: 'minio' | 's3'): ProxyOptions {
+  const prefix = '/storage/' + host;
+  return {
+    target: 'http://127.0.0.1:9000',
+    rewrite: (path) => path.slice(prefix.length),
+    configure(proxy) {
+      proxy.on('proxyReq', (req) => {
+        req.setHeader('host', host + ':9000');
+        req.removeHeader('authorization');
+        req.removeHeader('cookie');
+      });
+    },
+  };
+}
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -19,6 +35,8 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5173,
     proxy: {
+      '/storage/minio/': storageProxy('minio'),
+      '/storage/s3/': storageProxy('s3'),
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,

@@ -1,3 +1,4 @@
+import { readBasicVersion, versionId } from './versions';
 import { toText } from '@/shared/lib/text';
 import {
   asRecords,
@@ -52,7 +53,7 @@ export async function getModulePosition(
   exclude?: string,
 ): Promise<RelativePosition> {
   if (!Number.isFinite(order)) return {};
-  const course = await requestJson(`/courses/${encodeURIComponent(courseId)}`);
+  const course = await readBasicVersion(await versionId(courseId));
   return positionAt(asRecords(course.modules), order, exclude);
 }
 export async function getLessonPosition(
@@ -73,14 +74,14 @@ export async function findLessonParent(
   lessonId: string,
 ): Promise<string> {
   if (lessonParents.has(lessonId)) return lessonParents.get(lessonId)!;
-  const course = await requestJson(`/courses/${encodeURIComponent(courseId)}`);
+  const course = await readBasicVersion(await versionId(courseId));
   for (const module of asRecords(course.modules)) {
     await getLessonPosition(String(module.id));
     if (lessonParents.has(lessonId)) return lessonParents.get(lessonId)!;
   }
   throw new Error('Не удалось найти модуль урока. Обновите курс.');
 }
-export function moveModuleRequest(
+export async function moveModuleRequest(
   moduleId: string,
   courseId: string,
   position: RelativePosition,
@@ -90,7 +91,10 @@ export function moveModuleRequest(
     `/modules/${encodeURIComponent(moduleId)}/move`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ courseId, position }),
+      body: JSON.stringify({
+        courseVersionId: await versionId(courseId),
+        position,
+      }),
       headers: { 'Content-Type': 'application/json' },
     },
     options,

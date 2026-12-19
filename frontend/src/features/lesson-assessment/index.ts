@@ -16,3 +16,6 @@ export {
   LessonTestAgent,
   type LessonAssessmentProps,
 } from './ui/LessonAgentAssessments';
+
+export { AssignmentEditor } from './ui/AssignmentEditor';
+export { ReviewQueue } from './ui/ReviewQueue';

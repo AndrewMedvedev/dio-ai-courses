@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { formatCourseLevel } from '@/entities/course';
 import { toText } from '@/shared/lib/text';
@@ -17,6 +18,7 @@ export interface CatalogCourse {
 export interface CourseCatalogProps {
   title?: string;
   intro?: string;
+  sections?: ReactNode;
   showCreateCta?: boolean;
   emptyMessage?: string;
   coursesData: CatalogCourse[];
@@ -34,6 +36,7 @@ export interface CourseCatalogProps {
 }
 
 export function CourseCatalog({
+  sections,
   title = 'Каталог',
   intro = 'Найдите готовый курс по теме или уровню подготовки.',
   emptyMessage = 'В каталоге пока нет курсов.',
@@ -125,6 +128,7 @@ export function CourseCatalog({
         data-help-slot="courses myCourses"
         className="tw:mt-[20px] tw:empty:hidden"
       />
+      {sections}
       {canReadCourse && (
         <div className="tw:mt-[28px] tw:mb-[22px]">
           <div

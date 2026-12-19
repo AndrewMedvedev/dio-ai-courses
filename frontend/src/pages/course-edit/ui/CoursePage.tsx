@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { SectionTop } from '@/shared/ui/section-top';
 import {
   CourseNavigationTree,
+  VersionSettings,
   COURSE_LEVELS,
   formatCourseLevel,
   type BlockNode,
@@ -46,6 +47,7 @@ interface PendingDelete {
 export interface CoursePageProps {
   selectedCourse: CourseNode;
   selectedCourseLeaderboard: LeaderboardStudent[];
+  onSettingsSaved?: (changes: Record<string, unknown>) => void;
   completedLessons: CompletedMap;
   completedPractices: CompletedMap;
   openCourses?: () => void;
@@ -73,6 +75,7 @@ export interface CoursePageProps {
 export function CoursePage({
   selectedCourse,
   selectedCourseLeaderboard,
+  onSettingsSaved,
   completedLessons,
   completedPractices,
   openBlock,
@@ -405,6 +408,13 @@ export function CoursePage({
                 </button>
               )}
           </div>
+          {isCourseEditMode && canUpdateCourse && isUuid(selectedCourse.id) && (
+            <VersionSettings
+              onSettingsSaved={onSettingsSaved}
+              key={selectedCourse.id + selectedCourse.status}
+              courseId={selectedCourse.id}
+            />
+          )}
           <div className="course-details-grid tw:mt-[0] tw:grid tw:grid-cols-[minmax(0,_1fr)] tw:gap-[14px]">
             <article className="glass-card course-details-main tw:border-solid tw:border-(--glass-border) tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:p-[22px] tw:[border-width:1px] tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:max-760:p-[18px] tw:[order:1] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
               {isCourseEditMode && (

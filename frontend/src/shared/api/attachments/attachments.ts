@@ -300,6 +300,10 @@ function rewriteStorageUrl(url: string): string {
   const publicHost = String(
     import.meta.env.VITE_STORAGE_PUBLIC_HOST || '',
   ).trim();
+  if (!publicHost && import.meta.env?.DEV) {
+    const local = /^https?:\/\/(minio|s3):9000(\/.*)$/.exec(url);
+    if (local) return '/storage/' + local[1] + local[2];
+  }
   if (!publicHost) return url;
 
   try {

@@ -8,6 +8,7 @@ import {
 import { withoutEmptyValues } from '@/shared/lib/object';
 import {
   SUPPORTED_CONTENT_TYPES,
+  versionId,
   getModulePosition,
   getLessonPosition,
   normalizeContentType,
@@ -40,9 +41,9 @@ export async function askInterviewerAgent(
 ): Promise<AgentResponse> {
   return normalizeAgentResponse(
     await jsonRequest(
-      `/agents/courses/interviewer/${encodeURIComponent(String(payload.course_id || payload.courseId))}`,
+      '/agents/courses/interviewer',
       'POST',
-      { ...toAgentChatPayload(payload), settings: payload.settings },
+      toAgentChatPayload(payload),
       options,
     ),
   );
@@ -56,7 +57,7 @@ export async function askModuleInterviewerAgent(
 ): Promise<AgentResponse> {
   return normalizeAgentResponse(
     await jsonRequest(
-      `/agents/modules/interviewer/${encodeURIComponent(String(payload.course_id || payload.courseId))}`,
+      `/agents/modules/interviewer/${encodeURIComponent(await versionId(String(payload.course_id || payload.courseId)))}`,
       'POST',
       {
         ...toAgentChatPayload(payload),
@@ -77,7 +78,7 @@ export async function askLessonInterviewerAgent(
 ): Promise<AgentResponse> {
   return normalizeAgentResponse(
     await jsonRequest(
-      `/agents/lessons/interviewer/${encodeURIComponent(String(payload.course_id || payload.courseId))}`,
+      `/agents/lessons/interviewer/${encodeURIComponent(await versionId(String(payload.course_id || payload.courseId)))}`,
       'POST',
       {
         ...toAgentChatPayload(payload),

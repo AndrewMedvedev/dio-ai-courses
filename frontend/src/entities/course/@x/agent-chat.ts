@@ -7,3 +7,5 @@ export {
 } from '../lib/content-blocks';
 
 export { getModulePosition, getLessonPosition } from '../api/positions';
+
+export { versionId } from '../api/versions';

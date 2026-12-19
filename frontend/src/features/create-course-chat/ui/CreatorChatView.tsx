@@ -43,12 +43,7 @@ import {
   DOCUMENT_MAX_SIZE_BYTES,
   saveDocument,
 } from '@/shared/api';
-import {
-  CourseSettingsFields,
-  getGenerationSession,
-  toCourseSettings,
-  type CourseSettingsDraft,
-} from '@/entities/course';
+import { getGenerationSession } from '@/entities/course';
 import { useLocalState, useStoredFiles } from '@/shared/lib/storage';
 import {
   estimateProgress,
@@ -110,8 +105,7 @@ export function CreatorChatView() {
   );
   const appendAgentMessage = useAgentStore((state) => state.appendMessage);
   const sendAgentMessage = useAgentStore((state) => state.sendMessage);
-  const [settingsDraft, setSettingsDraft] = useState<CourseSettingsDraft>({});
-  const settings = toCourseSettings(settingsDraft);
+
   const clearConversation = useAgentStore((state) => state.clearConversation);
   const cancelRequest = useAgentStore((state) => state.cancelRequest);
   const setConversationChatId = useAgentStore((state) => state.setChatId);
@@ -551,7 +545,6 @@ export function CreatorChatView() {
     }
 
     if (
-      !settings ||
       (!text && !hasFiles) ||
       isThinking ||
       isGenerating ||
@@ -591,7 +584,6 @@ export function CreatorChatView() {
         agent: 'interviewer',
         courseId,
         content: messageText,
-        editorPayload: { settings },
         emptyResponseMessage: '',
       });
       if (!response) return;
@@ -756,7 +748,6 @@ export function CreatorChatView() {
           ? 'ИИ отвечает…'
           : 'Диалог активен';
   const canSend =
-    Boolean(settings) &&
     filesReady &&
     !isGenerating &&
     !isUploadingFiles &&
@@ -936,16 +927,10 @@ export function CreatorChatView() {
                   {fileUploadError}
                 </ChatNotice>
               ) : null}
-              <details className="tw:mx-[16px] tw:mb-[8px]">
-                <summary>
-                  {settings ? 'Настройки курса' : 'Выберите настройки перед отправкой'}
-                </summary>
-                <CourseSettingsFields
-                  value={settingsDraft}
-                  onChange={setSettingsDraft}
-                  disabled={isThinking || isGenerating}
-                />
-              </details>
+              <p className="tw:mx-[16px] tw:text-[13px] tw:text-(--muted)">
+                Доступ и правила заданий можно настроить в редакторе после
+                генерации курса.
+              </p>
               <ChatComposer
                 className="creator-chat-composer tw:max-480:px-[6px] tw:[&_.ai-chat-input]:text-[16px]"
                 showSendLabel

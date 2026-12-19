@@ -14,6 +14,7 @@ export interface LessonListItem {
 export interface LessonListProps {
   lessons: LessonListItem[] | null | undefined;
   selectedLessonId?: string | null;
+  lessonLocks?: ReadonlyMap<string, string>;
   onSelectLesson: (lessonId: string) => void;
   /** Прогресс уроков ученика; без него статусы не показываются. */
   presentation?: 'default' | 'overview';
@@ -23,6 +24,7 @@ export interface LessonListProps {
 export function LessonList({
   lessons,
   selectedLessonId,
+  lessonLocks,
   onSelectLesson,
   progressById = null,
   presentation = 'default',
@@ -67,6 +69,8 @@ export function LessonList({
               <button
                 type="button"
                 className={String.raw`course-pick-item tw:grid tw:grid-cols-[auto_minmax(0,1fr)_auto] tw:items-center tw:gap-[12px] tw:w-full tw:text-left tw:text-[16px] tw:leading-[1.5] tw:text-(--text) tw:[font-family:inherit] tw:cursor-pointer tw:hover:text-(--contrast) tw:focus-visible:outline-2 tw:focus-visible:outline-(--contrast) tw:disabled:cursor-not-allowed tw:disabled:opacity-60 ${isOverview ? 'tw:rounded-[12px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:px-[12px] tw:py-[10px] tw:font-bold tw:hover:border-(--ink-accent) tw:[&.is-selected]:border-(--ink-accent)' : 'tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:bg-transparent tw:px-[4px] tw:py-[16px]'} ${isSelected ? 'is-selected' : ''} ${status ? `has-progress is-${status}` : ''}`}
+                disabled={lessonLocks?.has(lesson.id)}
+                title={lessonLocks?.get(lesson.id)}
                 onClick={() => onSelectLesson(lesson.id)}
               >
                 {/* Номер по месту в списке: order с бэкенда начинается с 1. */}
@@ -77,6 +81,11 @@ export function LessonList({
                 </span>
                 <span className="tw:min-w-0 tw:wrap-anywhere">
                   {lesson.title}
+                  {lessonLocks?.has(lesson.id) && (
+                    <small className="tw:block tw:text-(--muted)">
+                      {lessonLocks.get(lesson.id)}
+                    </small>
+                  )}
                 </span>
                 {status && (
                   <span

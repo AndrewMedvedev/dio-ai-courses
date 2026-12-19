@@ -29,6 +29,7 @@ export {
 export { buildQuery } from './build-query';
 export type { ItemsPage, PageParams, Paginated, RawApiRecord } from './types';
 export {
+  BLOCKED_FILE_EXTENSIONS,
   AttachmentError,
   attachmentsApi,
   runWithConcurrency,
