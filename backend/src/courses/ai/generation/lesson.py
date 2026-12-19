@@ -72,8 +72,8 @@ class LessonAgent:
     ) -> None:
         self._lesson_repo = lesson_repo
         self._vector_repo = vector_repo
-
-        self.semaphore = Semaphore(2)
+        # self.semaphore = Semaphore(2)
+        self.semaphore = Semaphore(max_parallel)
 
     async def plan_lesson_structure(
         self,

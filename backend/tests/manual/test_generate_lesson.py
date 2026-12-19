@@ -12,40 +12,42 @@ from src.courses.ai.generation.lesson import (
 )
 from src.courses.ai.schemas.contexts import Context
 from src.courses.api.dependencies.repos import get_vector_repo
-from src.courses.infra.database.repos.lesson import SqlLessonRepository
+from src.courses.infra.catalog.database.repos.lesson import SqlLessonRepository
+
+ORGANIZATION_ID = UUID("01a26674-a841-71cd-b081-f7cfa8d9fa10")
+CREATOR_ID = UUID("01a26674-9c36-7035-bb8a-36184ef652ea")
+COURSE_VERSION_ID = UUID("01a2884b-869a-7144-9dbf-c3a6bd94daf1")
 
 
 async def run_lesson(lesson: dict) -> None:
     lesson_agent = LessonAgent(lesson_repo=SqlLessonRepository, vector_repo=get_vector_repo())
     lesson_graph = build_lesson_graph(
         agent=lesson_agent,
-        checkpointer=checkpointer,
+        checkpointer=checkpointer,  # pyright: ignore[reportArgumentType]
     )
-    organization_id = UUID("4a616d30-ace3-4052-8491-138c6fa23b82")
-    creator_id = UUID("2c1f1ba0-e019-42e5-97a7-0f9981e22a26")
-
     result = await lesson_graph.ainvoke(
         {
             "generation_context": Context(
-                course_id=lesson["course_id"],
-                organization_id=organization_id,
-                user_id=creator_id,
+                course_version_id=COURSE_VERSION_ID,
+                organization_id=ORGANIZATION_ID,
+                user_id=CREATOR_ID,
                 prompt=lesson["prompt"],
             ),
             "module_id": lesson["module_id"],
             "audience_description": lesson["audience_description"],
             "learning_objectives": lesson["learning_objectives"],
-            "rank": "M",
+            "rank": "C",
             "lesson_description": lesson["lesson_description"],
         },
-        config=RunnableConfig(configurable={"thread_id": f"lesson_thread_{uuid4()}"}),
+        config=RunnableConfig(
+            configurable={"thread_id": "lesson_thread_01a2884b-869a-7144-9dbf-c3a6bd94daf1"}
+        ),
     )
     print(f"=== {lesson['label']} ===")
     print(result)
 
 
-PQC_COURSE_ID = UUID("cbdbc283-4c20-4459-a792-79a93ad77ccd")
-PQC_MODULE_ID = UUID("c89244ed-2a28-4cb2-b913-2139e659f3c2")
+PQC_MODULE_ID = UUID("01a2884b-869a-7144-9dbf-c3a702c4ef5b")
 
 
 async def main():
@@ -53,7 +55,6 @@ async def main():
     await run_lesson(
         {
             # При использовании укажи UUID курса и модуля для 1С:ЗУП.
-            "course_id": PQC_COURSE_ID,
             "module_id": PQC_MODULE_ID,
             "audience_description": (
                 "Начинающие пользователи 1С:ЗУП, которым нужно подготовить "

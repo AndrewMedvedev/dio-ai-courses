@@ -65,7 +65,8 @@ class ModuleAgent:
     ):
         self._module_repo = module_repo
         self._lesson_agent = lesson_agent
-        self.semaphore = Semaphore(1)
+        # self.semaphore = Semaphore(1)
+        self.semaphore = Semaphore(max_parallel)
 
     async def plan_module_structure(
         self,

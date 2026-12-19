@@ -7,7 +7,7 @@ from uuid import UUID
 
 from src.core.others import tokens_encoder
 from src.courses.application.knowledge.dtos import DocumentOutlineNode
-from src.courses.application.knowledge.repos.document import DocumentRepository
+from src.courses.application.knowledge.repos.document import DocumentRepository, SearchScope
 from src.courses.domain.knowledge.entities import Document
 from src.courses.domain.knowledge.enums import DocumentNodeType
 
@@ -90,7 +90,7 @@ class DocumentReader:
             if doc.warning:
                 tags.append("⚠")
             title = self._clip(self._label(doc.title), 95)
-            line = f"[{doc.ref}] {title} · {doc.subtree_token_count}"
+            line = f"id={doc.ref} | title={title} · {doc.subtree_token_count}"
             if tags:
                 line += " " + ", ".join(tags)
             used += self.count(line + "\n")
@@ -132,10 +132,10 @@ class DocumentReader:
                 flags = ("+" if row.has_children else "") + ("*" if row.has_content else "")
                 prefix = "  " * level
                 if level and parent not in lines:
-                    prefix = f"[{row.parent_ref}] → "
+                    prefix = f"parent={row.parent_ref} → "
                 title = self._label(row.title if level else row.path)
                 title = self._clip(title, 95)
-                line = f"{prefix}[{row.ref}] {title} · {row.subtree_token_count}{flags}"
+                line = f"{prefix}id={row.ref} | title={title} · {row.subtree_token_count}{flags}"
                 batch.append((row, line, self.count(line + "\n")))
             # Keep a complete level together unless that level alone exceeds a page.
             if lines and sum(cost for _, _, cost in batch) > remaining:
@@ -186,7 +186,7 @@ class DocumentReader:
             share = self.OUTLINE // len(roots)
             return "\n".join(
                 self._clip(
-                    f"[{node.ref}] {node.path} · {node.subtree_token_count} "
+                    f"id={node.ref} | path={node.path} · {node.subtree_token_count} "
                     f"{node.warning or ''}\n{node.summary or node.content or ''}",
                     share - 2,
                 )
@@ -235,12 +235,12 @@ class DocumentReader:
                 page = f" стр.{row.page}" if row.page else ""
                 if row.node_type == DocumentNodeType.TEXT:
                     block = row.content or ""
-                    header = f"\n[{row.ref}{page}] "
+                    header = f"\nsource_ref={row.ref}{page} | "
                     if not parts:
                         header += self._clip(row.path, min(100, remaining // 3)) + "\n"
                 else:
                     block = row.path if not row.depth or not parts else row.title or ""
-                    header = f"\n\n{'#' * min(row.depth + 1, 6)} [{row.ref}{page}] "
+                    header = f"\n\n{'#' * min(row.depth + 1, 6)} id={row.ref}{page} | "
                 if char > len(block):
                     return self.INVALID
                 rest = block[char:]
@@ -264,6 +264,7 @@ class DocumentReader:
         query: str,
         refs: list[str] | None,
         cursor: str | None,
+        scope: SearchScope = "all",
     ) -> str:
         query = query.strip()
         if not query:
@@ -273,18 +274,22 @@ class DocumentReader:
             ids = [n.id for n in await self.repo.resolve(self.owner_id, refs, True)]
             if not ids:
                 return self.EMPTY
-        scope = self._scope("search:" + query, ids or [], 0)
-        start = self._start(cursor, scope)
+        cursor_scope = self._scope(f"search:{scope}:{query}", ids or [], 0)
+        start = self._start(cursor, cursor_scope)
         if start is None or start[1]:
             return self.INVALID
         offset = start[0]
         matches = await self.repo.search_documents(
-            self.owner_id, query, ids, limit=9, offset=offset
+            self.owner_id, query, ids, limit=9, offset=offset, scope=scope
         )
         lines = []
         for hit in matches[:8]:
             page = f" стр.{hit.page}" if hit.page else ""
-            line = f"[{hit.ref}] {self._clip(hit.path, 80)}{page}"
+            document_id = hit.ref.partition(":")[0]
+            line = (
+                f"document_id={document_id} section_id={hit.ref} | "
+                f"path={self._clip(hit.path, 80)}{page}"
+            )
             if hit.excerpt:
                 read_scope = self._scope("read", [hit.section_id], 1)
                 line += f" read_cursor={read_scope}:{hit.section_offset}:0"
@@ -293,11 +298,11 @@ class DocumentReader:
                 if index < 0:
                     index = max(0, value.find(query.lower().split()[0][:5]))
                 start = max(0, index - 130)
-                line += f"\n[{hit.source_ref}] " + hit.excerpt[start : start + 370]
+                line += f"\nsource_ref={hit.source_ref} | " + hit.excerpt[start : start + 370]
             line = self._clip(line, self.CATALOG - self.RESERVED)
             if self.count("\n".join([*lines, line])) > self.CATALOG - self.RESERVED:
                 break
             lines.append(line)
         if len(lines) < len(matches):
-            return self._more("\n".join(lines), scope, offset + len(lines))
+            return self._more("\n".join(lines), cursor_scope, offset + len(lines))
         return "\n".join(lines) or "Совпадений не найдено."

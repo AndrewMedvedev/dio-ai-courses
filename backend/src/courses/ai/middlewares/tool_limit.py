@@ -1,5 +1,6 @@
 import logging
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 
 from src.llm_service import (
     BaseAgentMiddleware,
@@ -15,8 +16,10 @@ logger = logging.getLogger(__name__)
 
 
 class ToolCallLimitMiddleware(BaseAgentMiddleware):
-    def __init__(self, tool_limits: dict[str, int]) -> None:
+    def __init__(self, tool_limits: dict[str, int], *, show_remaining: bool = False) -> None:
         self.tool_limits = dict(tool_limits)
+        self.show_remaining = show_remaining
+        self.descriptions: dict[str, str] = {}
 
     async def before_model(self, service: LLMServiceProtocol, messages: Messages) -> Messages:
         if isinstance(service, LLMTextService) and service.tools:
@@ -25,6 +28,14 @@ class ToolCallLimitMiddleware(BaseAgentMiddleware):
                 for name, tool in service.tools.items()
                 if self.tool_limits.get(name, 1) > 0
             }
+            if self.show_remaining:
+                for name, remaining in self.tool_limits.items():
+                    if name not in service.tools:
+                        continue
+                    tool = service.tools[name]
+                    text = self.descriptions.setdefault(name, tool.args_schema["description"])
+                    schema = {**tool.args_schema, "description": f"{text} Осталось: {remaining}."}
+                    service.tools[name] = replace(tool, args_schema=schema)
         return messages
 
     async def wrap_tool_call(

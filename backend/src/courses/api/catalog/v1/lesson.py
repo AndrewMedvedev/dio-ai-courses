@@ -11,7 +11,7 @@ from src.courses.api.dependencies.catalog.lesson import (
     delete_lesson,
     move_lesson,
     read_content_blocks,
-    require_lesson_access,
+    require_lesson_catalog_access,
 )
 from src.courses.api.dependencies.repos import (
     LessonRepoDep,
@@ -59,7 +59,7 @@ async def create(
     status_code=status.HTTP_200_OK,
     dependencies=[
         Depends(check_access(READ, get_lesson_repo)),
-        Depends(require_lesson_access),
+        Depends(require_lesson_catalog_access),
     ],
 )
 async def get_lesson_basic_info(
@@ -76,7 +76,7 @@ async def get_lesson_basic_info(
     status_code=status.HTTP_200_OK,
     dependencies=[
         Depends(check_access(READ, get_lesson_repo)),
-        Depends(require_lesson_access),
+        Depends(require_lesson_catalog_access),
     ],
 )
 async def get_theory(

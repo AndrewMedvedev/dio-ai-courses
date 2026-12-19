@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Literal, Protocol
 
 from uuid import UUID
 
@@ -12,6 +12,8 @@ from src.courses.application.knowledge.dtos import (
 )
 from src.courses.domain.knowledge.entities import Document
 from src.shared.application.dtos import BaseQueryParamFilters
+
+SearchScope = Literal["all", "titles", "content"]
 
 
 class DocumentRepository(Repository[Document], Protocol):
@@ -77,9 +79,21 @@ class DocumentRepository(Repository[Document], Protocol):
     async def create_tree(self, nodes: list[Document]) -> None: ...
 
     async def search_documents(
-        self, owner_id: UUID, query: str, node_ids: list[UUID] | None, limit: int, offset: int = 0,
+        self,
+        owner_id: UUID,
+        query: str,
+        node_ids: list[UUID] | None,
+        limit: int,
+        offset: int = 0,
+        *,
+        scope: SearchScope = "all",
     ) -> list[DocumentMatch]: ...
 
     async def resolve(
-        self, owner_id: UUID, refs: list[str], recursive: bool, *, include_text: bool = False,
+        self,
+        owner_id: UUID,
+        refs: list[str],
+        recursive: bool,
+        *,
+        include_text: bool = False,
     ) -> list[Document]: ...

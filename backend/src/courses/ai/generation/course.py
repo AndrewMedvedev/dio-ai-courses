@@ -64,7 +64,8 @@ class CourseAgent:
         self._course_repo = course_repo
         self._version_repo = version_repo
         self._module_agent = module_agent
-        self.semaphore = Semaphore(1)
+        # self.semaphore = Semaphore(1)
+        self.semaphore = Semaphore(max_parallel)
 
     async def reasoning(
         self,

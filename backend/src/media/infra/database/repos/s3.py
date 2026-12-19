@@ -2,6 +2,8 @@
 
 from typing import Any, BinaryIO
 
+import base64
+import binascii
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -51,7 +53,7 @@ class S3Client:
         self,
         storage_key: str,
         content_type: str,
-        checksum: str | None = None,  # noqa: ARG002
+        checksum: str | None = None,
         expires_in: int = 3600,
     ) -> str:
         async with self.get_client() as client:
@@ -61,6 +63,15 @@ class S3Client:
                     "Bucket": self._config.bucket,
                     "Key": storage_key,
                     "ContentType": content_type,
+                    **(
+                        {
+                            "ChecksumSHA256": base64.b64encode(bytes.fromhex(checksum)).decode(
+                                "ascii"
+                            )
+                        }
+                        if checksum
+                        else {}
+                    ),
                 },
                 ExpiresIn=expires_in,
                 HttpMethod="PUT",
@@ -75,6 +86,15 @@ class S3Client:
                 HttpMethod="GET",
             )
 
+    @staticmethod
+    def _checksum_to_hex(checksum: str | None) -> str | None:
+        if checksum is None:
+            return None
+        try:
+            return base64.b64decode(checksum, validate=True).hex()
+        except binascii.Error, ValueError:
+            return checksum
+
     async def get_metadata(self, storage_key: str) -> ObjectMeta:
         try:
             async with self.get_client() as client:
@@ -83,7 +103,7 @@ class S3Client:
                     size=response["ContentLength"],
                     content_type=response["ContentType"],
                     last_modified=response["LastModified"],
-                    checksum=response.get("ChecksumSHA256"),
+                    checksum=self._checksum_to_hex(response.get("ChecksumSHA256")),
                 )
         except ClientError:
             raise S3NotFoundError(f"Object with key {storage_key!r}") from None

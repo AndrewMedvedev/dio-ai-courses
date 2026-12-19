@@ -101,9 +101,10 @@ async def save_knowledge(
 
 
 class KnowledgeSearchInput(BaseModel):
-    search_query: str = Field(description="Запрос для поиска информации")
+    search_query: str = Field(description="Вопрос или тема для поиска в базе знаний курса.")
     category: Literal["all", "data", "web_research", "theory"] = Field(
-        default="all", description="Категория материалов. all — все категории курса"
+        default="all",
+        description="all — всё, data — данные, web_research — веб-исследования, theory — теория",
     )
 
 
