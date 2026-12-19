@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from src.courses.application.catalog.policies import ManageCourseOptions, can_take_action
+from src.courses.application.catalog.policies import ManageCourseOptions
 from src.courses.domain.enrollment.vo import MemberRole
 from src.courses.domain.permissions.invitations import INVITE
 from src.iam.application.dtos.identity import Identity
@@ -20,12 +20,16 @@ def can_invite_in_course(
     identity: Identity,
     resource: ManageCourseOptions,
 ) -> bool:
-    if not can_take_action(identity, resource):
+    if identity.organization_id != resource.organization_id:
+        return False
+
+    if identity.id == resource.creator_id:
+        return True
+
+    if resource.member_role not in {MemberRole.TEACHER, MemberRole.MODERATOR}:
         return False
 
     if isinstance(resource, InviteCourseOptions):
-        return resource.member_role is not None and resource.member_role.can_assign(
-            resource.assigned_role
-        )
+        return resource.member_role.can_assign(resource.assigned_role)  # pyright: ignore[reportOptionalMemberAccess]
 
     return True

@@ -127,8 +127,8 @@ async def load_course_from_json_file(
 
 async def main() -> None:
     """Импортирует каждый JSON-файл из courses/ как отдельный курс."""
-    organization_id = UUID("01a26674-a841-71cd-b081-f7cfa8d9fa10")
-    creator_id = UUID("01a26674-9c36-7035-bb8a-36184ef652ea")
+    organization_id = UUID("01a28f24-c6e4-7176-8e4d-a97eef5d9758")
+    creator_id = UUID("01a28f24-baf3-7620-9ae4-00da9c950f65")
 
     course_files = sorted(COURSES_DIR.glob("*.json"))
     if not course_files:

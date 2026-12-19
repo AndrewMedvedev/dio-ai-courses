@@ -1,8 +1,13 @@
-from src.courses.application.catalog.policies import ManageCourseOptions
+from src.courses.application.catalog.policies import ManageCourseOptions  # noqa: I001
 from src.iam.application.dtos.identity import Identity
 from src.iam.application.policies import get_permission_policies
 from src.iam.domain.permissions.registry import get_permissions
 from src.iam.domain.vo import PermissionGrant, PermissionScope
+
+import src.courses.application.assessment.policies
+import src.courses.application.catalog.policies
+import src.courses.application.enrollment.policies
+import src.courses.application.learning.policies  # noqa: F401
 
 
 def resolve_course_permissions(
