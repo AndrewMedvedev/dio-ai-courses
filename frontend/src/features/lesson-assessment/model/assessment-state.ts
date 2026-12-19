@@ -44,7 +44,7 @@ export function useAssessmentState(
   lessonId?: string,
 ) {
   const scope = usePersistenceScope();
-  const key = `lesson-assessment:${scope}:${moduleId}:${lessonId}:${kind}:v1`;
+  const key = `lesson-assessment:${scope}:${moduleId}:${lessonId}:${kind}:v2`;
   const [state, setState] = useLocalState(key, EMPTY);
   const pending = usePendingAssessments((value) => value.operations[key]);
   const setField = <K extends keyof AssessmentState>(

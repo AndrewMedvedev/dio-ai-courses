@@ -1,3 +1,6 @@
+import { AttemptHistory } from './AttemptHistory';
+import { BLOCKED_FILE_EXTENSIONS, validateAttachmentFile } from '@/shared/api';
+import { useEvaluation } from '../model/use-evaluation';
 import { toText } from '@/shared/lib/text';
 import { useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -19,8 +22,6 @@ import type {
   TestAnswers,
   TestQuestion,
 } from '../model/types';
-
-const PASSING_SCORE = 61;
 
 const TEXT_EXTENSIONS = [
   '.txt',
@@ -54,29 +55,13 @@ const TEXT_EXTENSIONS = [
   '.scala',
   '.r',
   '.dart',
-];
+].filter((ext) => !BLOCKED_FILE_EXTENSIONS.has(ext.slice(1)));
 
 function hasChoices(question: TestQuestion, testType?: string) {
   return (
     testType !== 'detailed_answer' &&
     Array.isArray(question.options) &&
     question.options.length > 0
-  );
-}
-
-function createAnswersPayload(
-  questions: TestQuestion[],
-  answers: TestAnswers,
-  testType: string | undefined,
-) {
-  return Object.fromEntries(
-    questions.map((question, index) => {
-      const answer = answers[index];
-      const value = hasChoices(question, testType)
-        ? (question.options?.[Number(answer)] ?? String(answer ?? ''))
-        : String(answer ?? '').trim();
-      return [question.id || question.text || String(index + 1), value];
-    }),
   );
 }
 
@@ -88,7 +73,8 @@ function getErrorMessage(rawError: unknown, fallback: string) {
   } | null;
   if (error?.status === 403)
     return 'Недостаточно прав для выполнения действия.';
-  if (error?.status === 404) return 'Урок или модуль не найден.';
+  if (error?.status === 404)
+    return 'Задание или попытка недоступны. Уточните у преподавателя.';
   if (error?.status === 422) {
     console.error('Ошибка валидации ответа ИИ-агента', error);
     return 'Проверьте корректность заполнения и попробуйте ещё раз.';
@@ -98,13 +84,7 @@ function getErrorMessage(rawError: unknown, fallback: string) {
   return error?.userMessage || error?.message || fallback;
 }
 
-function ResultCard({
-  result,
-  passingScore = PASSING_SCORE,
-}: {
-  result: AssessmentResult | null;
-  passingScore?: number;
-}) {
+function ResultCard({ result }: { result: AssessmentResult | null }) {
   if (!result) return null;
   if (result.score == null)
     return (
@@ -112,7 +92,7 @@ function ResultCard({
         {result.ai_feedback || 'Оценка пока недоступна.'}
       </article>
     );
-  const passed = Number(result.score) >= passingScore;
+  const passed = result.is_passed === true;
   return (
     <article
       className={`lesson-agent-result tw:border-solid tw:border-[rgba(var(--success-rgb),_0.34)] tw:rounded-[16px] tw:p-[16px] tw:grid tw:gap-[10px] tw:[border-width:1px] tw:[&.is-failed]:border-[rgba(var(--danger-rgb,_190,_80,_100),_0.34)] tw:[background:rgba(var(--success-rgb),_0.08)] tw:[box-shadow:inset_0_1px_0_rgba(255,_255,_255,_0.46)] tw:dark:[background:rgba(255,_255,_255,_0.06)] tw:[&.is-failed]:[background:rgba(var(--danger-rgb,_190,_80,_100),_0.08)] tw:dark:[&.is-failed]:[background:rgba(255,_255,_255,_0.06)] ${passed ? 'is-passed' : 'is-failed'}`}
@@ -126,7 +106,11 @@ function ResultCard({
         </strong>
       </div>
       <p className="tw:text-[1rem] tw:leading-[1.72] tw:tracking-[0.012em]">
-        {passed ? 'Пройдено' : 'Не пройдено'}
+        {passed
+          ? 'Пройдено'
+          : result.result === 'needs_revision'
+            ? 'Нужна доработка'
+            : 'Не пройдено'}
       </p>
       {result.ai_feedback && (
         <div className="lesson-agent-feedback tw:text-(--text) tw:leading-[1.56]">
@@ -162,6 +146,7 @@ function normalizeAssignmentText(value: unknown) {
 }
 
 export interface LessonAssessmentProps {
+  courseId?: string;
   moduleId?: string;
   lessonId?: string;
   onChecked?: (result: AssessmentResult) => void;
@@ -174,8 +159,6 @@ const assessmentButton =
 const inset = 'tw:px-[clamp(16px,2.4vw,32px)]';
 const card =
   'tw:min-w-0 tw:rounded-[16px] tw:border tw:border-solid tw:border-(--line) tw:p-[clamp(14px,1.5vw,20px)] tw:bg-[color-mix(in_srgb,var(--bg)_65%,white)] tw:dark:bg-[color-mix(in_srgb,var(--panel-bg)_89%,black)]';
-const badge =
-  'tw:rounded-[8px] tw:bg-(--surface) tw:px-[12px] tw:py-[8px] tw:text-[13px] tw:font-medium tw:text-(--muted)';
 const secondary =
   'tw:rounded-full tw:border tw:border-solid tw:border-(--line) tw:bg-transparent tw:px-[18px] tw:py-[10px] tw:text-[14px] tw:font-semibold tw:text-(--heading) tw:cursor-pointer tw:hover:border-(--ink-accent) tw:disabled:opacity-50';
 const markdown =
@@ -213,7 +196,8 @@ interface PanelProps {
   title: string;
   instructions: string;
   minutes?: number;
-  passingScore?: number;
+  maxAttempts?: number;
+  dueAt?: string;
   children: ReactNode;
   status: string;
   ready: boolean;
@@ -231,7 +215,8 @@ function AssessmentPanel({
   title,
   instructions,
   minutes,
-  passingScore = PASSING_SCORE,
+  maxAttempts,
+  dueAt,
   children,
   status,
   ready,
@@ -255,7 +240,7 @@ function AssessmentPanel({
             {minutes != null && minutes > 0 && (
               <span className="tw:inline-flex tw:items-center tw:gap-[9px] tw:rounded-full tw:bg-(--surface) tw:px-[16px] tw:py-[8px] tw:text-[13px] tw:font-semibold">
                 <Glyph name="clock" />
-                Около {minutes} мин.
+                Лимит времени — {minutes} мин.
               </span>
             )}
           </div>
@@ -263,9 +248,18 @@ function AssessmentPanel({
             {title}
           </h2>
           <p className="tw:m-0 tw:text-(--muted)">{instructions}</p>
-          <div className="tw:mt-[20px] tw:flex tw:flex-wrap tw:gap-[10px]">
-            <span className={badge}>Проходной балл: {passingScore} из 100</span>
-          </div>
+          {(maxAttempts != null || dueAt) && (
+            <p className="tw:mt-[12px] tw:text-[14px]">
+              {[
+                maxAttempts != null ? 'Лимит попыток — ' + maxAttempts : null,
+                dueAt
+                  ? 'Сдать до ' + new Date(dueAt).toLocaleString('ru-RU')
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
         </header>
         <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-[22px]">
           {children}
@@ -277,7 +271,7 @@ function AssessmentPanel({
               {error}
             </p>
           )}
-          {result && <ResultCard result={result} passingScore={passingScore} />}
+          {result && <ResultCard result={result} />}
         </div>
       </div>
       <footer
@@ -293,7 +287,11 @@ function AssessmentPanel({
                 <Glyph name="check" />
               </span>
             )}
-            {result ? 'Проверка завершена' : status}
+            {result?.status === 'pending'
+              ? 'Ожидает проверки'
+              : result
+                ? 'Проверка завершена'
+                : status}
           </div>
           {!result && (
             <div className="tw:mt-[6px] tw:text-[13px] tw:text-(--muted)">
@@ -312,7 +310,7 @@ function AssessmentPanel({
             {submitLabel}
             {!result && !busy && <Glyph name="arrow" />}
           </button>
-          {result && (
+          {result && result.status !== 'pending' && (
             <button
               type="button"
               className={assessmentButton}
@@ -340,8 +338,23 @@ function BackToTheory({ onBack }: { onBack?: () => void }) {
   );
 }
 
-/** Проверочные вопросы урока: генерация агентом, ответы и проверка. */
-export function LessonTestAgent({
+/** Проверочные вопросы урока: попытка студента, ответы и проверка. */
+export function LessonTestAgent(props: LessonAssessmentProps) {
+  return (
+    <>
+      <StudentTest {...props} />
+      {props.courseId && props.lessonId && (
+        <AttemptHistory
+          courseId={props.courseId}
+          lessonId={props.lessonId}
+          kind="test"
+        />
+      )}
+    </>
+  );
+}
+function StudentTest({
+  courseId,
   moduleId,
   lessonId,
   onChecked,
@@ -350,6 +363,15 @@ export function LessonTestAgent({
   const { state, setField, start, finish, isLoading, isChecking, error } =
     useAssessmentState('test', moduleId, lessonId);
   const { test, practiceId, answers, result } = state;
+  const evaluationError = useEvaluation(
+    courseId,
+    practiceId,
+    result?.status === 'pending',
+    (value) => {
+      setField('result', value);
+      onChecked?.(value);
+    },
+  );
   const setError = (value: string) => setField('error', value);
   const setAnswers = (
     value: TestAnswers | ((previous: TestAnswers) => TestAnswers),
@@ -359,7 +381,7 @@ export function LessonTestAgent({
     if (!moduleId || !lessonId || !start('generate')) return;
 
     try {
-      const response = await generateLessonTest(moduleId, lessonId);
+      const response = await generateLessonTest(lessonId);
       setField('test', response.practice as LessonTest);
       setField('practiceId', response.practiceId);
       setField('result', null);
@@ -385,7 +407,7 @@ export function LessonTestAgent({
 
   const questions = Array.isArray(test?.questions) ? test.questions : [];
   const isSubmitted = Boolean(result);
-  const isPassed = Number(result?.score) >= PASSING_SCORE;
+  const isPassed = result?.is_passed === true;
   const canSubmit =
     questions.length > 0 &&
     questions.every((_, index) => {
@@ -396,17 +418,17 @@ export function LessonTestAgent({
   const submitTest = async () => {
     if (!test || !practiceId || !canSubmit || isSubmitted || !start('check'))
       return;
-    const payload = {
-      practice: test,
-      answers: createAnswersPayload(questions, answers, test?.test_type),
-    };
 
     try {
       if (!lessonId) throw new Error('Урок не указан.');
       await getLessonById(lessonId, true);
-      const response = await checkLessonTest(practiceId, payload);
+      const response = await checkLessonTest(
+        practiceId,
+        lessonId,
+        test,
+        answers,
+      );
       setField('result', response);
-      onChecked?.(response);
     } catch (error) {
       setError(
         getErrorMessage(
@@ -427,7 +449,7 @@ export function LessonTestAgent({
             Проверочные вопросы
           </h2>
           <span className="tw:text-(--muted) tw:text-[0.86rem]">
-            Подготовьте вопросы, чтобы закрепить материал урока.
+            При открытии начнётся новая попытка или продолжится текущая.
           </span>
         </div>
         {error && (
@@ -470,24 +492,27 @@ export function LessonTestAgent({
       }
       title={test.title || 'Проверочные вопросы'}
       instructions={
-        mixed
+        test.description ||
+        (mixed
           ? 'Выберите вариант или напишите ответ под каждым вопросом.'
           : allChoices
             ? 'Выберите один вариант ответа в каждом вопросе.'
-            : 'Ответьте на вопросы своими словами. Объясните ход мысли.'
+            : 'Ответьте на вопросы своими словами. Объясните ход мысли.')
       }
       minutes={test.estimated_time_minutes}
+      maxAttempts={test.maxAttempts}
+      dueAt={test.dueAt}
       status={'Ответы заполнены: ' + answered + ' из ' + questions.length}
       ready={canSubmit && Boolean(practiceId)}
       busy={isLoading || isChecking}
-      error={error}
+      error={error || evaluationError}
       result={result}
       onSubmit={submitTest}
       submitLabel={
         isChecking
           ? 'Проверяем…'
           : result && result.score == null
-            ? 'Готово'
+            ? 'Отправлено'
             : isSubmitted
               ? isPassed
                 ? 'Зачтено'
@@ -588,8 +613,23 @@ export function LessonTestAgent({
   );
 }
 
-/** Практическое задание урока: генерация агентом, загрузка решения и проверка. */
-export function LessonPracticeAgent({
+/** Практическое задание урока: попытка студента, загрузка решения и проверка. */
+export function LessonPracticeAgent(props: LessonAssessmentProps) {
+  return (
+    <>
+      <StudentPractice {...props} />
+      {props.courseId && props.lessonId && (
+        <AttemptHistory
+          courseId={props.courseId}
+          lessonId={props.lessonId}
+          kind="practice"
+        />
+      )}
+    </>
+  );
+}
+function StudentPractice({
+  courseId,
   moduleId,
   lessonId,
   onChecked,
@@ -612,6 +652,15 @@ export function LessonPracticeAgent({
     );
   const setEntryMode = (value: 'text' | 'file' | null) =>
     setField('entryMode', value);
+  const evaluationError = useEvaluation(
+    courseId,
+    practiceId,
+    result?.status === 'pending',
+    (value) => {
+      setField('result', value);
+      onChecked?.(value);
+    },
+  );
   const setError = (value: string) => setField('error', value);
   const [fileError, setFileError] = useState('');
 
@@ -619,7 +668,7 @@ export function LessonPracticeAgent({
     if (!moduleId || !lessonId || !filesReady || !start('generate')) return;
 
     try {
-      const response = await generateLessonPractice(moduleId, lessonId);
+      const response = await generateLessonPractice(lessonId);
       setField('assignment', response.practice as PracticeAssignment);
       setField('practiceId', response.practiceId);
       setField('result', null);
@@ -715,6 +764,12 @@ export function LessonPracticeAgent({
         return;
       }
     }
+    try {
+      validateAttachmentFile(nextFile);
+    } catch (e) {
+      setFileError(e instanceof Error ? e.message : 'Неподдерживаемый файл.');
+      return;
+    }
     setEntryMode('file');
     setFile(nextFile);
   };
@@ -724,9 +779,8 @@ export function LessonPracticeAgent({
     try {
       if (!lessonId) throw new Error('Урок не указан.');
       await getLessonById(lessonId, true);
-      const response = await checkLessonPractice(practiceId, assignment, file);
+      const response = await checkLessonPractice(practiceId, lessonId, file);
       setField('result', response);
-      onChecked?.(response);
     } catch (error) {
       setError(
         getErrorMessage(error, 'Не удалось проверить практическое задание.'),
@@ -744,7 +798,7 @@ export function LessonPracticeAgent({
             Практика
           </h2>
           <span className="tw:text-(--muted) tw:text-[0.86rem]">
-            Подготовьте задание и приложите файл с вашим решением для проверки.
+            При открытии начнётся новая попытка или продолжится текущая.
           </span>
         </div>
         {error && (
@@ -780,7 +834,6 @@ export function LessonPracticeAgent({
           ? 'Напишите решение в редакторе или приложите готовый файл.'
           : 'Приложите файл с решением и отправьте его на проверку.'
       }
-      passingScore={assignment.passing_score}
       status={
         textMode
           ? file
@@ -790,9 +843,12 @@ export function LessonPracticeAgent({
             ? 'Файл прикреплён'
             : 'Прикрепите файл'
       }
+      minutes={assignment.estimated_time_minutes}
+      maxAttempts={assignment.maxAttempts}
+      dueAt={assignment.dueAt}
       ready={Boolean(file && practiceId && !fileError)}
       busy={isChecking || isLoading || !filesReady}
-      error={fileError || error}
+      error={fileError || error || evaluationError}
       result={result}
       onSubmit={submitPractice}
       submitLabel={
