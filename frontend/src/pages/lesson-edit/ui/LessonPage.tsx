@@ -250,13 +250,14 @@ export function LessonPage({
         >
           <div className="lesson-scroll-frame tw:[&:has(.lesson-draft-preview)]:p-0! tw:[&:has(.lesson-draft-preview)]:bg-(--panel-bg)! tw:[&:has(.lesson-draft-preview)]:shadow-none! tw:relative tw:isolate tw:overflow-visible tw:w-[100%] tw:min-w-[0] tw:p-[clamp(28px,_3vw,_42px)] tw:border-solid tw:border-(--glass-border) tw:rounded-[24px] tw:[border-width:1px] tw:dark:border-[rgba(233,_222,_203,_0.24)] tw:[background:var(--glass-bg-strong)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[-webkit-backdrop-filter:none] tw:[backdrop-filter:none] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:pointer-events-none tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[&::after]:[content:none] tw:[&_.glass-card]:[background:var(--glass-bg-strong)] tw:[&_.glass-card]:[backdrop-filter:none] tw:[&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
             <div
-              className="lesson-mode-switch tw:inline-flex tw:items-center tw:gap-[4px] tw:mb-[14px] tw:p-[4px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.34)] tw:rounded-[10px] tw:[.generated-course-learning-grid_&]:mb-[0] tw:[border-width:1px] tw:dark:border-[rgba(var(--accent-rgb),_0.42)] tw:[background:var(--glass-bg-strong)] tw:[.generated-course-learning-grid_&]:[justify-self:start]"
+              className="lesson-mode-switch tw:inline-flex tw:flex-wrap tw:box-border tw:max-w-full tw:items-center tw:gap-[4px] tw:mb-[14px] tw:p-[4px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.34)] tw:rounded-[10px] tw:[.generated-course-learning-grid_&]:mb-[0] tw:[border-width:1px] tw:dark:border-[rgba(var(--accent-rgb),_0.42)] tw:[background:var(--glass-bg-strong)] tw:[.generated-course-learning-grid_&]:[justify-self:start]"
               role="tablist"
               aria-label="Тип материала"
             >
               <button
                 type="button"
-                className={`tw:min-w-[106px] tw:min-h-[34px] tw:rounded-[7px] tw:text-(--muted) tw:cursor-pointer tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:[border:0] tw:[background:transparent] tw:[&.is-active]:text-(--heading) tw:dark:text-[#cfc2ad] tw:disabled:cursor-not-allowed tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:disabled:opacity-[0.5] tw:[&.is-active]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[&.is-active]:text-[#ffffff] tw:dark:[&.is-active]:[background:rgba(255,_255,_255,_0.09)] tw:[&:hover:not(:disabled)]:text-(--heading) tw:[&:hover:not(:disabled)]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[&:hover:not(:disabled)]:text-[#ffffff] tw:dark:[&:hover:not(:disabled)]:[background:rgba(255,_255,_255,_0.09)] ${activeTab === 'theory' ? 'is-active' : ''}`}
+                role="tab"
+                className={`${lessonTabClass} ${activeTab === 'theory' ? 'is-active' : ''}`}
                 aria-selected={activeTab === 'theory'}
                 onClick={() => setLessonActiveTab(selectedLesson.id, 'theory')}
               >
@@ -266,7 +267,8 @@ export function LessonPage({
                 {policy.tests && (
                   <button
                     type="button"
-                    className={`tw:[.lesson-mode-switch_&.is-active]:text-(--heading) tw:[.lesson-mode-switch_&.is-active]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[.page_.lesson-mode-switch_&.is-active]:text-[#ffffff] tw:dark:[.page_.lesson-mode-switch_&.is-active]:[background:rgba(255,_255,_255,_0.09)] ${activeTab === 'questions' ? 'is-active' : ''}`}
+                    role="tab"
+                    className={`${lessonTabClass} ${activeTab === 'questions' ? 'is-active' : ''}`}
                     aria-selected={activeTab === 'questions'}
                     onClick={() =>
                       setLessonActiveTab(selectedLesson.id, 'questions')
@@ -278,7 +280,8 @@ export function LessonPage({
                 {policy.practice && (
                   <button
                     type="button"
-                    className={`tw:[.lesson-mode-switch_&.is-active]:text-(--heading) tw:[.lesson-mode-switch_&.is-active]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[.page_.lesson-mode-switch_&.is-active]:text-[#ffffff] tw:dark:[.page_.lesson-mode-switch_&.is-active]:[background:rgba(255,_255,_255,_0.09)] ${activeTab === 'practice' ? 'is-active' : ''}`}
+                    role="tab"
+                    className={`${lessonTabClass} ${activeTab === 'practice' ? 'is-active' : ''}`}
                     aria-selected={activeTab === 'practice'}
                     onClick={() =>
                       setLessonActiveTab(selectedLesson.id, 'practice')
@@ -417,3 +420,6 @@ export function LessonPage({
     </section>
   );
 }
+
+const lessonTabClass =
+  'tw:min-w-[106px] tw:min-h-[34px] tw:rounded-[7px] tw:text-(--muted) tw:cursor-pointer tw:leading-[1.45] tw:text-[0.96rem] tw:font-[800] tw:[border:0] tw:[background:transparent] tw:[&.is-active]:text-(--heading) tw:dark:text-[#cfc2ad] tw:disabled:cursor-not-allowed tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:disabled:opacity-[0.5] tw:[&.is-active]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[&.is-active]:text-[#ffffff] tw:dark:[&.is-active]:[background:rgba(255,_255,_255,_0.09)] tw:[&:hover:not(:disabled)]:text-(--heading) tw:[&:hover:not(:disabled)]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[&:hover:not(:disabled)]:text-[#ffffff] tw:dark:[&:hover:not(:disabled)]:[background:rgba(255,_255,_255,_0.09)] tw:px-[16px] tw:py-[6px] tw:max-w-full tw:whitespace-normal tw:focus-visible:outline-2 tw:focus-visible:outline-offset-2 tw:focus-visible:outline-(--ink-accent)';
