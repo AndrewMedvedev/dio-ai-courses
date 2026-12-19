@@ -48,11 +48,12 @@ async def refresh_tokens(
 
 @router.post(
     path="/logout",
-    status_code=status.HTTP_200_OK,
+    status_code=status.HTTP_204_NO_CONTENT,
     summary="Выйти из аккаунта",
 )
-async def logout(request: LogoutRequest, service: AuthServiceDep) -> TokensResponse:
-    return await service.logout(request)
+async def logout(request: LogoutRequest, service: AuthServiceDep) -> None:
+    await service.logout(request)
+
 
 
 @router.get(
