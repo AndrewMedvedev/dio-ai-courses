@@ -24,11 +24,19 @@ export const COURSE_SETTINGS_FIELDS = {
   mentorEnabled: ['Включить ментора', YES_NO],
   creationPolicy: [
     'Кто создаёт задания',
-    { teacher_only: 'Преподаватель', ai_only: 'ИИ', hybrid: 'Преподаватель и ИИ' },
+    {
+      teacher_only: 'Преподаватель',
+      ai_only: 'ИИ',
+      hybrid: 'Преподаватель и ИИ',
+    },
   ],
   evaluationPolicy: [
     'Кто проверяет задания',
-    { teacher_only: 'Преподаватель', ai_only: 'ИИ', hybrid: 'ИИ, затем преподаватель' },
+    {
+      teacher_only: 'Преподаватель',
+      ai_only: 'ИИ',
+      hybrid: 'ИИ, затем преподаватель',
+    },
   ],
   autoGenerateMissing: ['Генерировать недостающие задания', YES_NO],
   practiceEnabled: ['Включить практику', YES_NO],
@@ -66,4 +74,6 @@ export function toCourseSettings(draft: CourseSettingsDraft) {
   };
 }
 
-export type CourseSettingsInput = NonNullable<ReturnType<typeof toCourseSettings>>;
+export type CourseSettingsInput = NonNullable<
+  ReturnType<typeof toCourseSettings>
+>;

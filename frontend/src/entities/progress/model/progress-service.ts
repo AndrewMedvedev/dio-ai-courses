@@ -1,3 +1,4 @@
+import { asRecord } from '@/shared/api';
 import { toText } from '@/shared/lib/text';
 import {
   completeLessonTheory,
@@ -29,7 +30,17 @@ export interface CourseProgress {
   percent: number;
 }
 
+export function requiredParts(course: { [key: string]: unknown } | null) {
+  const settings = asRecord(
+    course?.assignmentSettings ?? course?.assignment_settings,
+  );
+  return {
+    practice: (settings.practiceEnabled ?? settings.practice_enabled) !== false,
+    test: (settings.testsEnabled ?? settings.tests_enabled) !== false,
+  };
+}
 export interface LessonProgress {
+  requiredParts?: ReturnType<typeof requiredParts>;
   id: string;
   lessonId: string;
   moduleProgressId: string;
@@ -109,16 +120,19 @@ export function normalizeLessonProgress(
   };
 }
 
-// Урок считается пройденным, когда закрыты теория, практика и проверочные
-// вопросы — так же считает backend при пересчёте процента курса.
+// Учитываем только типы заданий, включённые в закреплённой версии.
 export function getLessonProgressStatus(
   progress: LessonProgress | null | undefined,
 ): ProgressStatus {
   if (!progress) return PROGRESS_STATUS.NOT_STARTED;
   const parts = [
     progress.theoryCompletedAt,
-    progress.practiceCompletedAt,
-    progress.testCompletedAt,
+    ...(progress.requiredParts?.practice === false
+      ? []
+      : [progress.practiceCompletedAt]),
+    ...(progress.requiredParts?.test === false
+      ? []
+      : [progress.testCompletedAt]),
   ];
   const done = parts.filter(Boolean).length;
   if (done === parts.length) return PROGRESS_STATUS.COMPLETED;
@@ -241,11 +255,8 @@ export async function markLessonTheoryCompleted(
 
 export async function syncCourseProgressPercent(
   courseId: string,
-  totalLessons: number,
 ): Promise<CourseProgress | null> {
-  return normalizeCourseProgress(
-    await recalculateCourseProgress(courseId, totalLessons),
-  );
+  return normalizeCourseProgress(await recalculateCourseProgress(courseId));
 }
 
 // Отдельной ручки «весь прогресс курса» на backend нет, поэтому прогресс уроков

@@ -1,3 +1,4 @@
+export { useCourseAccess } from './model/use-course-access';
 export {
   authenticateWithMembership,
   fetchCurrentUser,

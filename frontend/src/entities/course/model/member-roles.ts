@@ -1,6 +1,6 @@
 // Роли участника курса.
 
-export type CourseMemberRole = 'student' | 'moderator' | 'teacher';
+export type CourseMemberRole = 'member' | 'moderator' | 'teacher';
 
 export const COURSE_ROLES: ReadonlyArray<{
   id: CourseMemberRole;
@@ -8,7 +8,7 @@ export const COURSE_ROLES: ReadonlyArray<{
   hint: string;
 }> = [
   {
-    id: 'student',
+    id: 'member',
     label: 'Студент',
     hint: 'Проходит курс: теория, практика, ИИ-помощник.',
   },

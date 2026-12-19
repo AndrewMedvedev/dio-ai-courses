@@ -90,7 +90,11 @@ export async function updateSession(
         'Content-Type': 'application/json',
         ...(options.headers || {}),
       },
-      body: JSON.stringify(metrics),
+      body: JSON.stringify({
+        activeTimeSeconds: metrics.active_time_seconds,
+        maxScrollDepthPercent: metrics.max_scroll_depth_percent,
+        completedAt: metrics.completed_at,
+      }),
     },
     { clearOnUnauthorized: false },
   );
@@ -120,25 +124,25 @@ function normalizeTheorySession(raw: RawApiRecord = {}): TheorySession {
 
 function buildSessionsQuery(filters: TheorySessionsFilters = {}): string {
   const query = new URLSearchParams();
-  if (filters.createdFrom) query.append('created_from', filters.createdFrom);
-  if (filters.createdTo) query.append('created_to', filters.createdTo);
+  if (filters.createdFrom) query.append('createdFrom', filters.createdFrom);
+  if (filters.createdTo) query.append('createdTo', filters.createdTo);
   if (filters.sort) query.append('sort', filters.sort);
   return query.toString();
 }
 
 export async function getTheorySessions(
   lessonId: string,
-  userId: string,
+  memberId: string,
   filters: TheorySessionsFilters = {},
   options: RequestInit = {},
 ): Promise<TheorySession[]> {
-  if (!lessonId || !userId) {
+  if (!lessonId || !memberId) {
     throw new Error('Для загрузки метрик нужно выбрать урок и студента.');
   }
 
   const query = buildSessionsQuery(filters);
   const response = await apiFetch(
-    `/progress/theory-sessions/${encodeURIComponent(lessonId)}/users/${encodeURIComponent(userId)}${query ? `?${query}` : ''}`,
+    `/progress/theory-sessions/${encodeURIComponent(lessonId)}/members/${encodeURIComponent(memberId)}${query ? `?${query}` : ''}`,
     {
       ...options,
       method: 'GET',
@@ -173,7 +177,11 @@ export function updateSessionKeepalive(
         'Content-Type': 'application/json',
         Authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify(metrics),
+      body: JSON.stringify({
+        activeTimeSeconds: metrics.active_time_seconds,
+        maxScrollDepthPercent: metrics.max_scroll_depth_percent,
+        completedAt: metrics.completed_at,
+      }),
     },
   ).catch(() => {});
 
