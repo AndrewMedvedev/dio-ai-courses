@@ -3,7 +3,8 @@ from __future__ import annotations
 from uuid import UUID
 
 from ddf.infra.database.sqlalchemy.base import Base, EntityMixin
-from sqlalchemy import TEXT, CheckConstraint, ForeignKey, Index
+from sqlalchemy import TEXT, CheckConstraint, Computed, ForeignKey, Index, String
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.courses.domain.knowledge.enums import DocumentNodeType
@@ -15,6 +16,23 @@ class DocumentOrm(Base, EntityMixin):
     owner_id: Mapped[UUID] = mapped_column(
         nullable=False,
     )
+
+    document_id: Mapped[UUID] = mapped_column(nullable=False)
+    depth: Mapped[int] = mapped_column(nullable=False)
+    preorder: Mapped[int] = mapped_column(nullable=False)
+    subtree_end: Mapped[int] = mapped_column(nullable=False)
+    token_count: Mapped[int] = mapped_column(nullable=False)
+    subtree_token_count: Mapped[int] = mapped_column(nullable=False)
+    summary: Mapped[str | None] = mapped_column(TEXT, nullable=True)
+
+    ref: Mapped[str] = mapped_column(String(32), unique=True)
+    path: Mapped[str] = mapped_column(TEXT)
+    page: Mapped[int | None]
+    warning: Mapped[str | None] = mapped_column(TEXT)
+    search_prefix: Mapped[str] = mapped_column(TEXT)
+    purpose: Mapped[str] = mapped_column(String(32))
+    priority: Mapped[int]
+    is_required: Mapped[bool]
 
     parent_node_id: Mapped[UUID | None] = mapped_column(
         ForeignKey(
@@ -48,6 +66,16 @@ class DocumentOrm(Base, EntityMixin):
         nullable=True,
     )
 
+    search_vector: Mapped[str] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('simple'::regconfig, search_prefix || coalesce(title, content, '')) || "
+            "to_tsvector('russian'::regconfig, search_prefix || coalesce(title, content, ''))",
+            persisted=True,
+        ),
+        deferred=True,
+    )
+
     parent_node: Mapped[DocumentOrm | None] = relationship(
         "DocumentOrm",
         remote_side="DocumentOrm.id",
@@ -65,6 +93,10 @@ class DocumentOrm(Base, EntityMixin):
     )
 
     __table_args__ = (
+        Index("ix_doc_search", "search_vector", postgresql_using="gin"),
+        Index("ix_doc_range", "owner_id", "document_id", "preorder", unique=True),
+        Index("ix_doc_outline", "owner_id", "document_id", "node_type", "depth", "preorder"),
+        CheckConstraint("subtree_end >= preorder", name="ck_document_range"),
         Index(
             "ix_doc_owner_parent_position",
             "owner_id",

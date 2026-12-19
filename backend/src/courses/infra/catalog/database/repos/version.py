@@ -3,15 +3,13 @@ from typing import Any
 from uuid import UUID
 
 from ddf.application.dtos import OffsetPagination, Page, Sort
-from ddf.application.exceptions import NotFoundError
-from ddf.domain.exceptions import InvalidStateError
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import ColumnElement, String, case, func, select
 from sqlalchemy.dialects.postgresql import array
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import selectinload
 
-from src.courses.application.catalog.dtos.basic import BasicInfoDTO, CourseVersionBasicInfoDTO
+from src.courses.application.catalog.dtos.basic import CourseVersionBasicInfoDTO
 from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO, CourseSettingsDTO
 from src.courses.domain.assessment.enums import AssignmentStatus, AssignmentType, UnitType
 from src.courses.domain.catalog.entities import CourseVersion
@@ -19,8 +17,6 @@ from src.courses.infra.assessment.database.models import AssignmentOrm, Assignme
 from src.courses.infra.catalog.database.copy_version import (
     COPY_MODULES_AND_LESSONS,
     COPY_VERSION,
-    LOCK_COURSE,
-    is_working_version_violation,
 )
 
 from ..mappers import CourseVersionMapper
@@ -60,17 +56,19 @@ class SqlCourseVersionRepository(SqlAlchemyRepository[CourseVersion, CourseVersi
         ).mappings()
         return {"course": dict(course), "modules": [dict(module) for module in modules]}
 
-    async def read_course_settings(self, uid: UUID) -> CourseSettingsDTO:
-        stmt = select(self.model.course_settings).where(self.model.id == uid)
-        result = await self._session.execute(stmt)
-        settings = result.scalar_one_or_none()
-        return CourseSettingsDTO.model_validate(settings)
+    async def read_course_settings(self, uid: UUID) -> CourseSettingsDTO | None:
+        stmt = select(self.model.course_settings).where(
+            self.model.id == uid, self.model.deleted_at.is_(None)
+        )
+        settings = await self._session.scalar(stmt)
+        return None if settings is None else CourseSettingsDTO.model_validate(settings)
 
-    async def read_assignment_settings(self, uid: UUID) -> AssignmentSettingsDTO:
-        stmt = select(self.model.assignment_settings).where(self.model.id == uid)
-        result = await self._session.execute(stmt)
-        settings = result.scalar_one_or_none()
-        return AssignmentSettingsDTO.model_validate(settings)
+    async def read_assignment_settings(self, uid: UUID) -> AssignmentSettingsDTO | None:
+        stmt = select(self.model.assignment_settings).where(
+            self.model.id == uid, self.model.deleted_at.is_(None)
+        )
+        settings = await self._session.scalar(stmt)
+        return None if settings is None else AssignmentSettingsDTO.model_validate(settings)
 
     @staticmethod
     def _assignment_types() -> ColumnElement[list[str]]:
@@ -116,28 +114,21 @@ class SqlCourseVersionRepository(SqlAlchemyRepository[CourseVersion, CourseVersi
             .label("assignment_types")
         )
 
-    async def get_by_id_basic_info(self, uid: UUID) -> CourseVersionBasicInfoDTO | None:
-        result = await self._session.execute(
-            select(self.model, self._assignment_types()).where(
-                self.model.id == uid,
-                self.model.deleted_at.is_(None),
+    @classmethod
+    def basic_info_query(cls):
+        return (
+            select(CourseVersionOrm, cls._assignment_types())
+            .options(
+                selectinload(CourseVersionOrm.modules.and_(ModuleOrm.deleted_at.is_(None)))
+                .load_only(ModuleOrm.id, ModuleOrm.title, ModuleOrm.rank)
             )
+            .where(CourseVersionOrm.deleted_at.is_(None))
         )
-        row = result.one_or_none()
-        if row is None:
-            return None
 
-        version, assignment_types = row
-        modules = await self._session.execute(
-            select(ModuleOrm.id, ModuleOrm.title, ModuleOrm.rank)
-            .where(ModuleOrm.course_version_id == uid)
-            .order_by(ModuleOrm.rank, ModuleOrm.id)
-        )
-        return CourseVersionMapper.basic_info_mapper(
-            version,
-            [BasicInfoDTO.model_validate(module) for module in modules],
-            list(assignment_types),
-        )
+    async def get_by_id_basic_info(self, uid: UUID) -> CourseVersionBasicInfoDTO | None:
+        stmt = self.basic_info_query().where(self.model.id == uid)
+        row = (await self._session.execute(stmt)).one_or_none()
+        return None if row is None else CourseVersionMapper.basic_info_mapper(*row)
 
     async def read_course_ownership(
         self,
@@ -232,27 +223,13 @@ class SqlCourseVersionRepository(SqlAlchemyRepository[CourseVersion, CourseVersi
         course_id: UUID,
         source_version_id: UUID,
         changelog: str | None = None,
-    ) -> UUID:
-        course = await self._session.scalar(LOCK_COURSE, {"cid": course_id})
-        if course is None:
-            raise NotFoundError("Active course not found")
-
-        try:
-            version_id = await self._session.scalar(
-                COPY_VERSION,
-                {
-                    "cid": course_id,
-                    "src": source_version_id,
-                    "changelog": changelog,
-                },
-            )
-        except IntegrityError as exc:
-            if is_working_version_violation(exc):
-                raise InvalidStateError("A working course version already exists") from exc
-            raise
-
+    ) -> UUID | None:
+        version_id = await self._session.scalar(
+            COPY_VERSION,
+            {"cid": course_id, "src": source_version_id, "changelog": changelog},
+        )
         if version_id is None:
-            raise NotFoundError("Source course version not available")
+            return None
 
         await self._session.execute(
             COPY_MODULES_AND_LESSONS,

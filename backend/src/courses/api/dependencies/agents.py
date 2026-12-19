@@ -2,6 +2,9 @@
 
 from typing import Annotated
 
+from uuid import UUID
+
+from ddf.application.exceptions import NotFoundError
 from fastapi import Depends
 from langgraph.graph.state import CompiledStateGraph
 
@@ -35,10 +38,12 @@ from src.courses.infra.catalog.database.repos.lesson import SqlLessonRepository
 from src.courses.infra.catalog.database.repos.module import SqlModuleRepository
 from src.iam.dependencies import CurrentIdentity
 from src.shared.dependencies.database import DBSession
+from src.shared.domain.exceptions import ForbiddenError
 
 from .repos import (
     ChatRepoDep,
     CourseRepoDep,
+    CourseVersionRepoDep,
     VectorRepoDep,
 )
 
@@ -115,15 +120,25 @@ def get_editor_agent(session: DBSession, repo: ChatRepoDep) -> editor.EditorAgen
     return editor.EditorAgent(repo=repo, session=session)
 
 
-def get_mentor_agent(
-    session: DBSession, repo: ChatRepoDep, courses: CourseRepoDep, identity: CurrentIdentity
+async def get_mentor_agent(
+    uid: UUID,
+    session: DBSession,
+    repo: ChatRepoDep,
+    courses: CourseRepoDep,
+    identity: CurrentIdentity,
+    vector_repo: VectorRepoDep,
 ) -> mentor.MentorAgent:
+    settings = await courses.read_course_settings(uid)
+    if settings is None:
+        raise NotFoundError("Published course version not found")
+    if not settings.mentor_enabled:
+        raise ForbiddenError("AI mentor is disabled for this course")
     return mentor.MentorAgent(
         repo=repo,
         session=session,
-        course_repo=courses,
+        course_id=uid,
         identity=identity,
-        vector_repo=VectorRepoDep,
+        vector_repo=vector_repo,
     )
 
 
@@ -156,13 +171,15 @@ ModuleAgentDep = Annotated[CompiledStateGraph[ModuleAgentState], Depends(get_mod
 
 def get_course_agent(
     session: DBSession,
-    repo: CourseRepoDep,
     module_agent: ModuleAgentDep,
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
 ) -> CompiledStateGraph[CourseAgentState]:
     agent = CourseAgent(
         session=session,
-        repo=repo,
         module_agent=module_agent,
+        course_repo=course_repo,
+        version_repo=version_repo,
     )
     return build_course_graph(agent=agent, checkpointer=database.checkpointer)
 

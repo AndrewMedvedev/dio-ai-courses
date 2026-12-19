@@ -16,11 +16,11 @@ class MemberRepository(Repository[Member], Protocol):
         course_id: UUID,
     ) -> Member | None: ...
 
-    async def read_active_student_for_course(
+    async def read_active_member_for_course(
         self, user_id: UUID, course_id: UUID
     ) -> Member | None: ...
 
-    async def read_active_member_for_course(
+    async def read_active_member_by_id(
         self, member_id: UUID, course_id: UUID
     ) -> Member | None: ...
 

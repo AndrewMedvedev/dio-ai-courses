@@ -38,7 +38,7 @@ async def read_teacher_version(
     return VersionResponse.model_validate(version)
 
 
-async def read_student_version(
+async def read_member_version(
     uid: UUID,
     version_id: UUID,
     identity: CurrentIdentity,
@@ -71,10 +71,10 @@ async def read_student_version(
         or program.status not in {CourseVersionStatus.PUBLISHED, CourseVersionStatus.ARCHIVED}
     ):
         raise NotFoundError("Assignment version not available")
-    member = await member_repo.read_active_student_for_course(identity.id, program.course_id)
+    member = await member_repo.read_active_member_for_course(identity.id, program.course_id)
     if (
         member is None
-        or member.role is not MemberRole.STUDENT
+        or member.role is not MemberRole.MEMBER
         or member.course_version_id != program.id
     ):
         raise NotFoundError("Assignment version not available")
@@ -103,4 +103,4 @@ async def read_student_version(
 
 
 GetTeacherVersionDep = Annotated[VersionResponse, Depends(read_teacher_version)]
-GetStudentVersionDep = Annotated[MemberVersionResponse, Depends(read_student_version)]
+GetMemberVersionDep = Annotated[MemberVersionResponse, Depends(read_member_version)]

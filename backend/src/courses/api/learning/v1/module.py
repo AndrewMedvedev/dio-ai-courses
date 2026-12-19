@@ -25,7 +25,7 @@ router = APIRouter(tags=["Module Learning Progress"])
     "/courses/{uid}/modules/{module_id}",  # noqa: FAST003
     summary="Создать прогресс модуля",
     description=(
-        "Создаёт запись прогресса текущего ученика по модулю. "
+        "Создаёт запись прогресса текущего участника по модулю. "
         "Прогресс курса должен быть создан заранее."
     ),
 
@@ -41,7 +41,7 @@ async def create_module_progress(
 @router.get(
     "/modules/{uid}",
     summary="Получить прогресс модуля",
-    description="Возвращает сохранённую запись прогресса текущего ученика по указанному модулю.",
+    description="Возвращает сохранённую запись прогресса текущего участника по указанному модулю.",
     dependencies=[Depends(check_access(READ, get_module_repo))],
 )
 async def read_module_progress(

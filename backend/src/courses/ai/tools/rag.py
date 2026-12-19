@@ -52,7 +52,7 @@ async def save_knowledge(
     normalized_claim = " ".join(schema.claim.split())
     document_id = hashlib.sha256(
         (
-            f"{runtime.context.course_id}|{schema.category}|{source_identity}|{normalized_claim}"
+            f"{runtime.context.course_version_id}|{schema.category}|{source_identity}|{normalized_claim}"
         ).encode()
     ).hexdigest()
 
@@ -72,7 +72,7 @@ async def save_knowledge(
     )
 
     metadata = {
-        "course_id": str(runtime.context.course_id),
+        "course_version_id": str(runtime.context.course_version_id),
         "category": schema.category,
         "document_id": document_id,
         "claim": schema.claim,
@@ -115,7 +115,7 @@ async def knowledge_search(
     runtime: Runtime[CourseContext, list[dict[str, Any]]],
     schema: KnowledgeSearchInput,
 ) -> str:
-    meta_filter = {"course_id": str(runtime.context.course_id)}
+    meta_filter = {"course_id": str(runtime.context.course_version_id)}
     if schema.category is not None:
         logger.info(
             "Searching knowledge by category - `%s` and query: '%s ...'",

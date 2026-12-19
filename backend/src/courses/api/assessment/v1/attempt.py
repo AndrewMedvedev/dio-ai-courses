@@ -89,7 +89,7 @@ async def submit(
 
 @router.get(
     "/courses/{uid}",
-    summary="Получить попытки учеников курса",
+    summary="Получить попытки участников курса",
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(check_access(READ_REVIEW, get_course_repo))],
 )
@@ -112,7 +112,7 @@ async def get_course_attempts(
 @router.get(
     "/{attempt_id}/courses/{uid}",  # noqa: FAST003
     status_code=status.HTTP_200_OK,
-    summary="Получить ответы ученика",
+    summary="Получить ответы участника",
     dependencies=[Depends(check_access(READ_REVIEW, get_course_repo))],
 )
 async def get_attempt(attempt: GetAttemptDep) -> AttemptResponse:

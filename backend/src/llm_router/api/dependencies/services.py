@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import Depends
 from openai import AsyncOpenAI
 
-from src.core.providers import ai_tunnel_client, proxy_api_client
+from src.core.providers import proxy_api_client
 from src.llm_router.api.dependencies.repos import AIModelsRepoDep
 from src.llm_router.application.llm_router import LLMImageRouter, LLMTextRouter
 from src.llm_router.infra.cache import cache_ai_models
@@ -39,23 +39,6 @@ def get_llm_image_router(
     )
 
 
-# def get_llm_text_router(
-#     repository: AIModelsRepoDep,
-#     event_publisher: EventPublisherDep,
-# ) -> LLMTextRouter:
-#     return LLMTextRouter(
-#         ai_model_repos=repository,
-#         event_publisher=event_publisher,
-#         client=AsyncOpenAI(
-#             api_key="nigga",
-#             base_url="http://10.1.50.65:1234/v1",
-#             max_retries=0,
-#             timeout=3400,
-#         ),
-#         wrapper=cache_ai_models,
-#     )
-
-
 def get_llm_text_router(
     repository: AIModelsRepoDep,
     event_publisher: EventPublisherDep,
@@ -63,9 +46,26 @@ def get_llm_text_router(
     return LLMTextRouter(
         ai_model_repos=repository,
         event_publisher=event_publisher,
-        client=ai_tunnel_client,
+        client=AsyncOpenAI(
+            api_key="nigga",
+            base_url="http://10.1.50.75:1234/v1",
+            max_retries=0,
+            timeout=3400,
+        ),
         wrapper=cache_ai_models,
     )
+
+
+# def get_llm_text_router(
+#     repository: AIModelsRepoDep,
+#     event_publisher: EventPublisherDep,
+# ) -> LLMTextRouter:
+#     return LLMTextRouter(
+#         ai_model_repos=repository,
+#         event_publisher=event_publisher,
+#         client=ai_tunnel_client,
+#         wrapper=cache_ai_models,
+#     )
 
 
 LLMTextRouterDep = Annotated[LLMTextRouter, Depends(get_llm_text_router)]

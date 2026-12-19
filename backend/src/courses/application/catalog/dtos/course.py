@@ -1,12 +1,13 @@
 from uuid import UUID
 
+from ddf.application.dtos import Sort
+from ddf.application.dtos.sorting import parse_sort_query_param
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from src.courses.application.catalog.dtos.version import CourseVersionResponse
 from src.courses.domain.catalog.enums import (
     CourseEnrollmentMode,
-    CourseVersionStatus,
     CourseVisibility,
     DifficultyLevel,
 )
@@ -36,21 +37,14 @@ class PublicCourseFilters(BaseModel):
     tags: list[str] | None = None
     difficulty: DifficultyLevel | None = None
 
-
-class PublicCourseResponse(CourseResponse):
-    title: str
-    description: str
-    difficulty: DifficultyLevel
-    tags: list[str]
-    image_id: str | None
-    learning_objectives: list[str]
-    version: int
-
-
-class CourseListResponse(PublicCourseResponse):
-    version_id: UUID
-    version_status: CourseVersionStatus
-    published_version: int | None
+    @property
+    def ordering(self) -> Sort:
+        if not self.sort:
+            return Sort(field="created_at", direction="desc")
+        order = parse_sort_query_param(self.sort)
+        if order.field not in {"created_at", "popularity", "title", "difficulty"}:
+            raise ValueError(f"Unsupported course sort: {order.field}:{order.direction}")
+        return order
 
 
 class CreateCourseDTO(BaseModel):

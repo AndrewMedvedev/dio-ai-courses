@@ -1,4 +1,4 @@
-from typing import Annotated, Any
+from typing import Annotated
 
 from collections.abc import Awaitable, Callable
 from uuid import UUID
@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import Depends
 
 from src.courses.api.dependencies.repos import MemberRepoDep
-from src.courses.application.catalog.repos import BasicCourseRepository
 from src.courses.application.catalog.repos.basic import CourseOwnershipRepository
 from src.courses.application.enrollment.access import course_access
 from src.iam.dependencies import CurrentIdentity
@@ -22,7 +21,7 @@ def check_access(
         identity: CurrentIdentity,
         member_repo: MemberRepoDep,
         repo: Annotated[
-            BasicCourseRepository[Any, Any],
+            CourseOwnershipRepository,
             Depends(repo_provider),
         ],
     ) -> None:

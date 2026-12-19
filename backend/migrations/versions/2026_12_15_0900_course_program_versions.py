@@ -52,13 +52,51 @@ def upgrade() -> None:
         postgresql_where=sa.text("deleted_at IS NULL AND status IN ('draft', 'in_generation')"),
     )
 
+    # Preserve the existing course content as its initial version before moving
+    # modules, assignments and student memberships to the versioned schema.
+    op.execute(sa.text(
+        """
+        INSERT INTO course_versions (
+            course_id, version, title, description, difficulty, tags, image_url,
+            learning_objectives, course_settings, assignment_settings, status,
+            id, created_at, updated_at, deleted_at
+        )
+        SELECT
+            id, 1, title, description, difficulty::text, tags, image_url,
+            learning_objectives, course_settings, assignment_settings,
+            CASE status::text
+                WHEN 'PUBLISHED' THEN 'published'
+                WHEN 'ARCHIVED' THEN 'archived'
+                WHEN 'IN_GENERATION' THEN 'in_generation'
+                ELSE 'draft'
+            END,
+            uuid_generate_v7(), created_at, updated_at, deleted_at
+        FROM courses
+        """
+    ))
     op.add_column("courses", sa.Column("visibility", sa.String(), nullable=False, server_default="private"))
     op.add_column("courses", sa.Column("enrollment_mode", sa.String(), nullable=False, server_default="open"))
     op.add_column("courses", sa.Column("archived_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column("courses", sa.Column("published_version_id", sa.Uuid(), nullable=True))
+    op.execute(sa.text(
+        """
+        UPDATE courses AS c
+        SET published_version_id = cv.id
+        FROM course_versions AS cv
+        WHERE cv.course_id = c.id AND cv.status = 'published'
+        """
+    ))
 
     op.drop_constraint("uq_module_course_rank", "modules", type_="unique")
     op.add_column("modules", sa.Column("course_version_id", sa.Uuid(), nullable=True))
+    op.execute(sa.text(
+        """
+        UPDATE modules AS m
+        SET course_version_id = cv.id
+        FROM course_versions AS cv
+        WHERE cv.course_id = m.course_id
+        """
+    ))
     op.alter_column("modules", "course_version_id", nullable=False)
     op.create_foreign_key(
         "fk_modules_course_version", "modules", "course_versions",
@@ -70,6 +108,38 @@ def upgrade() -> None:
     )
 
     op.add_column("assignments", sa.Column("course_version_id", sa.Uuid(), nullable=True))
+    op.execute(sa.text(
+        """
+        UPDATE assignments AS a
+        SET course_version_id = cv.id
+        FROM course_versions AS cv
+        WHERE a.unit_type IN ('course', 'course_version') AND a.unit_id = cv.course_id
+        """
+    ))
+    op.execute(sa.text(
+        """
+        UPDATE assignments AS a
+        SET course_version_id = m.course_version_id
+        FROM modules AS m
+        WHERE a.unit_type = 'module' AND a.unit_id = m.id
+        """
+    ))
+    op.execute(sa.text(
+        """
+        UPDATE assignments AS a
+        SET course_version_id = m.course_version_id
+        FROM lessons AS l
+        JOIN modules AS m ON m.id = l.module_id
+        WHERE a.unit_type = 'lesson' AND a.unit_id = l.id
+        """
+    ))
+    unmapped_assignments = op.get_bind().execute(sa.text(
+        "SELECT count(*) FROM assignments WHERE course_version_id IS NULL"
+    )).scalar_one()
+    if unmapped_assignments:
+        raise RuntimeError(
+            f"Cannot migrate {unmapped_assignments} assignments: their course unit was not found"
+        )
     op.alter_column("assignments", "course_version_id", nullable=False)
     op.create_foreign_key(
         "fk_assignments_course_version", "assignments", "course_versions",
@@ -82,6 +152,14 @@ def upgrade() -> None:
     )
 
     op.add_column("members", sa.Column("course_version_id", sa.Uuid(), nullable=True))
+    op.execute(sa.text(
+        """
+        UPDATE members AS member
+        SET course_version_id = cv.id
+        FROM course_versions AS cv
+        WHERE member.role = 'student' AND member.course_id = cv.course_id
+        """
+    ))
     op.create_foreign_key(
         "fk_members_course_version_same_course", "members", "course_versions",
         ["course_id", "course_version_id"], ["course_id", "id"],

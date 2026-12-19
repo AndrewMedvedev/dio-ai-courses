@@ -66,7 +66,7 @@ async def require_course_member_for_unit(
 
     course_id, _, course_version_id = ownership
 
-    member = await member_repo.read_active_student_for_course(
+    member = await member_repo.read_active_member_for_course(
         user_id=user_id,
         course_id=course_id,
     )
@@ -168,7 +168,7 @@ async def select_assignment_version(
 ) -> AssignmentVersion:
     program = await program_repo.read(context.course_version)
     if program is None:
-        raise NotFoundError("Student course program not found")
+        raise NotFoundError("Member course program not found")
     settings = AssignmentSettingsDTO.model_validate(program.assignment_settings)
 
     require_assignment_type_enabled(settings, assignment_type)
@@ -224,9 +224,6 @@ async def start_attempt(
     program_repo: CourseVersionRepoDep,
     session: DBSession,
 ) -> StartAttemptResponse:
-    locked = await attempt_repo.lock_student(context.course_id, context.member_id, context.user_id)
-    if not locked:
-        raise ForbiddenError
     active_attempt = await attempt_repo.read_in_progress_attempt(
         unit_id=context.unit_id,
         member_id=context.member_id,
@@ -268,7 +265,8 @@ async def start_attempt(
 
     if active_attempt is not None:
         active_attempt.expire()
-        await attempt_repo.update(active_attempt)
+        if await attempt_repo.finish_attempt(active_attempt) is None:
+            raise InvalidStateError("Attempt is no longer in progress")
 
     await attempt_repo.create(attempt)
     await session.commit()
@@ -301,7 +299,7 @@ async def send_for_check(
         member_repo=member_repo,
         unit_repo=unit_repo,
     )
-    attempt = await attempt_repo.read_for_lock(attempt_id)
+    attempt = await attempt_repo.read(attempt_id)
     if attempt is None or attempt.is_deleted:
         raise NotFoundError("Assignment attempt not found")
     if attempt.member_id != member.id:
@@ -338,7 +336,8 @@ async def send_for_check(
         at=current_datetime(),
         due_at=rules.due_at,
     )
-    await attempt_repo.update(attempt)
+    if await attempt_repo.finish_attempt(attempt) is None:
+        raise InvalidStateError("Attempt is not open for submission")
     await transaction(attempt)
     if attempt.status == AttemptStatus.EXPIRED:
         raise InvalidStateError()
@@ -383,7 +382,7 @@ async def read_attempt(
         or member is None
         or member.is_deleted
         or member.id != attempt.member_id
-        or member.role is not MemberRole.STUDENT
+        or member.role is not MemberRole.MEMBER
         or member.course_id != uid
         or member.course_version_id != program.id
     ):
@@ -400,7 +399,7 @@ async def read_my_attempt(
     identity: CurrentIdentity,
     member_repo: MemberRepoDep,
 ) -> AttemptResponse:
-    member = await member_repo.read_active_student_for_course(user_id=identity.id, course_id=uid)
+    member = await member_repo.read_active_member_for_course(user_id=identity.id, course_id=uid)
     if member is None or member.id != attempt.member_id:
         raise ForbiddenError
     return attempt

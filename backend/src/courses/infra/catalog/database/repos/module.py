@@ -3,12 +3,12 @@ from typing import Any
 import logging
 from uuid import UUID
 
-from ddf.application.exceptions import NotFoundError
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
-from sqlalchemy import ColumnElement, String, case, exists, func, select
+from sqlalchemy import ColumnElement, String, case, exists, func, select, update
 from sqlalchemy.dialects.postgresql import array
 
 from src.courses.application.catalog.dtos.basic import BasicInfoDTO, ModuleBasicInfoDTO
+from src.courses.application.catalog.positioning import RankedEntity
 from src.courses.domain.assessment.enums import AssignmentStatus, AssignmentType, UnitType
 from src.courses.domain.catalog.entities import (
     Module,
@@ -31,91 +31,29 @@ class SqlModuleRepository(SqlAlchemyRepository[Module, ModuleOrm]):
         stmt = select(exists().where(self.model.id == uid))
         return bool(await self._session.scalar(stmt))
 
-    async def find_rank_bounds(
-        self,
-        course_version_id: UUID,
-        *,
-        before_id: UUID | None = None,
-        after_id: UUID | None = None,
-        exclude_id: UUID | None = None,
-    ) -> tuple[str | None, str | None]:
-        if before_id is not None and after_id is not None:
-            raise ValueError("Only one of before_id or after_id can be provided.")
-
-        anchor_id = before_id or after_id
-
-        if anchor_id is not None and anchor_id == exclude_id:
-            raise ValueError("A module cannot be positioned relative to itself.")
-
+    async def list_positions(self, course_version_id: UUID) -> list[RankedEntity]:
         stmt = (
-            select(
-                self.model.id,
-                self.model.rank,
-            )
+            select(self.model.id, self.model.rank, self.model.deleted_at)
             .where(self.model.course_version_id == course_version_id)
-            .order_by(
-                self.model.rank,
-                self.model.id,
-            )
+            .order_by(self.model.rank, self.model.id)
         )
+        rows = await self._session.execute(stmt)
+        return [RankedEntity(*row) for row in rows]
 
-        if exclude_id is not None:
-            stmt = stmt.where(
-                self.model.id != exclude_id,
+    async def move(self, module: Module, target_version_id: UUID, rank: str) -> Module | None:
+        stmt = (
+            update(ModuleOrm)
+            .where(
+                ModuleOrm.id == module.id,
+                ModuleOrm.course_version_id == module.course_version_id,
+                ModuleOrm.rank == module.rank,
+                ModuleOrm.deleted_at.is_(None),
             )
-
-        rows = tuple((await self._session.execute(stmt)).all())
-
-        if anchor_id is None:
-            return (
-                rows[-1].rank if rows else None,
-                None,
-            )
-
-        anchor_index = next(
-            (index for index, row in enumerate(rows) if row.id == anchor_id),
-            None,
+            .values(course_version_id=target_version_id, rank=rank)
+            .returning(ModuleOrm)
         )
-
-        if anchor_index is None:
-            raise NotFoundError(
-                f"Module position anchor {anchor_id} not found in course {course_version_id}."
-            )
-
-        if before_id is not None:
-            return (
-                rows[anchor_index - 1].rank if anchor_index > 0 else None,
-                rows[anchor_index].rank,
-            )
-
-        return (
-            rows[anchor_index].rank,
-            rows[anchor_index + 1].rank if anchor_index + 1 < len(rows) else None,
-        )
-
-    async def lock_courses(
-        self,
-        course_ids: set[UUID],
-    ) -> None:
-        if not course_ids:
-            return
-
-        ordered_ids = sorted(course_ids, key=str)
-
-        locked_ids = set(
-            await self._session.scalars(
-                select(CourseOrm.id)
-                .where(CourseOrm.id.in_(ordered_ids))
-                .order_by(CourseOrm.id)
-                .with_for_update()
-            )
-        )
-
-        missing_ids = set(course_ids) - locked_ids
-
-        if missing_ids:
-            missing = ", ".join(sorted(map(str, missing_ids)))
-            raise NotFoundError(f"Courses do not exist: {missing}")
+        model = await self._session.scalar(stmt)
+        return None if model is None else self.data_mapper.from_model(model)
 
     async def select_lessons_by_id_module(self, module_id: UUID) -> list[BasicInfoDTO]:
         lessons_stmt = (

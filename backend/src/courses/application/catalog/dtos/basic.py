@@ -36,13 +36,6 @@ class ModuleBasicInfoDTO(BasicInfoDTO):
     assignment_types: list[AssignmentType]
 
 
-class LearningModuleDTO(BasicInfoDTO):
-    description: str
-    learning_objectives: list[str] = Field(default_factory=list)
-    lessons: list[LessonBasicInfoDTO] = Field(default_factory=list)
-    assignment_types: list[AssignmentType]
-
-
 class CourseVersionBasicInfoDTO(BaseModel):
     model_config = ConfigDict(
         populate_by_name=True,
@@ -50,6 +43,7 @@ class CourseVersionBasicInfoDTO(BaseModel):
         from_attributes=True,
     )
     id: UUID
+    course_id: UUID
     title: str
     description: str
     difficulty: DifficultyLevel
@@ -61,8 +55,3 @@ class CourseVersionBasicInfoDTO(BaseModel):
     course_settings: CourseSettingsDTO
     assignment_settings: AssignmentSettingsDTO
     assignment_types: list[AssignmentType]
-
-
-class StudentLearningProgramDTO(CourseVersionBasicInfoDTO):
-    version_id: UUID
-    modules: list[LearningModuleDTO] = Field(default_factory=list)

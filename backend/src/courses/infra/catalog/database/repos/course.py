@@ -1,72 +1,48 @@
 from uuid import UUID
 
-from ddf.application.dtos import OffsetPagination, Page, Sort, create_page
+from ddf.application.dtos import OffsetPagination, Page, create_page
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
-from ddf.infra.database.sqlalchemy.utils import paginate
-from sqlalchemy import Select, String, func, or_, select, true
+from sqlalchemy import Select, String, func, or_, select
 from sqlalchemy.orm import aliased
 
-from src.courses.application.catalog.dtos.course import (
-    CourseListResponse,
-    PublicCourseFilters,
-    PublicCourseResponse,
-)
+from src.courses.application.catalog.dtos.basic import CourseVersionBasicInfoDTO
+from src.courses.application.catalog.dtos.course import PublicCourseFilters
+from src.courses.application.catalog.dtos.settings import CourseSettingsDTO
 from src.courses.domain.catalog.entities import Course
 from src.courses.domain.catalog.enums import CourseVersionStatus, CourseVisibility
+from src.courses.domain.enrollment.vo import MemberRole
+from src.courses.infra.enrollment.database.models import MemberOrm
 
-from ..mappers import CourseMapper
+from ..mappers import CourseMapper, CourseVersionMapper
 from ..models import CourseOrm, CourseVersionOrm
+from .version import SqlCourseVersionRepository
 
 
 class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
     model = CourseOrm
     data_mapper = CourseMapper
 
-    @staticmethod
-    def _public_courses():
-        return (
-            select(CourseOrm)
-            .join(
-                CourseVersionOrm,
-                (CourseVersionOrm.id == CourseOrm.published_version_id)
-                & (CourseVersionOrm.course_id == CourseOrm.id),
-            )
-            .where(
-                CourseOrm.deleted_at.is_(None),
-                CourseOrm.visibility == CourseVisibility.PUBLIC.value,
-                CourseVersionOrm.deleted_at.is_(None),
-                CourseVersionOrm.status == CourseVersionStatus.PUBLISHED.value,
-            )
-        )
-
-    @staticmethod
-    def _version_fields(version):
-        return (
-            version.title,
-            version.description,
-            version.difficulty,
-            version.tags,
-            version.image_id,
-            version.learning_objectives,
-            version.version,
-        )
-
-    async def _list_page[ResponseT: PublicCourseResponse](
-        self, stmt: Select, pagination: OffsetPagination, response: type[ResponseT]
-    ) -> Page[ResponseT]:
-        total = await self._session.scalar(
-            select(func.count()).select_from(stmt.order_by(None).subquery())
-        )
+    async def _paginate_versions(
+        self, stmt: Select, pagination: OffsetPagination
+    ) -> Page[CourseVersionBasicInfoDTO]:
+        ids = stmt.with_only_columns(CourseVersionOrm.id).order_by(None).subquery()
+        total = await self._session.scalar(select(func.count()).select_from(ids))
         rows = await self._session.execute(stmt.offset(pagination.offset).limit(pagination.size))
-        return create_page(
-            pagination, [response.model_validate(row) for row in rows.mappings()], total=total or 0
-        )
+        items = [CourseVersionMapper.basic_info_mapper(*row) for row in rows]
+        return create_page(pagination, items, total=total or 0)
 
     async def find_public_courses(
         self, pagination: OffsetPagination, filters: PublicCourseFilters | None = None
-    ) -> Page[PublicCourseResponse]:
-        stmt = self._public_courses().with_only_columns(
-            *self.model.__table__.columns, *self._version_fields(CourseVersionOrm)
+    ) -> Page[CourseVersionBasicInfoDTO]:
+        stmt = (
+            SqlCourseVersionRepository.basic_info_query()
+            .join(CourseOrm, CourseOrm.id == CourseVersionOrm.course_id)
+            .where(
+                CourseOrm.deleted_at.is_(None),
+                CourseOrm.visibility == CourseVisibility.PUBLIC.value,
+                CourseOrm.published_version_id == CourseVersionOrm.id,
+                CourseVersionOrm.status == CourseVersionStatus.PUBLISHED.value,
+            )
         )
         if filters and filters.search and filters.search.strip():
             search = filters.search.strip()
@@ -83,77 +59,106 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
         if filters and filters.difficulty:
             stmt = stmt.where(CourseVersionOrm.difficulty == filters.difficulty.value)
 
-        field, direction = "created_at", "desc"
-        if filters and filters.sort:
-            field, separator, direction = filters.sort.partition(":")
-            if not separator:
-                field = filters.sort.lstrip("-")
-                direction = "asc" if filters.sort.startswith("-") else "desc"
+        order = (filters or PublicCourseFilters()).ordering
         columns = {
             "created_at": self.model.created_at,
             "popularity": self.model.popularity,
             "title": CourseVersionOrm.title,
             "difficulty": CourseVersionOrm.difficulty,
         }
-        if field not in columns or direction not in {"asc", "desc"}:
-            raise ValueError(f"Unsupported course sort: {field}:{direction}")
-        column = columns[field]
+        column = columns[order.field]
         stmt = stmt.order_by(
-            column.asc() if direction == "asc" else column.desc(), CourseOrm.id.asc()
+            column.asc() if order.direction == "asc" else column.desc(), CourseOrm.id.asc()
         )
-        return await self._list_page(stmt, pagination, PublicCourseResponse)
+        return await self._paginate_versions(stmt, pagination)
 
     async def find_user_courses(
         self, user_id: UUID, pagination: OffsetPagination, *, organization_id: UUID
-    ) -> Page[CourseListResponse]:
-        working = CourseVersionOrm.status.in_(("draft", "in_generation"))
-        selected = (
-            select(CourseVersionOrm)
+    ) -> Page[CourseVersionBasicInfoDTO]:
+        version = aliased(CourseVersionOrm)
+        working = version.status.in_((CourseVersionStatus.DRAFT, CourseVersionStatus.IN_GENERATION))
+        selected_id = (
+            select(version.id)
             .where(
-                CourseVersionOrm.course_id == CourseOrm.id,
-                CourseVersionOrm.deleted_at.is_(None),
+                version.course_id == CourseOrm.id,
+                version.deleted_at.is_(None),
                 or_(
                     working,
-                    (
-                        (CourseVersionOrm.id == self.model.published_version_id)
-                        & (CourseVersionOrm.status == CourseVersionStatus.PUBLISHED.value)
-                    ),
+                    (version.id == CourseOrm.published_version_id)
+                    & (version.status == CourseVersionStatus.PUBLISHED),
                 ),
             )
-            .order_by(working.desc(), CourseVersionOrm.version.desc())
+            .order_by(working.desc(), version.version.desc())
             .limit(1)
-            .correlate(self.model)
-            .lateral("selected_version")
+            .correlate(CourseOrm)
+            .scalar_subquery()
         )
-        version = aliased(CourseVersionOrm, selected)
-        published = aliased(CourseVersionOrm)
         stmt = (
-            select(
-                *self.model.__table__.columns,
-                *self._version_fields(version),
-                version.id.label("version_id"),
-                version.status.label("version_status"),
-                published.version.label("published_version"),
+            SqlCourseVersionRepository.basic_info_query()
+            .join(CourseOrm, CourseOrm.id == CourseVersionOrm.course_id)
+            .where(
+                CourseOrm.creator_id == user_id,
+                CourseOrm.organization_id == organization_id,
+                CourseOrm.deleted_at.is_(None),
+                CourseVersionOrm.id == selected_id,
             )
-            .select_from(self.model)
-            .join(selected, true())
-            .outerjoin(
-                published,
-                (
-                    (published.id == self.model.published_version_id)
-                    & (published.course_id == self.model.id)
-                    & published.deleted_at.is_(None)
-                    & (published.status == CourseVersionStatus.PUBLISHED.value)
+            .order_by(CourseOrm.created_at.desc(), CourseOrm.id.desc())
+        )
+        return await self._paginate_versions(stmt, pagination)
+
+    @staticmethod
+    def _member_programs(user_id: UUID):
+        return (
+            SqlCourseVersionRepository.basic_info_query()
+            .join(CourseOrm, CourseOrm.id == CourseVersionOrm.course_id)
+            .join(MemberOrm, MemberOrm.course_id == CourseOrm.id)
+            .where(
+                MemberOrm.user_id == user_id,
+                MemberOrm.role == MemberRole.MEMBER,
+                MemberOrm.deleted_at.is_(None),
+                MemberOrm.course_version_id == CourseVersionOrm.id,
+                CourseOrm.deleted_at.is_(None),
+                CourseVersionOrm.status.in_(
+                    (CourseVersionStatus.PUBLISHED, CourseVersionStatus.ARCHIVED)
                 ),
             )
-            .where(
-                self.model.creator_id == user_id,
-                self.model.organization_id == organization_id,
-                self.model.deleted_at.is_(None),
-            )
-            .order_by(self.model.created_at.desc(), self.model.id.desc())
         )
-        return await self._list_page(stmt, pagination, CourseListResponse)
+
+    async def find_member_courses(
+        self, user_id: UUID, pagination: OffsetPagination, *, organization_id: UUID
+    ) -> Page[CourseVersionBasicInfoDTO]:
+        stmt = (
+            self._member_programs(user_id)
+            .where(CourseOrm.organization_id == organization_id)
+            .order_by(MemberOrm.created_at.desc(), MemberOrm.id.desc())
+        )
+        return await self._paginate_versions(stmt, pagination)
+
+    async def get_member_learning_program(
+        self, *, member_id: UUID, user_id: UUID, course_id: UUID, course_version_id: UUID
+    ) -> CourseVersionBasicInfoDTO | None:
+        stmt = self._member_programs(user_id).where(
+            MemberOrm.id == member_id,
+            CourseOrm.id == course_id,
+            CourseVersionOrm.id == course_version_id,
+        )
+        row = (await self. _session.execute(stmt)).one_or_none()
+        return None if row is None else CourseVersionMapper.basic_info_mapper(*row)
+
+    async def read_course_settings(self, course_id: UUID) -> CourseSettingsDTO | None:
+        stmt = (
+            select(CourseVersionOrm.course_settings)
+            .join(CourseOrm, CourseOrm.id == CourseVersionOrm.course_id)
+            .where(
+                CourseOrm.id == course_id,
+                CourseOrm.deleted_at.is_(None),
+                CourseOrm.published_version_id == CourseVersionOrm.id,
+                CourseVersionOrm.deleted_at.is_(None),
+                CourseVersionOrm.status == CourseVersionStatus.PUBLISHED,
+            )
+        )
+        settings = await self._session.scalar(stmt)
+        return None if settings is None else CourseSettingsDTO.model_validate(settings)
 
     async def read_course_version(self, uid: UUID) -> int | None:
         stmt = (
@@ -179,15 +184,4 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
         course = await self._session.get(CourseOrm, uid)
         if course is None or course.deleted_at is not None:
             return None
-        return uid, course.creator_id, course.published_version_id
-
-    async def find_members(self, course_id: UUID, pagination: OffsetPagination) -> Page[Course]:
-        stmt = select(CourseOrm).where(CourseOrm.id == course_id)
-        return await paginate(
-            session=self._session,
-            model=CourseOrm,
-            stmt=stmt,
-            pagination=pagination,
-            from_model=self.data_mapper.from_model,
-            sort=Sort(field="created_at", direction="desc"),
-        )
+        return uid, course.creator_id, None

@@ -14,6 +14,7 @@ from src.courses.api.dependencies.repos import (
     LessonProgressRepoDep,
     LessonRepoDep,
     MemberRepoDep,
+    ModuleRepoDep,
 )
 from src.courses.application.catalog.dtos.lesson import (
     CreateLessonDTO,
@@ -21,14 +22,16 @@ from src.courses.application.catalog.dtos.lesson import (
     MoveLessonDTO,
     UpdateLessonDTO,
 )
+from src.courses.application.catalog.positioning import resolve_rank
 from src.courses.application.catalog.repos import (
     LessonRepository,
 )
+from src.courses.application.enrollment.access import course_access
 from src.courses.application.learning.access import require_lesson_navigation
 from src.courses.domain.catalog.entities import Lesson
-from src.courses.domain.catalog.ranking import rank_between
 from src.courses.domain.enrollment.entities import Member
 from src.courses.domain.enrollment.vo import MemberRole
+from src.courses.domain.permissions.courses import UPDATE
 from src.iam.dependencies import CurrentIdentity
 from src.shared.dependencies import DBSession, EventDispatcherDep
 from src.shared.domain.exceptions import ForbiddenError
@@ -55,22 +58,12 @@ def make_create_handler(
         if module_id is None:
             raise ValueError("Lesson module is required.")
 
-        await repo.lock_modules({module_id})
-
-        before_rank, after_rank = await repo.find_rank_bounds(
-            module_id=module_id,
-            before_id=dto.position.before_id,
-            after_id=dto.position.after_id,
-        )
-
+        siblings = await repo.list_positions(module_id)
         return Lesson(
             module_id=module_id,
             title=dto.title,
             description=dto.description,
-            rank=rank_between(
-                before_rank,
-                after_rank,
-            ),
+            rank=resolve_rank(siblings, dto.position),
             learning_objectives=dto.learning_objectives,
             estimated_time_minutes=dto.estimated_time_minutes,
         )
@@ -133,39 +126,21 @@ async def move_lesson(
     *,
     repository: LessonRepoDep,
     transaction: EventDispatcher,
+    module_repo: ModuleRepoDep,
+    member_repo: MemberRepoDep,
+    identity: CurrentIdentity,
 ) -> LessonResponse:
     lesson = await get_or_raise_not_found(
-        repository.read,
+        repository.read_active,
         lesson_id,
         Lesson,
     )
 
-    await repository.lock_modules(
-        {
-            lesson.module_id,
-            dto.module_id,
-        }
-    )
-
-    # Перечитываем после получения блокировок.
-    lesson = await get_or_raise_not_found(
-        repository.read,
-        lesson_id,
-        Lesson,
-    )
-
-    before_rank, after_rank = await repository.find_rank_bounds(
-        module_id=dto.module_id,
-        before_id=dto.position.before_id,
-        after_id=dto.position.after_id,
-        exclude_id=lesson.id,
-    )
-
+    if lesson.module_id != dto.module_id:
+        await course_access(module_repo, member_repo, identity, UPDATE, dto.module_id)
+    siblings = await repository.list_positions(dto.module_id)
+    lesson.rank = resolve_rank(siblings, dto.position, exclude_id=lesson.id)
     lesson.module_id = dto.module_id
-    lesson.rank = rank_between(
-        before_rank,
-        after_rank,
-    )
 
     await repository.update(lesson)
     await transaction(lesson)
@@ -193,7 +168,7 @@ async def require_lesson_member(
         raise NotFoundError("Lesson not found")
 
     course_id, _, version_id = ownership
-    member = await member_repo.read_active_student_for_course(
+    member = await member_repo.read_active_member_for_course(
         user_id=identity.id,
         course_id=course_id,
     )

@@ -14,11 +14,10 @@ from src.courses.api.dependencies.catalog.course import (
     UpdateAvailabilityDep,
 )
 from src.courses.api.dependencies.repos import CourseRepoDep, get_course_repo
+from src.courses.application.catalog.dtos.basic import CourseVersionBasicInfoDTO
 from src.courses.application.catalog.dtos.course import (
     CourseCreateResponse,
-    CourseListResponse,
     PublicCourseFilters,
-    PublicCourseResponse,
 )
 from src.courses.application.catalog.dtos.settings import (
     CourseAvailabilityDTO,
@@ -56,7 +55,7 @@ async def get_course_with_pagination(
     sort: str | None = None,
     tags: Annotated[list[str] | None, Query()] = None,
     difficulty: DifficultyLevel | None = None,
-) -> Page[PublicCourseResponse]:
+) -> Page[CourseVersionBasicInfoDTO]:
     filters = PublicCourseFilters(search=search, sort=sort, tags=tags, difficulty=difficulty)
     return await repo.find_public_courses(pagination, filters)
 
@@ -71,7 +70,7 @@ async def get_user_courses(
     repo: CourseRepoDep,
     identity: CurrentIdentity,
     pagination: OffsetPagination,
-) -> Page[CourseListResponse]:
+) -> Page[CourseVersionBasicInfoDTO]:
     return await repo.find_user_courses(
         identity.id,
         pagination,

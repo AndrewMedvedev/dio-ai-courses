@@ -39,7 +39,7 @@ class CreateEvaluationDTO(BaseModel):
 
     result: EvaluationResult = Field(description="Итог проверки: зачёт, незачёт или доработка.")
     score: Annotated[FiniteFloat, Field(ge=0, description="Балл за работу от 0 до max_score.")]
-    feedback: str = Field(description="Краткое объяснение оценки для студента.")
+    feedback: str = Field(description="Краткое объяснение оценки для участника.")
 
     def mark_result(
         self,
@@ -62,5 +62,5 @@ class UpdateEvaluationDTO(BaseModel):
     )
     feedback: str | None = Field(
         default=None,
-        description="Краткое объяснение оценки для студента.",
+        description="Краткое объяснение оценки для участника.",
     )

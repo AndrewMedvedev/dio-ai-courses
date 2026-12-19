@@ -123,11 +123,11 @@ async def require_theory_session_history_access(
     if identity.organization_id != organization_id:
         raise ForbiddenError
 
-    target_member = await member_repo.read_active_member_for_course(member_id, course_id)
+    target_member = await member_repo.read_active_member_by_id(member_id, course_id)
     if target_member is None or target_member.course_version_id != version_id:
         raise ForbiddenError
 
-    caller_member = await member_repo.read_active_student_for_course(
+    caller_member = await member_repo.read_active_member_for_course(
         user_id=identity.id,
         course_id=course_id,
     )

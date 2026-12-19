@@ -18,6 +18,7 @@ from src.courses.ai.generation.lesson import LessonAgentState
 from src.courses.ai.prompts.generation.structure import MODULE_STRUCTURE_PROMPT
 from src.courses.ai.prompts.models import ModuleStructure
 from src.courses.ai.schemas.contexts import Context
+from src.courses.ai.serialization import typed_node
 from src.courses.application.catalog.repos import (
     ModuleRepository,
 )
@@ -233,9 +234,18 @@ def build_module_graph(
 ) -> CompiledStateGraph[ModuleAgentState]:
     graph = StateGraph(ModuleAgentState)
 
-    graph.add_node("plan_module_structure", agent.plan_module_structure)
-    graph.add_node("save_module", agent.save_module)
-    graph.add_node("generate_lessons", agent.generate_lessons)
+    graph.add_node(
+        "plan_module_structure",
+        typed_node(ModuleAgentState, agent.plan_module_structure),
+    )
+    graph.add_node(
+        "save_module",
+        typed_node(ModuleAgentState, agent.save_module),
+    )
+    graph.add_node(
+        "generate_lessons",
+        typed_node(ModuleAgentState, agent.generate_lessons),
+    )
 
     graph.add_edge(START, "plan_module_structure")
     graph.add_edge("plan_module_structure", "save_module")

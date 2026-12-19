@@ -1,16 +1,6 @@
 from __future__ import annotations
 
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
-
-LOCK_COURSE = text("""
-    SELECT id
-    FROM courses
-    WHERE id = :cid
-      AND deleted_at IS NULL
-    FOR NO KEY UPDATE
-""")
-
 
 COPY_VERSION = text("""
     INSERT INTO course_versions (
@@ -36,10 +26,12 @@ COPY_VERSION = text("""
         'draft',
         :changelog
     FROM course_versions v
+    JOIN courses c ON c.id = v.course_id AND c.deleted_at IS NULL
     WHERE v.id = :src
       AND v.course_id = :cid
       AND v.deleted_at IS NULL
       AND v.status IN ('published', 'archived')
+    ON CONFLICT DO NOTHING
     RETURNING id
 """)
 
@@ -81,8 +73,3 @@ COPY_MODULES_AND_LESSONS = text("""
     FROM lessons l
     JOIN mod_src ms ON ms.old_id = l.module_id
 """)
-
-
-def is_working_version_violation(exc: IntegrityError) -> bool:
-    orig = getattr(exc.orig, "__cause__", None) or exc.orig
-    return getattr(orig, "constraint_name", None) == "uq_course_versions_one_working"

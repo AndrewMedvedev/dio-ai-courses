@@ -121,7 +121,7 @@ def _group_words_into_lines(
     return lines
 
 
-def extract_pdf_lines(file: bytes) -> list[PdfLine]:
+def extract_pdf_lines(file: bytes, empty_pages: list[int] | None = None) -> list[PdfLine]:
     """Извлекает строки PDF вместе с координатами и параметрами шрифта."""
     try:
         with pdfplumber.open(BytesIO(file)) as pdf:
@@ -132,6 +132,8 @@ def extract_pdf_lines(file: bytes) -> list[PdfLine]:
                     keep_blank_chars=False,
                     use_text_flow=False,
                 )
+                if not words and empty_pages is not None:
+                    empty_pages.append(page_number)
                 lines.extend(
                     _group_words_into_lines(
                         words,
@@ -251,9 +253,12 @@ def _append_body_line(paragraph: str, text: str) -> str:
     return f"{paragraph} {text}"
 
 
-def pdf_to_markdown(file: bytes) -> str:
+def pdf_to_markdown(
+    file: bytes, *, page_parts: list[tuple[int, str]] | None = None,
+    empty_pages: list[int] | None = None,
+) -> str:
     """Преобразует PDF layout в Markdown с восстановленными заголовками."""
-    lines = _remove_repeated_marginal_lines(extract_pdf_lines(file))
+    lines = _remove_repeated_marginal_lines(extract_pdf_lines(file, empty_pages))
     body_font_size = _detect_body_font_size(lines)
 
     parts: list[str] = []
@@ -265,6 +270,8 @@ def pdf_to_markdown(file: bytes) -> str:
     def flush_paragraph() -> None:
         nonlocal paragraph
         if paragraph:
+            if page_parts is not None and previous_line is not None:
+                page_parts.append((previous_line.page_number, paragraph))
             parts.append(paragraph)
             paragraph = ""
 
@@ -283,6 +290,8 @@ def pdf_to_markdown(file: bytes) -> str:
                 level = 2
             flush_paragraph()
             parts.append(f"{'#' * level} {line.text}")
+            if page_parts is not None:
+                page_parts.append((line.page_number, parts[-1]))
             has_level_one_heading = has_level_one_heading or level == 1
             if numbered_level is not None:
                 current_section_level = level

@@ -38,39 +38,8 @@ class SqlMemberRepository(SqlAlchemyRepository[Member, MemberOrm]):
         model = result.scalar_one_or_none()
         return None if model is None else self.data_mapper.from_model(model)
 
-    async def read_active_student_for_course(
-        self, user_id: UUID, course_id: UUID
-    ) -> Member | None:
-        stmt = (
-            select(self.model)
-            .join(CourseOrm, CourseOrm.id == self.model.course_id)
-            .outerjoin(
-                CourseVersionOrm,
-                and_(
-                    CourseVersionOrm.id == self.model.course_version_id,
-                    CourseVersionOrm.course_id == self.model.course_id,
-                ),
-            )
-            .where(
-                self.model.user_id == user_id,
-                self.model.course_id == course_id,
-                self.model.role == MemberRole.STUDENT.value,
-                self.model.deleted_at.is_(None),
-                CourseOrm.deleted_at.is_(None),
-                self.model.course_version_id.is_not(None),
-                CourseVersionOrm.deleted_at.is_(None),
-                CourseVersionOrm.status.in_(
-                    (CourseVersionStatus.PUBLISHED.value, CourseVersionStatus.ARCHIVED.value)
-                ),
-            )
-        )
-        model = (await self._session.execute(stmt)).scalar_one_or_none()
-        return None if model is None else self.data_mapper.from_model(model)
-
-    async def read_active_member_for_course(
-        self, member_id: UUID, course_id: UUID
-    ) -> Member | None:
-        stmt = (
+    def _active_members(self, course_id: UUID):
+        return (
             select(self.model)
             .join(CourseOrm, CourseOrm.id == self.model.course_id)
             .join(
@@ -81,9 +50,8 @@ class SqlMemberRepository(SqlAlchemyRepository[Member, MemberOrm]):
                 ),
             )
             .where(
-                self.model.id == member_id,
                 self.model.course_id == course_id,
-                self.model.role == MemberRole.STUDENT.value,
+                self.model.role == MemberRole.MEMBER.value,
                 self.model.deleted_at.is_(None),
                 CourseOrm.deleted_at.is_(None),
                 CourseVersionOrm.deleted_at.is_(None),
@@ -92,6 +60,16 @@ class SqlMemberRepository(SqlAlchemyRepository[Member, MemberOrm]):
                 ),
             )
         )
+
+    async def read_active_member_for_course(
+        self, user_id: UUID, course_id: UUID
+    ) -> Member | None:
+        stmt = self._active_members(course_id).where(self.model.user_id == user_id)
+        model = (await self._session.execute(stmt)).scalar_one_or_none()
+        return None if model is None else self.data_mapper.from_model(model)
+
+    async def read_active_member_by_id(self, member_id: UUID, course_id: UUID) -> Member | None:
+        stmt = self._active_members(course_id).where(self.model.id == member_id)
         model = (await self._session.execute(stmt)).scalar_one_or_none()
         return None if model is None else self.data_mapper.from_model(model)
 
@@ -110,7 +88,7 @@ class SqlMemberRepository(SqlAlchemyRepository[Member, MemberOrm]):
         course_id: UUID,
         pagination: CursorPagination,
     ) -> Page[Member]:
-        """Получает студентов, записанных на курс, с пагинацией."""
+        """Получает участников, записанных на курс, с пагинацией."""
         stmt = select(self.model).where(
             self.model.course_id == course_id,
             self.model.deleted_at.is_(None),

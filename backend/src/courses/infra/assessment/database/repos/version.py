@@ -54,7 +54,6 @@ class SqlAssignmentVersionRepository(
             )
             .order_by(self.model.version.desc())
             .limit(1)
-            .with_for_update(read=True)
         )
         model = await self._session.scalar(stmt)
         return None if model is None else self.data_mapper.from_model(model)

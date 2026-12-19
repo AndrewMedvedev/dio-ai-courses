@@ -31,7 +31,7 @@ async def require_module_member(
         raise NotFoundError("Module not found")
 
     course_id, _, version_id = ownership
-    member = await member_repo.read_active_student_for_course(
+    member = await member_repo.read_active_member_for_course(
         user_id=identity.id,
         course_id=course_id,
     )
@@ -60,7 +60,7 @@ async def create(
         or ownership[0] != member.course_id
         or ownership[2] != member.course_version_id
     ):
-        raise NotFoundError("Module not found in the student's program")
+        raise NotFoundError("Module not found in the member's program")
 
     course_progress = await course_progress_repo.get_by_member(
         member_id=member.id,

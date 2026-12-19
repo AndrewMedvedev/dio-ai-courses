@@ -44,7 +44,7 @@ def base_can_take_action(identity: Identity, resource: ManageCourseOptions) -> b
     if identity.id == resource.creator_id:
         return True
 
-    return bool(resource.member_role is None)
+    return resource.member_role is not None
 
 
 def can_take_action(identity: Identity, resource: ManageCourseOptions) -> bool:

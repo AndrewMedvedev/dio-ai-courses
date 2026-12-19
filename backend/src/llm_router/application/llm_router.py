@@ -186,7 +186,7 @@ class LLMTextRouter(LLMRouter):
         #     schema=schema,
         # )
         return await self._invoke(
-            model="qwen3.7-flash",
+            model="qwen/qwen4-35b-a3b",
             schema=schema,
         )
 

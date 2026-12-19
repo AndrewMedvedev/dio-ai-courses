@@ -27,6 +27,7 @@ from src.courses.ai.prompts.generation.research import (
 from src.courses.ai.prompts.generation.structure import LESSON_STRUCTURE_PROMPT
 from src.courses.ai.prompts.models import LessonStructure
 from src.courses.ai.schemas.contexts import Context
+from src.courses.ai.serialization import typed_node
 from src.courses.application.catalog.dtos import AnyContentBlock
 from src.courses.application.catalog.repos import LessonRepository
 from src.courses.application.knowledge.repos import VectorRepository
@@ -104,7 +105,7 @@ class LessonAgent:
 
         ## Задача
 
-        Спроектируй урок так, чтобы студент последовательно освоил тему
+        Спроектируй урок так, чтобы участник последовательно освоил тему
         и достиг предусмотренных образовательных результатов.
 
         Требования:
@@ -128,7 +129,7 @@ class LessonAgent:
         - способ объяснения;
         - подходящий пример;
         - типичные ошибки, если они важны;
-        - ожидаемый результат для студента.
+        - ожидаемый результат для участника.
 
 
         """
@@ -340,7 +341,7 @@ class LessonAgent:
             ]
 
         for _, content in sorted(task.result() for task in tasks):
-            lesson.append_content_block(content.model_dump())
+            lesson.append_content_block(content.model_dump(mode="json"))
 
         return {"lesson": lesson}
 
@@ -358,8 +359,8 @@ class LessonAgent:
                 await session.rollback()
                 logger.info("Lesson %s alredy exsists", lesson.title)
 
-        await index_lesson.kiq(  # pyright: ignore[reportCallIssue]
-            course_id=state["generation_context"].course_version_id,
+        await index_lesson.kiq(
+            course_version_id=state["generation_context"].course_version_id,
             lesson_id=lesson.id,
         )
 
@@ -371,11 +372,22 @@ def build_lesson_graph(
 
     graph = StateGraph(LessonAgentState)
 
-    graph.add_node("plan_lesson_structure", agent.plan_lesson_structure)
-    graph.add_node("find_information", agent.find_information)
-    graph.add_node("generate_content_blocks", agent.generate_content_blocks)
-    graph.add_node("save_lesson", agent.save_lesson)
-
+    graph.add_node(
+        "plan_lesson_structure",
+        typed_node(LessonAgentState, agent.plan_lesson_structure),
+    )
+    graph.add_node(
+        "find_information",
+        typed_node(LessonAgentState, agent.find_information),
+    )
+    graph.add_node(
+        "generate_content_blocks",
+        typed_node(LessonAgentState, agent.generate_content_blocks),
+    )
+    graph.add_node(
+        "save_lesson",
+        typed_node(LessonAgentState, agent.save_lesson),
+    )
     graph.add_edge(START, "plan_lesson_structure")
     graph.add_edge("plan_lesson_structure", "find_information")
     graph.add_edge("find_information", "generate_content_blocks")

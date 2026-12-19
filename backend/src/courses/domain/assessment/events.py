@@ -9,13 +9,13 @@ from typing_extensions import Doc
 
 @dataclass(frozen=True, kw_only=True)
 class AttemptSubmitted(Event):
-    """Ученик сдал попытку и передал ответы на проверку."""
+    """Участник сдал попытку и передал ответы на проверку."""
 
     event_type: ClassVar[str] = "courses.assessment.attempt_submitted"
 
     attempt_id: Annotated[UUID, Doc("Идентификатор сданной попытки.")]
     assignment_id: Annotated[UUID, Doc("Идентификатор задания.")]
-    version_id: Annotated[UUID, Doc("Версия задания, которую сдавал ученик.")]
+    version_id: Annotated[UUID, Doc("Версия задания, которую сдавал участник.")]
     member_id: Annotated[UUID, Doc("Участник курса, сдавший попытку.")]
 
 
