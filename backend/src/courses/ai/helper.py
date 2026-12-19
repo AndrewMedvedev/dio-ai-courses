@@ -4,6 +4,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 
 from src.courses.ai.schemas.contexts import RuntimeContext
+from src.courses.ai.serialization import restore_state
 
 
 async def invoke_or_resume(
@@ -13,22 +14,17 @@ async def invoke_or_resume(
     config: RunnableConfig,
     context: RuntimeContext | None = None,
 ) -> dict[str, Any]:
+    state_schema = graph.builder.state_schema
     snapshot = await graph.aget_state(config)
 
-    if snapshot.next:
-        return await graph.ainvoke(
-            None,
-            config=config,
-            context=context,
-            durability="sync",
-        )
+    if not snapshot.next and snapshot.values:
+        return restore_state(dict(snapshot.values), state_schema)
 
-    if snapshot.values:
-        return dict(snapshot.values)
-
-    return await graph.ainvoke(
-        input_data,
+    result = await graph.ainvoke(
+        None if snapshot.next else input_data,
         config=config,
         context=context,
         durability="sync",
     )
+
+    return restore_state(result, state_schema)

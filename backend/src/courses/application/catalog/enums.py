@@ -11,7 +11,6 @@ class CourseCompletionPolicy(StrEnum):
     ALL_LESSONS = auto()
     ALL_ASSIGNMENTS = auto()
     ALL_REQUIRED = auto()
-    CUSTOM = auto()
 
 
 class AssignmentPolicy(StrEnum):

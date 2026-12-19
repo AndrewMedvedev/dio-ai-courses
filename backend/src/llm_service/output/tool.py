@@ -61,7 +61,7 @@ class ToolOutputStrategy(OutputStrategy):
 
         if len(final_calls) != 1 or ordinary_calls:
             for call in final_calls:
-                feedback.extend(
+                feedback.append(
                     StructuredTool.to_tool_result(
                         call.call_id,
                         {"error": ("Submit exactly one final result without other tool calls.")},

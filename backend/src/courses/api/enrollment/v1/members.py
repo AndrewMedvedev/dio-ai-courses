@@ -16,7 +16,7 @@ from src.courses.api.dependencies.repos import (
     MemberRepoDep,
     get_course_repo,
 )
-from src.courses.application.catalog.dtos.course import CourseListResponse
+from src.courses.application.catalog.dtos.basic import CourseVersionBasicInfoDTO
 from src.courses.application.enrollment.dtos.member import MemberResponse
 from src.courses.domain.permissions.courses import READ, UPDATE
 from src.iam.dependencies.identity import CurrentIdentity
@@ -47,7 +47,7 @@ async def get_courses(
     repo: CourseRepoDep,
     identity: CurrentIdentity,
     pagination: Annotated[OffsetPagination, Query()],
-) -> Page[CourseListResponse]:
+) -> Page[CourseVersionBasicInfoDTO]:
     return await repo.find_member_courses(
         identity.id,
         pagination,
@@ -57,12 +57,12 @@ async def get_courses(
 
 @router.get(
     "/{uid}",
-    summary="Получить список студентов курса",
+    summary="Получить список участников курса",
     description="Возвращает постраничный список пользователей, записанных на указанный курс.",
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(check_access(UPDATE, get_course_repo))],
 )
-async def get_course_students(
+async def get_course_members(
     uid: UUID,
     repo: MemberRepoDep,
     pagination: Annotated[CursorPagination, Query()],

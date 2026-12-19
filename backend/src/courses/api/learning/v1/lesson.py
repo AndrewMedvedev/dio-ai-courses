@@ -44,7 +44,7 @@ async def create_lesson_progress(
 @router.get(
     "/lessons/{uid}",
     summary="Получить прогресс урока",
-    description="Возвращает сохранённую запись прогресса текущего ученика по указанному уроку.",
+    description="Возвращает сохранённую запись прогресса текущего участника по указанному уроку.",
     dependencies=[
         Depends(check_access(READ, get_lesson_repo)),
         Depends(require_lesson_access),

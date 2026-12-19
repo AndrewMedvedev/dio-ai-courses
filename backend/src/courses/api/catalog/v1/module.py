@@ -9,7 +9,14 @@ from src.courses.api.dependencies.catalog.module import (
     delete_module,
     move_module,
 )
-from src.courses.api.dependencies.repos import ModuleRepoDep, get_course_repo, get_module_repo
+from src.courses.api.dependencies.catalog.version import GetDraftDep
+from src.courses.api.dependencies.repos import (
+    CourseVersionRepoDep,
+    MemberRepoDep,
+    ModuleRepoDep,
+    get_course_version_repo,
+    get_module_repo,
+)
 from src.courses.api.dependencies.services import get_basic_info
 from src.courses.application.catalog.dtos import MoveModuleDTO
 from src.courses.application.catalog.dtos.basic import ModuleBasicInfoDTO
@@ -18,7 +25,8 @@ from src.courses.application.catalog.dtos.module import (
     ModuleResponse,
     UpdateModuleDTO,
 )
-from src.courses.domain.permissions.courses import CREATE, READ, UPDATE
+from src.courses.domain.permissions.courses import READ, UPDATE
+from src.iam.dependencies import CurrentIdentity
 from src.shared.dependencies import DBSession, EventDispatcherDep
 
 logger = logging.getLogger(__name__)
@@ -29,16 +37,16 @@ router = APIRouter(prefix="/modules", tags=["Modules"])
 @router.post(
     "/{uid}",
     summary="Создать модуль",
-    description="Создаёт модуль. При передаче идентификатора курса сразу связывает модуль с курсом.",
+    description="Создаёт модуль в черновике. uid — идентификатор версии курса.",
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(check_access(CREATE, get_course_repo))],
+    dependencies=[Depends(check_access(UPDATE, get_course_version_repo))],
 )
 async def create(
     crud: ModuleCrudDep,
     dto: CreateModuleDTO,
-    uid: UUID,
+    version: GetDraftDep,
 ) -> ModuleResponse:
-    return await crud.create(dto=dto, options=uid)
+    return await crud.create(dto=dto, options=version.id)
 
 
 @router.get(
@@ -82,8 +90,19 @@ async def move_module_placement(
     dto: MoveModuleDTO,
     repo: ModuleRepoDep,
     transaction: EventDispatcherDep,
+    version_repo: CourseVersionRepoDep,
+    member_repo: MemberRepoDep,
+    identity: CurrentIdentity,
 ) -> ModuleResponse:
-    return await move_module(module_id=uid, dto=dto, repository=repo, transaction=transaction)
+    return await move_module(
+        module_id=uid,
+        dto=dto,
+        repository=repo,
+        transaction=transaction,
+        version_repo=version_repo,
+        member_repo=member_repo,
+        identity=identity,
+    )
 
 
 @router.delete(

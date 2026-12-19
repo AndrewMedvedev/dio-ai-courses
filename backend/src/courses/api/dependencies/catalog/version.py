@@ -58,6 +58,17 @@ async def create_version(
         dto.changelog,
     )
 
+    if version_id is None:
+        if await repo.read_course_organization_id(dto.source_version_id) is None:
+            raise NotFoundError("Source course version not available")
+        source = await repo.read_with_course_id(uid, dto.source_version_id)
+        if source is None or source.status not in (
+            CourseVersionStatus.PUBLISHED,
+            CourseVersionStatus.ARCHIVED,
+        ):
+            raise NotFoundError("Source course version not available")
+        raise InvalidStateError("A working course version already exists")
+
     if dto.copy_assessments:
         await assignment_repo.copy_assessments(
             source_version_id=dto.source_version_id,

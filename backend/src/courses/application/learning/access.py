@@ -1,5 +1,7 @@
 from uuid import UUID
 
+from ddf.application.exceptions import NotFoundError
+
 from src.courses.application.catalog.enums import NavigationPolicy
 from src.courses.application.catalog.repos import (
     CourseVersionRepository,
@@ -42,15 +44,18 @@ async def require_lesson_navigation(
         return
 
     if member.course_version_id is None:
-        raise ForbiddenError("Student has no assigned program")
+        raise ForbiddenError("Member has no assigned program")
     settings = await course_version_repo.read_course_settings(member.course_version_id)
     if settings is None:
-        raise ForbiddenError("Student program settings are unavailable")
+        raise ForbiddenError("Member program settings are unavailable")
 
     if settings.navigation_policy == NavigationPolicy.FREE:
         return
 
-    previous_id = await lesson_repo.read_previous_lesson_id(member.course_version_id, lesson_id)
+    position = await lesson_repo.read_lesson_position(member.course_version_id, lesson_id)
+    if position is None:
+        raise NotFoundError("Lesson not found in course")
+    _, previous_id = position
     if previous_id is None:
         return
 

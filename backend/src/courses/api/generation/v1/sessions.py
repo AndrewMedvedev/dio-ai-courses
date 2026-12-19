@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from ddf.application.exceptions import NotFoundError
 from ddf.domain.exceptions import InvariantViolationError
 from fastapi import APIRouter, Depends, status
 
 from src.core.tkq import cancellation_backend
 from src.courses.api.dependencies.repos import GenerationSessionRepoDep
 from src.courses.application.generation.dtos import GenerationSessionResponse
+from src.courses.application.generation.services import require_generation_session
 from src.courses.domain.generation.enums import GenerationStatus
 from src.courses.domain.permissions.courses import CREATE
 from src.iam.dependencies import require_permissions
@@ -30,9 +30,7 @@ async def cancel_generation(
     session: DBSession,
     repo: GenerationSessionRepoDep,
 ) -> GenerationSessionResponse:
-    current = await repo.read_with_generation_key(generation_key)
-    if current is None:
-        raise NotFoundError("Generation session not found")
+    current = await require_generation_session(repo, generation_key)
     if current.creator_id != identity.id:
         raise ForbiddenError("Generation session belongs to another user")
 
@@ -61,9 +59,7 @@ async def cancel_generation(
     await session.commit()
     await cancellation_backend.cancel(generation_key)
 
-    updated = await repo.read_with_generation_key(generation_key)
-    if updated is None:
-        raise NotFoundError("Generation session not found")
+    updated = await require_generation_session(repo, generation_key)
     return GenerationSessionResponse.model_validate(updated)
 
 
@@ -78,9 +74,7 @@ async def get_generation_session(
     identity: CurrentIdentity,
     repo: GenerationSessionRepoDep,
 ) -> GenerationSessionResponse:
-    generation_session = await repo.read_with_generation_key(generation_key)
-    if generation_session is None:
-        raise NotFoundError("Generation session not found")
+    generation_session = await require_generation_session(repo, generation_key)
     if generation_session.creator_id != identity.id:
         raise ForbiddenError("Generation session belongs to another user")
     return GenerationSessionResponse.model_validate(generation_session)

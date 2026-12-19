@@ -44,7 +44,7 @@ async def send_course_for_generation(
 ) -> str:
     context = Context(
         user_id=runtime.context.user_id,
-        course_id=runtime.context.course_id,
+        course_version_id=runtime.context.course_version_id,
         organization_id=runtime.context.organization_id,
         prompt=prompt,
     )

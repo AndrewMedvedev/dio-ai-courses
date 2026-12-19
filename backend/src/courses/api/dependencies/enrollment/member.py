@@ -53,7 +53,7 @@ async def sign_course(
         course_id=course_id,
         course_version_id=course.published_version_id,
         user_id=identity.id,
-        role=MemberRole.STUDENT,
+        role=MemberRole.MEMBER,
     )
     await member_repo.create(member)
     await session.commit()

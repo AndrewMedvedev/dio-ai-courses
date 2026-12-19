@@ -4,7 +4,6 @@ import asyncio
 import logging
 from uuid import UUID
 
-from ddf.application.exceptions import NotFoundError
 from langchain_core.runnables import RunnableConfig
 from sqlalchemy.ext.asyncio import AsyncSession
 from taskiq import Context as TaskiqContext
@@ -21,8 +20,9 @@ from src.courses.api.dependencies.repos import (
     ModuleRepoDep,
     VectorRepoDep,
 )
+from src.courses.application.catalog.positioning import resolve_rank
 from src.courses.application.generation.repos import GenerationSessionRepository
-from src.courses.domain.catalog.ranking import rank_between
+from src.courses.application.generation.services import require_generation_session
 from src.courses.domain.generation.enums import GenerationStatus
 from src.courses.infra.catalog.formatting import get_lesson_context
 from src.shared.dependencies import DBSession
@@ -51,9 +51,7 @@ async def generation_lifecycle(
         to_status=GenerationStatus.RUNNING,
     )
     if not started:
-        current = await repo.read_with_generation_key(task_id)
-        if current is None:
-            raise NotFoundError
+        current = await require_generation_session(repo, task_id)
         if current.status is GenerationStatus.CANCELLING:
             await repo.transition(
                 task_id,
@@ -155,15 +153,8 @@ async def generate_module(
     module_repo: ModuleRepoDep,
     session: DBSession,
 ) -> dict[str, UUID | str]:
-    before_rank, after_rank = await module_repo.find_rank_bounds(
-        course_version_id=context.course_version_id,
-        before_id=context.position.before_id,
-        after_id=context.position.after_id,
-    )
-    rank = rank_between(
-        before_rank,
-        after_rank,
-    )
+    siblings = await module_repo.list_positions(context.course_version_id)
+    rank = resolve_rank(siblings, context.position)
     await generation_lifecycle(
         args={
             "graph": agent,
@@ -200,15 +191,8 @@ async def generate_lesson(
     lesson_repo: LessonRepoDep,
     session: DBSession,
 ) -> dict[str, UUID | str]:
-    before_rank, after_rank = await lesson_repo.find_rank_bounds(
-        module_id=context.module_id,  # pyright: ignore[reportArgumentType]
-        before_id=context.position.before_id,
-        after_id=context.position.after_id,
-    )
-    rank = rank_between(
-        before_rank,
-        after_rank,
-    )
+    siblings = await lesson_repo.list_positions(context.module_id)
+    rank = resolve_rank(siblings, context.position)
     await generation_lifecycle(
         args={
             "graph": agent,

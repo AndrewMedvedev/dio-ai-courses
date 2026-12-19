@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Query, status
 
 from src.courses.api.dependencies.access import check_access
 from src.courses.api.dependencies.assessment.version import (
-    GetStudentVersionDep,
+    GetMemberVersionDep,
     GetTeacherVersionDep,
 )
 from src.courses.api.dependencies.repos import VersionRepoDep, get_assignment_repo
@@ -34,10 +34,10 @@ async def get_assignment_version(
 
 @router.get(
     "/{version_id}/member",  # noqa: FAST003
-    summary="Получить актуальную версию задания для студента",
+    summary="Получить актуальную версию задания для участника",
     status_code=status.HTTP_200_OK,
 )
-async def get_version_for_member(version: GetStudentVersionDep) -> MemberVersionResponse:
+async def get_version_for_member(version: GetMemberVersionDep) -> MemberVersionResponse:
     return version
 
 

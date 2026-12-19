@@ -19,6 +19,7 @@ from src.courses.ai.helper import invoke_or_resume
 from src.courses.ai.prompts.generation.structure import COURSE_STRUCTURE_PROMPT
 from src.courses.ai.prompts.models import CourseStructure
 from src.courses.ai.schemas.contexts import Context
+from src.courses.ai.serialization import typed_node
 from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO, CourseSettingsDTO
 from src.courses.application.catalog.repos import (
     CourseRepository,
@@ -232,11 +233,26 @@ def build_course_graph(
 
     graph = StateGraph(CourseAgentState)
 
-    graph.add_node("reasoning", agent.reasoning)
-    graph.add_node("plan_course_structure", agent.plan_course_structure)
-    graph.add_node("save_course", agent.save_course)
-    graph.add_node("generate_modules", agent.generate_modules)
-    graph.add_node("update_course", agent.update_course)
+    graph.add_node(
+        "reasoning",
+        typed_node(CourseAgentState, agent.reasoning),
+    )
+    graph.add_node(
+        "plan_course_structure",
+        typed_node(CourseAgentState, agent.plan_course_structure),
+    )
+    graph.add_node(
+        "save_course",
+        typed_node(CourseAgentState, agent.save_course),
+    )
+    graph.add_node(
+        "generate_modules",
+        typed_node(CourseAgentState, agent.generate_modules),
+    )
+    graph.add_node(
+        "update_course",
+        typed_node(CourseAgentState, agent.update_course),
+    )
     graph.add_edge(START, "reasoning")
     graph.add_edge("reasoning", "plan_course_structure")
     graph.add_edge("plan_course_structure", "save_course")

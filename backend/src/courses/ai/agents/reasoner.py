@@ -12,10 +12,11 @@ from src.courses.ai.prompts.generation.research import (
 from src.courses.ai.schemas.contexts import Context
 from src.courses.ai.tools import (
     browse_page,
-    get_content,
-    get_table_of_contents,
-    get_titles,
+    get_outline,
+    list_documents,
+    read_sections,
     save_knowledge,
+    search_documents,
     web_search,
 )
 from src.courses.ai.tools.rag import knowledge_search
@@ -47,7 +48,7 @@ def format_research_result(
         (
             f"Утверждение: {fact.claim}\n"
             f"Подтверждение: {fact.evidence}\n"
-            f"Название источника: {fact.source_title}\n"
+            f"Название источника: {fact.source_title} {fact.source_ref or ''}\n"
             f"Организация-издатель: "
             f"{fact.source_organization or 'не указана'}\n"
             f"URL источника: {fact.source_url or 'не указан'}\n"
@@ -92,19 +93,20 @@ async def call_inner_researcher_agent(
         system_prompt=INNER_RESEARCHER_PROMPT,
         tools={
             "knowledge_search": knowledge_search,
-            "get_table_of_contents": get_table_of_contents,
-            "get_titles": get_titles,
-            "get_content": get_content,
+            "list_documents": list_documents,
+            "get_outline": get_outline,
+            "read_sections": read_sections,
+            "search_documents": search_documents,
         },
-        runtime=Runtime(context=runtime.context, state=runtime.state),
+        runtime=Runtime(context=runtime.context, state=None),
         middlewares=[
-            ToolOutputCompressionMiddleware(),
             ToolCallLimitMiddleware(
                 tool_limits={
                     "knowledge_search": 3,
-                    "get_table_of_contents": 3,
-                    "get_titles": 5,
-                    "get_content": 5,
+                    "list_documents": 3,
+                    "get_outline": 4,
+                    "read_sections": 5,
+                    "search_documents": 3,
                 }
             ),
         ],
@@ -152,7 +154,6 @@ async def call_external_researcher_agent(
     )
     result: LLMTextResponse[ResearchResult] = await researcher_agent.invoke(
         messages=[{"role": "user", "content": schema.task}],
-        schema=ResearchResult,
     )
     if result.output is None:
         raise ValueError

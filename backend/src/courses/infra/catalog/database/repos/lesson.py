@@ -3,12 +3,12 @@ from typing import Any
 import logging
 from uuid import UUID
 
-from ddf.application.exceptions import NotFoundError
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from sqlalchemy import ColumnElement, String, case, exists, func, select
 from sqlalchemy.dialects.postgresql import array
 
 from src.courses.application.catalog.dtos.basic import LessonBasicInfoDTO
+from src.courses.application.catalog.positioning import RankedEntity
 from src.courses.domain.assessment.enums import AssignmentStatus, AssignmentType, UnitType
 from src.courses.domain.catalog.entities import Lesson
 from src.courses.infra.assessment.database.models import AssignmentOrm, AssignmentVersionOrm
@@ -30,98 +30,14 @@ class SqlLessonRepository(SqlAlchemyRepository[Lesson, LessonOrm]):
         stmt = select(exists().where(self.model.id == uid))
         return bool(await self._session.scalar(stmt))
 
-    async def find_rank_bounds(
-        self,
-        module_id: UUID,
-        *,
-        before_id: UUID | None = None,
-        after_id: UUID | None = None,
-        exclude_id: UUID | None = None,
-    ) -> tuple[str | None, str | None]:
-        if before_id is not None and after_id is not None:
-            raise ValueError("Only one of before_id or after_id can be provided.")
-
-        anchor_id = before_id or after_id
-
-        if anchor_id is not None and anchor_id == exclude_id:
-            raise ValueError("A lesson cannot be positioned relative to itself.")
-
+    async def list_positions(self, module_id: UUID) -> list[RankedEntity]:
         stmt = (
-            select(
-                self.model.id,
-                self.model.rank,
-                self.model.deleted_at,
-            )
-            .where(
-                self.model.module_id == module_id,
-            )
-            .order_by(
-                self.model.rank,
-                self.model.id,
-            )
+            select(self.model.id, self.model.rank, self.model.deleted_at)
+            .where(self.model.module_id == module_id)
+            .order_by(self.model.rank, self.model.id)
         )
-
-        if exclude_id is not None:
-            stmt = stmt.where(
-                self.model.id != exclude_id,
-            )
-
-        rows = tuple((await self._session.execute(stmt)).all())
-
-        if anchor_id is None:
-            return (
-                rows[-1].rank if rows else None,
-                None,
-            )
-
-        anchor_index = next(
-            (
-                index
-                for index, row in enumerate(rows)
-                if row.id == anchor_id and getattr(row, "deleted_at", None) is None
-            ),
-            None,
-        )
-
-        if anchor_index is None:
-            raise NotFoundError(
-                f"Lesson position anchor {anchor_id} not found in module {module_id}."
-            )
-
-        if before_id is not None:
-            return (
-                rows[anchor_index - 1].rank if anchor_index > 0 else None,
-                rows[anchor_index].rank,
-            )
-
-        return (
-            rows[anchor_index].rank,
-            rows[anchor_index + 1].rank if anchor_index + 1 < len(rows) else None,
-        )
-
-    async def lock_modules(
-        self,
-        module_ids: set[UUID],
-    ) -> None:
-        if not module_ids:
-            return
-
-        ordered_ids = sorted(module_ids, key=str)
-
-        locked_ids = set(
-            await self._session.scalars(
-                select(ModuleOrm.id)
-                .where(ModuleOrm.id.in_(ordered_ids))
-                .order_by(ModuleOrm.id)
-                .with_for_update()
-            )
-        )
-
-        missing_ids = set(module_ids) - locked_ids
-
-        if missing_ids:
-            missing = ", ".join(sorted(map(str, missing_ids)))
-            raise NotFoundError(f"Modules do not exist: {missing}")
+        rows = await self._session.execute(stmt)
+        return [RankedEntity(*row) for row in rows]
 
     async def get_content_blocks_by_id(self, lesson_id: UUID) -> list[dict[str, Any]] | None:
         stmt = (
@@ -141,7 +57,7 @@ class SqlLessonRepository(SqlAlchemyRepository[Lesson, LessonOrm]):
         result = await self._session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def read_active_for_update(self, lesson_id: UUID) -> Lesson | None:
+    async def read_active(self, lesson_id: UUID) -> Lesson | None:
         stmt = (
             select(LessonOrm)
             .join(ModuleOrm, ModuleOrm.id == LessonOrm.module_id)
@@ -154,8 +70,6 @@ class SqlLessonRepository(SqlAlchemyRepository[Lesson, LessonOrm]):
                 CourseVersionOrm.deleted_at.is_(None),
                 CourseOrm.deleted_at.is_(None),
             )
-            .with_for_update(of=LessonOrm)
-            .execution_options(populate_existing=True)
         )
         model = (await self._session.execute(stmt)).scalar_one_or_none()
         return None if model is None else self.data_mapper.from_model(model)
@@ -296,11 +210,11 @@ class SqlLessonRepository(SqlAlchemyRepository[Lesson, LessonOrm]):
             return None
         return {"theory": blocks}
 
-    async def read_previous_lesson_id(
+    async def read_lesson_position(
         self,
-        course_id: UUID,
+        course_version_id: UUID,
         lesson_id: UUID,
-    ) -> UUID | None:
+    ) -> tuple[UUID, UUID | None] | None:
         ordered = (
             select(
                 LessonOrm.id.label("lesson_id"),
@@ -311,7 +225,7 @@ class SqlLessonRepository(SqlAlchemyRepository[Lesson, LessonOrm]):
             .select_from(LessonOrm)
             .join(ModuleOrm, ModuleOrm.id == LessonOrm.module_id)
             .where(
-                ModuleOrm.course_version_id == course_id,
+                ModuleOrm.course_version_id == course_version_id,
                 ModuleOrm.deleted_at.is_(None),
                 LessonOrm.deleted_at.is_(None),
             )
@@ -319,9 +233,7 @@ class SqlLessonRepository(SqlAlchemyRepository[Lesson, LessonOrm]):
         )
         row = (
             await self._session.execute(
-                select(ordered.c.previous_id).where(ordered.c.lesson_id == lesson_id)
+                select(ordered).where(ordered.c.lesson_id == lesson_id)
             )
         ).one_or_none()
-        if row is None:
-            raise NotFoundError("Lesson not found in course")
-        return row.previous_id
+        return None if row is None else (row.lesson_id, row.previous_id)

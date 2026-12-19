@@ -2,7 +2,7 @@ from uuid import UUID
 
 from ddf.application.dtos.pagination import OffsetPagination, Page, create_page
 from ddf.infra.database.sqlalchemy.repository import SqlAlchemyRepository
-from sqlalchemy import ColumnElement, and_, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 
 from src.courses.application.assessment.dtos.attempt import (
     MyAttemptHistory,
@@ -89,18 +89,20 @@ class SqlAssignmentAttemptRepository(
         )
         return None if model is None else self.data_mapper.from_model(model)
 
-    async def read_for_lock(self, attempt_id: UUID) -> AssignmentAttempt | None:
+    async def finish_attempt(self, attempt: AssignmentAttempt) -> UUID | None:
         stmt = (
-            select(self.model)
+            update(self.model)
             .where(
-                self.model.id == attempt_id,
+                self.model.id == attempt.id,
+                self.model.member_id == attempt.member_id,
+                self.model.version_id == attempt.version_id,
+                self.model.status == AttemptStatus.IN_PROGRESS.value,
                 self.model.deleted_at.is_(None),
             )
-            .with_for_update(of=self.model)
-            .execution_options(populate_existing=True)
+            .values(status=attempt.status.value, answers=attempt.answers)
+            .returning(self.model.id)
         )
-        model = await self._session.scalar(stmt)
-        return None if model is None else self.data_mapper.from_model(model)
+        return await self._session.scalar(stmt)
 
     async def read_in_progress_attempt(
         self,
@@ -135,21 +137,6 @@ class SqlAssignmentAttemptRepository(
         model = await self._session.scalar(stmt)
         return None if model is None else self.data_mapper.from_model(model)
 
-    async def lock_student(self, course_id: UUID, member_id: UUID, user_id: UUID) -> bool:
-        # Стабильная строка для блокировки даже до появления первой попытки.
-        stmt = (
-            select(MemberOrm.id)
-            .where(
-                MemberOrm.id == member_id,
-                MemberOrm.course_id == course_id,
-                MemberOrm.user_id == user_id,
-                MemberOrm.role == MemberRole.STUDENT.value,
-                MemberOrm.deleted_at.is_(None),
-            )
-            .with_for_update()
-        )
-        return await self._session.scalar(stmt) is not None
-
     async def read_last_for_version(
         self,
         assignment_id: UUID,
@@ -166,8 +153,6 @@ class SqlAssignmentAttemptRepository(
             )
             .order_by(self.model.attempt.desc())
             .limit(1)
-            .with_for_update()
-            .execution_options(populate_existing=True)
         )
         model = await self._session.scalar(stmt)
         return None if model is None else self.data_mapper.from_model(model)
@@ -205,7 +190,7 @@ class SqlAssignmentAttemptRepository(
                 AssignmentVersionOrm.assignment_id == AssignmentOrm.id,
                 CourseVersionOrm.course_id == course_id,
                 MemberOrm.course_version_id == CourseVersionOrm.id,
-                MemberOrm.role == MemberRole.STUDENT.value,
+                MemberOrm.role == MemberRole.MEMBER.value,
                 MemberOrm.deleted_at.is_(None),
                 CourseVersionOrm.status.in_(
                     (CourseVersionStatus.PUBLISHED.value, CourseVersionStatus.ARCHIVED.value)

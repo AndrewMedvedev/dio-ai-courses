@@ -3,6 +3,7 @@ from uuid import UUID
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from sqlalchemy import Select, select
 
+from src.courses.domain.enrollment.vo import MemberRole
 from src.courses.domain.learning.entities import LessonProgress
 from src.courses.infra.catalog.database.models import CourseOrm, LessonOrm, ModuleOrm
 from src.courses.infra.enrollment.database.models import MemberOrm
@@ -31,7 +32,7 @@ class SqlLessonProgressRepository(SqlAlchemyRepository[LessonProgress, LessonPro
                 CourseProgressOrm.member_id == member_id,
                 CourseProgressOrm.course_id == MemberOrm.course_id,
                 MemberOrm.deleted_at.is_(None),
-                MemberOrm.role == "student",
+                MemberOrm.role == MemberRole.MEMBER.value,
                 MemberOrm.course_version_id == ModuleOrm.course_version_id,
                 ModuleProgressOrm.module_id == ModuleOrm.id,
                 self.model.lesson_id == resource_id,

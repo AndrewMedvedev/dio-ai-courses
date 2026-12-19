@@ -91,7 +91,7 @@ async def require_teacher_attempt_course(
         or member is None
         or member.is_deleted
         or member.id != attempt.member_id
-        or member.role is not MemberRole.STUDENT
+        or member.role is not MemberRole.MEMBER
         or member.course_id != course_id
         or member.course_version_id != program.id
     ):

@@ -31,7 +31,7 @@ async def create(
     session: DBSession,
 ) -> LessonProgressResponse:
 
-    lesson = await lesson_repo.read_active_for_update(uid)
+    lesson = await lesson_repo.read_active(uid)
     if lesson is None or lesson.module_id != module_id:
         raise NotFoundError("Lesson not found in the requested module")
 

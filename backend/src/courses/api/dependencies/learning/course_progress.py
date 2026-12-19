@@ -3,7 +3,6 @@ from typing import Annotated
 from uuid import UUID
 
 from ddf.application.exceptions import AlreadyExistsError, NotFoundError
-from ddf.domain.exceptions import InvalidStateError
 from fastapi import Depends
 
 from src.courses.api.dependencies.repos import (
@@ -25,12 +24,12 @@ async def get_member(
     identity: CurrentIdentity,
     member_repo: MemberRepoDep,
 ) -> Member:
-    member = await member_repo.read_active_student_for_course(
+    member = await member_repo.read_active_member_for_course(
         user_id=identity.id,
         course_id=uid,
     )
     if member is None:
-        raise NotFoundError("Active student program not found")
+        raise NotFoundError("Active member program not found")
     return member
 
 
@@ -66,31 +65,37 @@ async def update(
     member: GetMemberDep,
 ) -> CourseProgressResponse:
     if member.course_version_id is None:
-        raise NotFoundError("Student program is not assigned")
+        raise NotFoundError("Member program is not assigned")
     program = await version_repo.read(member.course_version_id)
-    if program is None:
-        raise NotFoundError("Student program not found")
+    if program is None or program.course_id != member.course_id:
+        raise NotFoundError("Member program not found")
     settings = CourseSettingsDTO.model_validate(program.course_settings)
     policy = settings.completion_policy
 
-    if policy == CourseCompletionPolicy.CUSTOM:
-        raise InvalidStateError("Custom course completion criteria are not configured")
-    if policy != CourseCompletionPolicy.ALL_LESSONS:
-        raise InvalidStateError(
-            f"Assignment-based progress calculation is not supported: {policy.value}"
-        )
-
-    progress = await repo.get_by_member(member.id, member.course_id, lock=True)
+    progress = await repo.get_by_member(member.id, member.course_id)
     if progress is None:
         raise NotFoundError("Course progress not found")
 
     assignment_settings = AssignmentSettingsDTO.model_validate(program.assignment_settings)
-    completed, total = await repo.count_lesson_completion(
-        member.course_version_id,
-        progress.id,
-        practice_enabled=assignment_settings.practice_enabled,
-        tests_enabled=assignment_settings.tests_enabled,
-    )
+    completed = total = 0
+    if policy in (CourseCompletionPolicy.ALL_LESSONS, CourseCompletionPolicy.ALL_REQUIRED):
+        # В all_required задания учитываются отдельно от теории уроков.
+        include_tasks = policy == CourseCompletionPolicy.ALL_LESSONS
+        completed, total = await repo.count_lesson_completion(
+            member.course_version_id,
+            progress.id,
+            practice_enabled=include_tasks and assignment_settings.practice_enabled,
+            tests_enabled=include_tasks and assignment_settings.tests_enabled,
+        )
+    if policy in (CourseCompletionPolicy.ALL_ASSIGNMENTS, CourseCompletionPolicy.ALL_REQUIRED):
+        passed, assignments = await repo.count_assignment_completion(
+            member.course_version_id,
+            member.id,
+            practice_enabled=assignment_settings.practice_enabled,
+            tests_enabled=assignment_settings.tests_enabled,
+        )
+        completed += passed
+        total += assignments
 
     progress.progress_percent = _percentage(completed, total)
     await repo.update(progress)

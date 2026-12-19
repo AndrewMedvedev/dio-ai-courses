@@ -11,16 +11,20 @@ from ddf.domain.utils import apply_changes
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.courses.api.dependencies.repos import ModuleRepoDep
+from src.courses.api.dependencies.catalog.version import get_draft, get_version
+from src.courses.api.dependencies.repos import CourseVersionRepoDep, MemberRepoDep, ModuleRepoDep
 from src.courses.application.catalog.dtos.module import (
     CreateModuleDTO,
     ModuleResponse,
     MoveModuleDTO,
     UpdateModuleDTO,
 )
+from src.courses.application.catalog.positioning import resolve_rank
 from src.courses.application.catalog.repos import ModuleRepository
+from src.courses.application.enrollment.access import course_access
 from src.courses.domain.catalog.entities import Module
-from src.courses.domain.catalog.ranking import rank_between
+from src.courses.domain.permissions.courses import UPDATE
+from src.iam.dependencies import CurrentIdentity
 from src.shared.dependencies import EventDispatcherDep
 
 ModuleCrud = Crud[
@@ -43,24 +47,14 @@ def make_create_handler(
         course_version_id: UUID | None = None,
     ) -> Module:
         if course_version_id is None:
-            raise ValueError("Module course is required.")
+            raise ValueError("Course version is required.")
 
-        await repo.lock_courses({course_version_id})
-
-        before_rank, after_rank = await repo.find_rank_bounds(
-            course_version_id=course_version_id,
-            before_id=dto.position.before_id,
-            after_id=dto.position.after_id,
-        )
-
+        siblings = await repo.list_positions(course_version_id)
         return Module(
             course_version_id=course_version_id,
             title=dto.title,
             description=dto.description,
-            rank=rank_between(
-                before_rank,
-                after_rank,
-            ),
+            rank=resolve_rank(siblings, dto.position),
             learning_objectives=dto.learning_objectives,
         )
 
@@ -112,6 +106,9 @@ async def move_module(
     *,
     repository: ModuleRepoDep,
     transaction: EventDispatcher,
+    version_repo: CourseVersionRepoDep,
+    member_repo: MemberRepoDep,
+    identity: CurrentIdentity,
 ) -> ModuleResponse:
     module = await get_or_raise_not_found(
         repository.read,
@@ -119,36 +116,15 @@ async def move_module(
         Module,
     )
 
-    await repository.lock_courses(
-        {
-            module.course_version_id,
-            dto.course_version_id,
-        }
-    )
+    for version_id in {module.course_version_id, dto.course_version_id}:
+        await course_access(version_repo, member_repo, identity, UPDATE, version_id)
+        await get_draft(await get_version(version_id, version_repo))
 
-    module = await get_or_raise_not_found(
-        repository.read,
-        module_id,
-        Module,
-    )
-
-    if module.course_version_id != module.course_version_id:
+    siblings = await repository.list_positions(dto.course_version_id)
+    rank = resolve_rank(siblings, dto.position, exclude_id=module.id)
+    module = await repository.move(module, dto.course_version_id, rank)
+    if module is None:
         raise InvalidStateError("Module was moved concurrently.")
-
-    before_rank, after_rank = await repository.find_rank_bounds(
-        course_version_id=dto.course_version_id,
-        before_id=dto.position.before_id,
-        after_id=dto.position.after_id,
-        exclude_id=module.id,
-    )
-
-    module.course_version_id = dto.course_version_id
-    module.rank = rank_between(
-        before_rank,
-        after_rank,
-    )
-
-    await repository.update(module)
     await transaction(module)
 
     return ModuleResponse.model_validate(

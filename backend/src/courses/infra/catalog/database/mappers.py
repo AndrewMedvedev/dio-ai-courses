@@ -181,10 +181,11 @@ class CourseVersionMapper(DataMapper[CourseVersion, CourseVersionOrm]):
 
     @staticmethod
     def basic_info_mapper(
-        row: CourseVersionOrm, modules: list[BasicInfoDTO], assignment_types: list[str]
+        row: CourseVersionOrm, assignment_types: list[str]
     ) -> CourseVersionBasicInfoDTO:
         return CourseVersionBasicInfoDTO(
             id=row.id,
+            course_id=row.course_id,
             title=row.title,
             description=row.description,
             difficulty=row.difficulty,
@@ -192,7 +193,7 @@ class CourseVersionMapper(DataMapper[CourseVersion, CourseVersionOrm]):
             image_id=row.image_id,
             learning_objectives=row.learning_objectives,
             version=row.version,
-            modules=modules,
+            modules=[BasicInfoDTO.model_validate(module) for module in row.modules],
             course_settings=CourseSettingsDTO.model_validate(row.course_settings),
             assignment_settings=AssignmentSettingsDTO.model_validate(row.assignment_settings),
             assignment_types=assignment_types,

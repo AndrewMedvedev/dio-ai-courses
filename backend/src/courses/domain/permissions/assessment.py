@@ -13,7 +13,7 @@ READ_REVIEW = register_permission(
                 PermissionScope.COURSE,
             }
         ),
-        title="Просмотр практик студентов",
+        title="Просмотр практик участников",
     ),
 )
 
@@ -28,6 +28,6 @@ REVIEW = register_permission(
                 PermissionScope.COURSE,
             }
         ),
-        title="Проверка практик студентов",
+        title="Проверка практик участников",
     ),
 )

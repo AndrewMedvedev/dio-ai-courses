@@ -45,7 +45,7 @@ async def _process_attempt_submitted(
     transaction: EventDispatcherDep,
     assignment_repo: AssignmentRepoDep,
 ) -> None:
-    attempt = await attempt_repo.read_for_lock(event.attempt_id)
+    attempt = await attempt_repo.read(event.attempt_id)
     if attempt is None:
         raise NotFoundError("Попытка не найдена")
     require_matching_submitted_attempt(event, attempt)
@@ -66,11 +66,11 @@ async def _process_attempt_submitted(
     if (
         ownership is None
         or member.is_deleted
-        or member.role is not MemberRole.STUDENT
+        or member.role is not MemberRole.MEMBER
         or ownership[0] != member.course_id
         or ownership[2] != member.course_version_id
     ):
-        raise NotFoundError("Attempt assignment does not belong to the student's pinned program")
+        raise NotFoundError("Attempt assignment does not belong to the member's pinned program")
     program = await program_repo.read_with_course_id(member.course_id, ownership[2])
     if program is None or program.status not in {
         CourseVersionStatus.PUBLISHED,

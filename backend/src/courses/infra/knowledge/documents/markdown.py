@@ -4,13 +4,8 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from langchain_core.documents import Document
-from langchain_text_splitters import (
-    MarkdownHeaderTextSplitter,
-    RecursiveCharacterTextSplitter,
-)
-
 TEXT_CHUNK_SIZE = 4_000
-TEXT_CHUNK_OVERLAP = 400
+TEXT_CHUNK_OVERLAP = 0
 HEADING_KEYS_METADATA = "_heading_keys"
 
 DEFAULT_HEADERS: list[tuple[str, str]] = [
@@ -38,14 +33,6 @@ _CODE_OR_COMMENT_RE = re.compile(
 )
 _EXCESSIVE_BLANK_LINES_RE = re.compile(r"\n{3,}")
 _TRAILING_WHITESPACE_RE = re.compile(r"[ \t]+$", re.MULTILINE)
-
-_text_splitter = RecursiveCharacterTextSplitter(
-    chunk_size=TEXT_CHUNK_SIZE,
-    chunk_overlap=TEXT_CHUNK_OVERLAP,
-    separators=["\n\n", "\n", ". ", "! ", "? ", "; ", ", ", " ", ""],
-    keep_separator=True,
-)
-
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class MediaChunk:
@@ -129,62 +116,106 @@ def get_heading_keys(document: Document, heading_chain: list[str]) -> list[str]:
     return heading_chain
 
 
-def _common_prefix_length(left: list[str], right: list[str]) -> int:
-    length = 0
-    for left_item, right_item in zip(left, right, strict=False):
-        if left_item != right_item:
-            break
-        length += 1
-    return length
+def _chunks(block: str):
+    # Keep whole blocks when possible. Split oversized tables/lists at row boundaries.
+    while len(block) > TEXT_CHUNK_SIZE:
+        end = block.rfind("\n", 0, TEXT_CHUNK_SIZE)
+        if end < 0:
+            end = block.rfind(" ", 0, TEXT_CHUNK_SIZE)
+        end = end + 1 if end >= 0 else TEXT_CHUNK_SIZE
+        yield block[:end]
+        block = block[end:]
+    if block:
+        yield block
 
 
 def split_markdown(
     md_content: str,
     headers_to_split_on: list[tuple[str, str]] | None = None,
+    *,
+    page_parts: list[tuple[int, str]] | None = None,
 ) -> list[Document]:
-    cleaned = normalize_markdown(md_content)
-    if not cleaned:
-        return []
-
-    header_splitter = MarkdownHeaderTextSplitter(
-        headers_to_split_on=headers_to_split_on or DEFAULT_HEADERS,
-        strip_headers=True,
-    )
+    headers = dict(headers_to_split_on or DEFAULT_HEADERS)
+    pages: dict[int | None, list[str]] = {}
+    for number, part in page_parts or []:
+        pages.setdefault(number, []).append(part)
+    if not pages:
+        pages[None] = [md_content]
     result: list[Document] = []
-    previous_chain: list[str] = []
-    previous_keys: list[str] = []
-    header_order = get_header_order(headers_to_split_on)
+    chain: list[tuple[int, str, str, str]] = []
+    sequence = 0
+    for page, parts in pages.items():
+        text = normalize_markdown("\n\n".join(parts))
+        pending = ""
+        block: list[str] = []
+        fence = ""
 
-    for section_index, section in enumerate(header_splitter.split_text(cleaned)):
-        content = section.page_content.strip()
-        if not content:
-            continue
+        def emit() -> None:
+            nonlocal pending
+            if not pending.strip():
+                pending = ""
+                return
+            metadata = {name: title for _, name, title, _ in chain}
+            metadata[HEADING_KEYS_METADATA] = [key for _, _, _, key in chain]
+            metadata["page"] = page
+            for piece in _chunks(pending):
+                result.append(Document(page_content=piece, metadata=metadata.copy()))
+            pending = ""
 
-        heading_chain = get_heading_chain(section, header_order)
-        common_length = _common_prefix_length(previous_chain, heading_chain)
-        if heading_chain and common_length == len(heading_chain) == len(previous_chain):
-            common_length -= 1
+        def flush() -> None:
+            nonlocal pending
+            value = "".join(block)
+            if len(pending) + len(value) > TEXT_CHUNK_SIZE:
+                emit()
+            pending += value
+            block.clear()
 
-        heading_keys = previous_keys[:common_length]
-        heading_keys.extend(
-            f"{section_index}:{level}" for level in range(common_length, len(heading_chain))
-        )
-        metadata = dict(section.metadata)
-        if heading_keys:
-            metadata[HEADING_KEYS_METADATA] = heading_keys
+        for line in text.splitlines(keepends=True):
+            stripped = line.strip()
+            if fence:
+                block.append(line)
+                if stripped == fence or (
+                    fence != "$$" and len(stripped) >= len(fence) and set(stripped) == {fence[0]}
+                ):
+                    fence = ""
+                    flush()
+                continue
+            marker = re.match(r"^\s*(`{3,}|~{3,}|\$\$)", line)
+            if marker:
+                flush()
+                fence = marker[1]
+                block.append(line)
+                if fence == "$$" and len(stripped) > 2 and stripped.endswith("$$"):
+                    fence = ""
+                    flush()
+                continue
+            key, _, title = stripped.partition(" ")
+            if key in headers and title.strip():
+                flush()
+                emit()
+                sequence += 1
+                while chain and chain[-1][0] >= len(key):
+                    chain.pop()
+                chain.append((len(key), headers[key], title.strip(), str(sequence)))
+                continue
+            block.append(line)
+            if not stripped:
+                flush()
+        flush()
+        emit()
+        if page is not None and result and result[-1].metadata["page"] == page:
+            result[-1].page_content += "\n\n"
 
-        chunks = _text_splitter.create_documents(
-            texts=[content],
-            metadatas=[metadata],
-        )
-        for chunk in chunks:
-            if chunk_content := chunk.page_content.strip():
-                chunk.page_content = chunk_content
-                result.append(chunk)
-
-        previous_chain = heading_chain
-        previous_keys = heading_keys
-
+    if result and not sequence and len(md_content) > 12000:
+        size = 0
+        part = 0
+        for doc in result:
+            if not part or size + len(doc.page_content) > 12000:
+                part += 1
+                size = 0
+            doc.metadata[next(iter(headers.values()))] = f"Часть {part} (авто)"
+            doc.metadata[HEADING_KEYS_METADATA] = [f"auto:{part}"]
+            size += len(doc.page_content)
     return result
 
 

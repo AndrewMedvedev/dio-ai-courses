@@ -14,22 +14,19 @@ from src.courses.api.dependencies.learning.course_progress import (
 )
 from src.courses.api.dependencies.repos import (
     CourseProgressRepoDep,
+    CourseRepoDep,
     get_course_repo,
-    get_module_repo,
 )
 from src.courses.api.dependencies.services import get_progress
-from src.courses.application.catalog.dtos.basic import StudentLearningProgramDTO
-from src.courses.application.catalog.repos.course import CourseRepository
-from src.courses.application.catalog.repos.module import ModuleRepository
+from src.courses.application.catalog.dtos.basic import CourseVersionBasicInfoDTO
 from src.courses.application.learning.dtos.progress import (
     CourseProgressResponse,
 )
 from src.courses.domain.permissions.courses import READ, UPDATE
-from src.iam.application.dtos import Identity
-from src.iam.dependencies import get_current_identity
+from src.iam.dependencies import CurrentIdentity
 
 router = APIRouter(tags=["Course Learning Progress"])
-learning_router = APIRouter(tags=["Student Learning Program"])
+learning_router = APIRouter(tags=["Member Learning Program"])
 
 
 @learning_router.get(
@@ -39,23 +36,19 @@ learning_router = APIRouter(tags=["Student Learning Program"])
 )
 async def read_learning_program(
     member: GetMemberDep,
-    identity: Annotated[Identity, Depends(get_current_identity)],
-    course_repo: Annotated[CourseRepository, Depends(get_course_repo)],
-    module_repo: Annotated[ModuleRepository, Depends(get_module_repo)],
-) -> StudentLearningProgramDTO:
+    identity: CurrentIdentity,
+    course_repo: CourseRepoDep,
+) -> CourseVersionBasicInfoDTO:
     if member.course_version_id is None:
-        raise NotFoundError("Student program is not assigned")
-    program = await course_repo.get_student_learning_program(
+        raise NotFoundError("Member program is not assigned")
+    program = await course_repo.get_member_learning_program(
         member_id=member.id,
         user_id=identity.id,
         course_id=member.course_id,
         course_version_id=member.course_version_id,
     )
     if program is None:
-        raise NotFoundError("Pinned student program not found")
-    program.modules = await module_repo.select_learning_structure_by_version(
-        member.course_version_id
-    )
+        raise NotFoundError("Pinned member program not found")
     return program
 
 
@@ -63,7 +56,7 @@ async def read_learning_program(
     "/courses/{uid}",  # noqa: FAST003
     summary="Создать прогресс курса",
     description=(
-        "Создаёт запись прогресса текущего ученика по указанному курсу. "
+        "Создаёт запись прогресса текущего участника по указанному курсу. "
         "Если прогресс уже существует, возвращает ошибку."
     ),
     status_code=status.HTTP_201_CREATED,
@@ -76,7 +69,7 @@ async def create_course(progress: CreateCourseProgressDep) -> CourseProgressResp
 @router.get(
     "/courses/{uid}",
     summary="Получить прогресс курса",
-    description="Возвращает сохранённую запись прогресса текущего ученика по указанному курсу.",
+    description="Возвращает сохранённую запись прогресса текущего участника по указанному курсу.",
     dependencies=[Depends(check_access(READ, get_course_repo))],
 )
 async def read_course_progress(
@@ -102,12 +95,12 @@ async def update_course_progress(progress: UpdateCourseProgressDep) -> CoursePro
 
 
 @router.get(
-    "/courses/{uid}/students",
-    summary="Получить прогресс учеников курса",
-    description="Возвращает сохранённые записи прогресса всех учеников курса. Доступно автору и преподавателям этого курса.",
+    "/courses/{uid}/members",
+    summary="Получить прогресс участников курса",
+    description="Возвращает сохранённые записи прогресса всех участников курса. Доступно автору и преподавателям этого курса.",
     dependencies=[Depends(check_access(UPDATE, get_course_repo))],
 )
-async def get_course_students_progress(
+async def get_course_members_progress(
     uid: UUID,
     repo: CourseProgressRepoDep,
     pagination: Annotated[CursorPagination, Query()],

@@ -140,19 +140,16 @@ class InvitationService:
             if identity.email != invitation.email:
                 raise ForbiddenError
 
-            course = await self.course_repo.lock_for_update(invitation.course_id)
-            if course is None or course.archived_at is not None:
+            course = await self.course_repo.read(invitation.course_id)
+            if course is None or course.is_deleted:
                 raise InvalidStateError("Course is unavailable for new members")
             if identity.organization_id != course.organization_id:
                 raise ForbiddenError
-            invitation = await self.invitation_repo.get_by_token(token)
-            if invitation is None or not invitation.is_valid or identity.email != invitation.email:
-                raise NotFoundError(f"Invitation with token - '{token}' not found or invalid.")
             if await self.member_repo.exists(user_id=identity.id, course_id=invitation.course_id):
                 raise AlreadyExistsError("User is already a member of the course.")
 
             course_version_id = None
-            if invitation.role is MemberRole.STUDENT:
+            if invitation.role is MemberRole.MEMBER:
                 if course.published_version_id is None:
                     raise InvalidStateError("Course has no published program")
                 program = await self.version_repo.read_with_course_id(

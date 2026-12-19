@@ -5,7 +5,22 @@ from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from ddf.infra.database.sqlalchemy.utils import paginate
 from sqlalchemy import exists, func, select
 
+from src.courses.domain.assessment.enums import (
+    AssignmentStatus,
+    AssignmentType,
+    AttemptStatus,
+    EvaluationResult,
+    EvaluationStatus,
+)
+from src.courses.domain.enrollment.vo import MemberRole
 from src.courses.domain.learning.entities import CourseProgress
+from src.courses.infra.assessment.database.assignment_unit import assignment_course_version_id
+from src.courses.infra.assessment.database.models import (
+    AssignmentAttemptOrm,
+    AssignmentEvaluationOrm,
+    AssignmentOrm,
+    AssignmentVersionOrm,
+)
 from src.courses.infra.catalog.database.models import (
     CourseOrm,
     CourseVersionOrm,
@@ -26,16 +41,12 @@ class SqlCourseProgressRepository(SqlAlchemyRepository[CourseProgress, CoursePro
         self,
         member_id: UUID,
         resource_id: UUID,
-        *,
-        lock: bool = False,
     ) -> CourseProgress | None:
         stmt = select(self.model).where(
             self.model.member_id == member_id,
             self.model.course_id == resource_id,
             self.model.deleted_at.is_(None),
         )
-        if lock:
-            stmt = stmt.with_for_update(of=self.model).execution_options(populate_existing=True)
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()
         return None if model is None else self.data_mapper.from_model(model)
@@ -100,7 +111,7 @@ class SqlCourseProgressRepository(SqlAlchemyRepository[CourseProgress, CoursePro
                 CourseVersionOrm.deleted_at.is_(None),
                 CourseOrm.deleted_at.is_(None),
                 MemberOrm.deleted_at.is_(None),
-                MemberOrm.role == "student",
+                MemberOrm.role == MemberRole.MEMBER.value,
             )
         )
 
@@ -118,12 +129,75 @@ class SqlCourseProgressRepository(SqlAlchemyRepository[CourseProgress, CoursePro
         completed_count, total_count = (await self._session.execute(stmt)).one()
         return completed_count, total_count
 
+    async def count_assignment_completion(
+        self,
+        course_version_id: UUID,
+        member_id: UUID,
+        *,
+        practice_enabled: bool,
+        tests_enabled: bool,
+    ) -> tuple[int, int]:
+        enabled = []
+        if practice_enabled:
+            enabled.append(AssignmentType.PRACTICE)
+        if tests_enabled:
+            enabled.append(AssignmentType.TEST)
+        if not enabled:
+            return 0, 0
+
+        latest_version = (
+            select(AssignmentVersionOrm.id)
+            .where(
+                AssignmentVersionOrm.assignment_id == AssignmentOrm.id,
+                AssignmentVersionOrm.deleted_at.is_(None),
+            )
+            .order_by(AssignmentVersionOrm.version.desc())
+            .limit(1)
+            .correlate(AssignmentOrm)
+            .scalar_subquery()
+        )
+        passed = exists(
+            select(1)
+            .select_from(AssignmentAttemptOrm)
+            .join(
+                AssignmentEvaluationOrm,
+                AssignmentEvaluationOrm.attempt_id == AssignmentAttemptOrm.id,
+            )
+            .where(
+                AssignmentAttemptOrm.member_id == member_id,
+                AssignmentAttemptOrm.assignment_id == AssignmentOrm.id,
+                AssignmentAttemptOrm.version_id == AssignmentVersionOrm.id,
+                AssignmentAttemptOrm.status == AttemptStatus.SUBMITTED,
+                AssignmentAttemptOrm.deleted_at.is_(None),
+                AssignmentEvaluationOrm.status == EvaluationStatus.COMPLETED,
+                AssignmentEvaluationOrm.result == EvaluationResult.PASSED,
+                AssignmentEvaluationOrm.deleted_at.is_(None),
+            )
+        )
+        stmt = (
+            select(func.count().filter(passed), func.count())
+            .select_from(AssignmentOrm)
+            .join(AssignmentVersionOrm, AssignmentVersionOrm.id == latest_version)
+            .join(MemberOrm, MemberOrm.course_version_id == assignment_course_version_id())
+            .where(
+                MemberOrm.id == member_id,
+                MemberOrm.course_version_id == course_version_id,
+                MemberOrm.role == MemberRole.MEMBER,
+                MemberOrm.deleted_at.is_(None),
+                AssignmentOrm.status == AssignmentStatus.PUBLISHED,
+                AssignmentOrm.deleted_at.is_(None),
+                AssignmentOrm.type.in_(enabled),
+            )
+        )
+        completed, total = (await self._session.execute(stmt)).one()
+        return completed, total
+
     async def find_by_course(
         self,
         course_id: UUID,
         pagination: CursorPagination,
     ) -> Page[CourseProgress]:
-        """Возвращает progress всех учеников курса для teacher endpoint."""
+        """Возвращает прогресс всех участников курса."""
         stmt = (
             select(self.model)
             .join(MemberOrm, MemberOrm.id == self.model.member_id)
@@ -134,7 +208,7 @@ class SqlCourseProgressRepository(SqlAlchemyRepository[CourseProgress, CoursePro
                 self.model.deleted_at.is_(None),
                 MemberOrm.course_id == course_id,
                 MemberOrm.course_id == self.model.course_id,
-                MemberOrm.role == "student",
+                MemberOrm.role == MemberRole.MEMBER.value,
                 MemberOrm.deleted_at.is_(None),
                 self.model.course_id == CourseOrm.id,
                 CourseOrm.deleted_at.is_(None),

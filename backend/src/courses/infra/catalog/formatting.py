@@ -1,6 +1,10 @@
+from pydantic import TypeAdapter
+
 from src.courses.application.catalog.dtos import AnyContentBlock
 from src.courses.domain.catalog.entities import Lesson
 from src.courses.domain.catalog.enums import ContentType
+
+_content_blocks = TypeAdapter(list[AnyContentBlock])
 
 
 def get_content_blocks_context(content_blocks: list[AnyContentBlock]) -> str:
@@ -61,6 +65,8 @@ def get_lesson_context(
         "\n\n"
     )
     if lesson.content_blocks and include_content_blocks:
-        context += get_content_blocks_context(lesson.content_blocks)  # type: ignore
+        context += get_content_blocks_context(
+            _content_blocks.validate_python(lesson.content_blocks)
+        )
 
     return context
