@@ -161,7 +161,6 @@ def parse_llm_response(
     response: Response,
     input_messages: list[dict[str, Any]] | str,
     text_format: dict[str, Any] | None = None,
-    final_tool_name: str | None = None,
 ) -> LLMTextResponse:
     """
     Парсит один ответ Responses API.
@@ -212,18 +211,14 @@ def parse_llm_response(
         elif item_type == "function_call":
             raw_arguments = getattr(item, "arguments", None)
             arguments_error = None
-            is_final_tool = final_tool_name is not None and item.name == final_tool_name
 
             try:
-                if is_final_tool:
-                    arguments = json.loads(raw_arguments, parse_constant=_reject_json_constant)
-                else:
-                    arguments = json.loads(raw_arguments)
+                arguments = json.loads(raw_arguments, parse_constant=_reject_json_constant)
             except (ValueError, TypeError) as exc:
                 arguments_error = str(exc)
                 arguments = {}
             else:
-                if is_final_tool and not isinstance(arguments, dict):
+                if not isinstance(arguments, dict):
                     arguments_error = "Tool arguments must be a JSON object"
                     arguments = {}
 

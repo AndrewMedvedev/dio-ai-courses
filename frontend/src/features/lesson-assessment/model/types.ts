@@ -8,14 +8,20 @@ export interface TestQuestion {
   hint?: string;
 }
 
-export interface LessonTest {
-  title?: string;
-  test_type?: string;
+interface AttemptRules {
+  maxAttempts?: number;
+  dueAt?: string;
   estimated_time_minutes?: number;
+}
+export interface LessonTest extends AttemptRules {
+  title?: string;
+  description?: string;
+  test_type?: string;
+
   questions?: TestQuestion[];
 }
 
-export interface PracticeAssignment {
+export interface PracticeAssignment extends AttemptRules {
   title?: string;
   description?: string;
   evaluation_criteria?: string[];
@@ -26,6 +32,9 @@ export interface PracticeAssignment {
 
 /** Результат проверки теста или практики. */
 export interface AssessmentResult {
+  status?: string;
+  result?: string;
+  is_passed?: boolean;
   score?: number | string;
   ai_feedback?: string;
   [key: string]: unknown;

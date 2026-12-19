@@ -2,11 +2,14 @@
 
 from typing import Annotated
 
+from uuid import UUID
+
+from ddf.application.exceptions import NotFoundError
 from fastapi import Depends
 from langgraph.graph.state import CompiledStateGraph
 
 from src.core import database
-from src.courses.ai.external_agents import editor, interviewer, mentor, practicer, tester
+from src.courses.ai.external_agents import editor, interviewer, mentor
 from src.courses.ai.generation import (
     CourseAgent,
     CourseAgentState,
@@ -31,15 +34,16 @@ from src.courses.ai.tools import (
     send_lesson_for_generation,
     send_module_for_generation,
 )
-from src.courses.infra.database.repos.lesson import SqlLessonRepository
-from src.courses.infra.database.repos.module import SqlModuleRepository
-from src.shared.dependencies.database import DBSession, EventDispatcherDep
+from src.courses.infra.catalog.database.repos.lesson import SqlLessonRepository
+from src.courses.infra.catalog.database.repos.module import SqlModuleRepository
+from src.iam.dependencies import CurrentIdentity
+from src.shared.dependencies.database import DBSession
+from src.shared.domain.exceptions import ForbiddenError
 
 from .repos import (
     ChatRepoDep,
     CourseRepoDep,
-    LessonRepoDep,
-    PracticeRepoDep,
+    CourseVersionRepoDep,
     VectorRepoDep,
 )
 
@@ -116,31 +120,25 @@ def get_editor_agent(session: DBSession, repo: ChatRepoDep) -> editor.EditorAgen
     return editor.EditorAgent(repo=repo, session=session)
 
 
-def get_mentor_agent(session: DBSession, repo: ChatRepoDep) -> mentor.MentorAgent:
-    return mentor.MentorAgent(repo=repo, session=session)
-
-
-def get_practicer_agent(
-    practice_repo: PracticeRepoDep,
-    lesson_repo: LessonRepoDep,
-    transaction: EventDispatcherDep,
-) -> practicer.PracticerAgent:
-    return practicer.PracticerAgent(
-        practice_repo=practice_repo,
-        lesson_repo=lesson_repo,
-        transaction=transaction,
-    )
-
-
-def get_tester_agent(
-    practice_repo: PracticeRepoDep,
-    lesson_repo: LessonRepoDep,
-    transaction: EventDispatcherDep,
-) -> tester.TesterAgent:
-    return tester.TesterAgent(
-        practice_repo=practice_repo,
-        lesson_repo=lesson_repo,
-        transaction=transaction,
+async def get_mentor_agent(
+    uid: UUID,
+    session: DBSession,
+    repo: ChatRepoDep,
+    courses: CourseRepoDep,
+    identity: CurrentIdentity,
+    vector_repo: VectorRepoDep,
+) -> mentor.MentorAgent:
+    settings = await courses.read_course_settings(uid)
+    if settings is None:
+        raise NotFoundError("Published course version not found")
+    if not settings.mentor_enabled:
+        raise ForbiddenError("AI mentor is disabled for this course")
+    return mentor.MentorAgent(
+        repo=repo,
+        session=session,
+        course_id=uid,
+        identity=identity,
+        vector_repo=vector_repo,
     )
 
 
@@ -173,13 +171,15 @@ ModuleAgentDep = Annotated[CompiledStateGraph[ModuleAgentState], Depends(get_mod
 
 def get_course_agent(
     session: DBSession,
-    repo: CourseRepoDep,
     module_agent: ModuleAgentDep,
+    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
 ) -> CompiledStateGraph[CourseAgentState]:
     agent = CourseAgent(
         session=session,
-        repo=repo,
         module_agent=module_agent,
+        course_repo=course_repo,
+        version_repo=version_repo,
     )
     return build_course_graph(agent=agent, checkpointer=database.checkpointer)
 
@@ -190,7 +190,3 @@ CourseAgentDep = Annotated[CompiledStateGraph[CourseAgentState], Depends(get_cou
 EditorAgentDep = Annotated[editor.EditorAgent, Depends(get_editor_agent)]
 
 MentorAgentDep = Annotated[mentor.MentorAgent, Depends(get_mentor_agent)]
-
-TesterAgentDep = Annotated[tester.TesterAgent, Depends(get_tester_agent)]
-
-PracticeAgentDep = Annotated[practicer.PracticerAgent, Depends(get_practicer_agent)]

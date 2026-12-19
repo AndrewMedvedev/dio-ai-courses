@@ -9,9 +9,10 @@ from pydantic import BaseModel, Field, NonNegativeFloat
 from src.core.qdrant import qdrant_client
 from src.courses.ai.schemas.contexts import CourseContext
 from src.courses.api.dependencies.repos import (
+    sparse_model,
     splitter,
 )
-from src.courses.infra.database.repos.vector_repo import QdrantRepository
+from src.courses.infra.knowledge.database.repos.vector_repo import QdrantRepository
 from src.llm_service import Runtime, tool
 
 logger = logging.getLogger(__name__)
@@ -51,7 +52,7 @@ async def save_knowledge(
     normalized_claim = " ".join(schema.claim.split())
     document_id = hashlib.sha256(
         (
-            f"{runtime.context.course_id}|{schema.category}|{source_identity}|{normalized_claim}"
+            f"{runtime.context.course_version_id}|{schema.category}|{source_identity}|{normalized_claim}"
         ).encode()
     ).hexdigest()
 
@@ -71,7 +72,7 @@ async def save_knowledge(
     )
 
     metadata = {
-        "course_id": str(runtime.context.course_id),
+        "course_version_id": str(runtime.context.course_version_id),
         "category": schema.category,
         "document_id": document_id,
         "claim": schema.claim,
@@ -86,7 +87,11 @@ async def save_knowledge(
         "quality_score": schema.quality_score,
     }
 
-    await QdrantRepository(client=qdrant_client, splitter=splitter).create(
+    await QdrantRepository(
+        client=qdrant_client,
+        splitter=splitter,
+        sparse_model=sparse_model,
+    ).create(
         text=indexed_text,
         metadata=metadata,
         document_id=document_id,
@@ -96,9 +101,10 @@ async def save_knowledge(
 
 
 class KnowledgeSearchInput(BaseModel):
-    search_query: str = Field(description="Запрос для поиска информации")
-    category: Literal["data", "web_research", "theory"] | None = Field(
-        default=None, description="Тип информации, который нужно найти"
+    search_query: str = Field(description="Вопрос или тема для поиска в базе знаний курса.")
+    category: Literal["all", "data", "web_research", "theory"] = Field(
+        default="all",
+        description="all — всё, data — данные, web_research — веб-исследования, theory — теория",
     )
 
 
@@ -110,8 +116,8 @@ async def knowledge_search(
     runtime: Runtime[CourseContext, list[dict[str, Any]]],
     schema: KnowledgeSearchInput,
 ) -> str:
-    meta_filter = {"course_id": str(runtime.context.course_id)}
-    if schema.category is not None:
+    meta_filter = {"course_version_id": str(runtime.context.course_version_id)}
+    if schema.category != "all":
         logger.info(
             "Searching knowledge by category - `%s` and query: '%s ...'",
             schema.category,
@@ -122,12 +128,14 @@ async def knowledge_search(
         logger.info("Searching knowledge by query `%s`", schema.search_query[:100])
 
     try:
-        docs = await QdrantRepository(client=qdrant_client, splitter=splitter).read(
-            query=schema.search_query, metadata_filters=meta_filter
-        )
+        docs = await QdrantRepository(
+            client=qdrant_client,
+            splitter=splitter,
+            sparse_model=sparse_model,
+        ).read(query=schema.search_query, metadata_filters=meta_filter)
         if not docs:
             return (
-                f"По запросу '{schema.search_query}' (категория: {schema.category or 'любая'}) "
+                f"По запросу '{schema.search_query}' (категория: {schema.category}) "
                 "в базе знаний ничего не найдено. Не повторяй этот запрос с похожей "
                 "формулировкой — либо измени категорию, либо переходи к следующему "
                 "шагу плана без этой информации."

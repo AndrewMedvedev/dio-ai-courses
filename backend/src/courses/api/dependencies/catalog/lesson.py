@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 from uuid import UUID
 
@@ -6,21 +6,35 @@ from ddf.application.crud import Crud
 from ddf.application.events import EventDispatcher
 from ddf.application.exceptions import NotFoundError
 from ddf.application.utils import get_or_raise_not_found
+from ddf.domain.utils import apply_changes
 from fastapi import Depends
 
-from src.courses.api.dependencies.repos import LessonRepoDep
-from src.courses.application.catalog.dtos.basic_info import LessonBasicInfoDTO
+from src.courses.api.dependencies.repos import (
+    CourseVersionRepoDep,
+    LessonProgressRepoDep,
+    LessonRepoDep,
+    MemberRepoDep,
+    ModuleRepoDep,
+)
 from src.courses.application.catalog.dtos.lesson import (
     CreateLessonDTO,
     LessonResponse,
     MoveLessonDTO,
     UpdateLessonDTO,
 )
-from src.courses.application.catalog.repos import LessonRepository
+from src.courses.application.catalog.positioning import resolve_rank
+from src.courses.application.catalog.repos import (
+    LessonRepository,
+)
+from src.courses.application.enrollment.access import course_access
+from src.courses.application.learning.access import require_lesson_navigation
 from src.courses.domain.catalog.entities import Lesson
-from src.courses.domain.catalog.ranking import rank_between
-from src.courses.domain.catalog.vo import AnyContentBlock
+from src.courses.domain.enrollment.entities import Member
+from src.courses.domain.enrollment.vo import MemberRole
+from src.courses.domain.permissions.courses import UPDATE
+from src.iam.dependencies import CurrentIdentity
 from src.shared.dependencies import DBSession, EventDispatcherDep
+from src.shared.domain.exceptions import ForbiddenError
 
 LessonCrud = Crud[
     Lesson,
@@ -44,22 +58,12 @@ def make_create_handler(
         if module_id is None:
             raise ValueError("Lesson module is required.")
 
-        await repo.lock_modules({module_id})
-
-        before_rank, after_rank = await repo.find_rank_bounds(
-            module_id=module_id,
-            before_id=dto.position.before_id,
-            after_id=dto.position.after_id,
-        )
-
+        siblings = await repo.list_positions(module_id)
         return Lesson(
             module_id=module_id,
             title=dto.title,
             description=dto.description,
-            rank=rank_between(
-                before_rank,
-                after_rank,
-            ),
+            rank=resolve_rank(siblings, dto.position),
             learning_objectives=dto.learning_objectives,
             estimated_time_minutes=dto.estimated_time_minutes,
         )
@@ -72,24 +76,11 @@ async def update_handler(
     dto: UpdateLessonDTO,
     options: None = None,
 ) -> Lesson:
-    lesson.edit(
-        title=dto.title,
-        description=dto.description,
-        learning_objectives=dto.learning_objectives,
-        estimated_time_minutes=dto.estimated_time_minutes,
-        content_blocks=dto.content_blocks,
-    )
+    apply_changes(lesson, **dto.model_dump(exclude=None))
     return lesson
 
 
-async def get_lesson_basic_info(repo: LessonRepository, lesson_id: UUID) -> LessonBasicInfoDTO:
-    result = await repo.get_by_id_basic_info(lesson_id)
-    if result is None:
-        raise NotFoundError
-    return result
-
-
-async def read_content_blocks(repo: LessonRepository, lesson_id: UUID) -> list[AnyContentBlock]:
+async def read_content_blocks(repo: LessonRepository, lesson_id: UUID) -> list[dict[str, Any]]:
     lesson_exists = await repo.exists(lesson_id)
     if not lesson_exists:
         raise NotFoundError(f"Lesson with id {lesson_id} not found")
@@ -135,39 +126,21 @@ async def move_lesson(
     *,
     repository: LessonRepoDep,
     transaction: EventDispatcher,
+    module_repo: ModuleRepoDep,
+    member_repo: MemberRepoDep,
+    identity: CurrentIdentity,
 ) -> LessonResponse:
     lesson = await get_or_raise_not_found(
-        repository.read,
+        repository.read_active,
         lesson_id,
         Lesson,
     )
 
-    await repository.lock_modules(
-        {
-            lesson.module_id,
-            dto.module_id,
-        }
-    )
-
-    # Перечитываем после получения блокировок.
-    lesson = await get_or_raise_not_found(
-        repository.read,
-        lesson_id,
-        Lesson,
-    )
-
-    before_rank, after_rank = await repository.find_rank_bounds(
-        module_id=dto.module_id,
-        before_id=dto.position.before_id,
-        after_id=dto.position.after_id,
-        exclude_id=lesson.id,
-    )
-
+    if lesson.module_id != dto.module_id:
+        await course_access(module_repo, member_repo, identity, UPDATE, dto.module_id)
+    siblings = await repository.list_positions(dto.module_id)
+    lesson.rank = resolve_rank(siblings, dto.position, exclude_id=lesson.id)
     lesson.module_id = dto.module_id
-    lesson.rank = rank_between(
-        before_rank,
-        after_rank,
-    )
 
     await repository.update(lesson)
     await transaction(lesson)
@@ -182,3 +155,74 @@ LessonCrudDep = Annotated[
     LessonCrud,
     Depends(get_lesson_crud),
 ]
+
+
+async def require_lesson_member(
+    uid: UUID,
+    identity: CurrentIdentity,
+    lesson_repo: LessonRepoDep,
+    member_repo: MemberRepoDep,
+) -> Member:
+    ownership = await lesson_repo.read_course_ownership(uid)
+    if ownership is None:
+        raise NotFoundError("Lesson not found")
+
+    course_id, _, version_id = ownership
+    member = await member_repo.read_active_member_for_course(
+        user_id=identity.id,
+        course_id=course_id,
+    )
+    if member is None or member.course_version_id != version_id:
+        raise ForbiddenError
+    return member
+
+
+RequireLessonMemberDep = Annotated[Member, Depends(require_lesson_member)]
+
+
+async def require_lesson_catalog_access(
+    uid: UUID,
+    identity: CurrentIdentity,
+    lesson_repo: LessonRepoDep,
+    member_repo: MemberRepoDep,
+    course_version_repo: CourseVersionRepoDep,
+    lesson_progress_repo: LessonProgressRepoDep,
+) -> None:
+    ownership = await lesson_repo.read_course_ownership(uid)
+    if ownership is None:
+        raise NotFoundError("Lesson not found")
+    course_id, creator_id, _ = ownership
+    if identity.id == creator_id:
+        return
+    role = await member_repo.read_role(identity.id, course_id)
+    if role in {MemberRole.TEACHER, MemberRole.MODERATOR}:
+        return
+    member = await require_lesson_member(
+        uid=uid,
+        identity=identity,
+        lesson_repo=lesson_repo,
+        member_repo=member_repo,
+    )
+    await require_lesson_navigation(
+        lesson_id=uid,
+        member=member,
+        lesson_repo=lesson_repo,
+        course_version_repo=course_version_repo,
+        progress_repo=lesson_progress_repo,
+    )
+
+
+async def require_lesson_access(
+    uid: UUID,
+    member: RequireLessonMemberDep,
+    lesson_repo: LessonRepoDep,
+    course_version_repo: CourseVersionRepoDep,
+    lesson_progress_repo: LessonProgressRepoDep,
+) -> None:
+    await require_lesson_navigation(
+        lesson_id=uid,
+        member=member,
+        lesson_repo=lesson_repo,
+        course_version_repo=course_version_repo,
+        progress_repo=lesson_progress_repo,
+    )

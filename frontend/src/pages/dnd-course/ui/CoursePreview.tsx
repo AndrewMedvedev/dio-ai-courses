@@ -45,6 +45,7 @@ export function CoursePreview({ courseId }: { courseId: string }) {
   const openConfirm = useDndCourseStore((state) => state.openConfirm);
   const [data, setData] = useState<CourseStructure | null>(null);
   const [error, setError] = useState('');
+  const [inviteOnly, setInviteOnly] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [action, setAction] = useState('');
   const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
@@ -182,9 +183,8 @@ export function CoursePreview({ courseId }: { courseId: string }) {
         next === 'publish'
           ? await publishCourse(courseId)
           : await setCourseInviteOnly(courseId);
-      setStatus(
-        result?.status || (next === 'publish' ? 'published' : 'invite_only'),
-      );
+      if (next === 'publish') setStatus(result.status || 'published');
+      else setInviteOnly(true);
       toast(
         'success',
         next === 'publish'
@@ -290,7 +290,9 @@ export function CoursePreview({ courseId }: { courseId: string }) {
                 {action === 'publish' ? 'Публикуем…' : 'Опубликовать'}
               </button>
             ) : null}
-            {status !== 'invite_only' && status !== 'archived' ? (
+            {!inviteOnly &&
+            status !== 'invite_only' &&
+            status !== 'archived' ? (
               <button
                 type="button"
                 className="dnd-btn dnd-btn--ghost tw:text-[0.875rem] tw:leading-[1.45] tw:inline-flex tw:items-center tw:justify-center tw:gap-[8px] tw:min-h-[38px] tw:p-[0_16px] tw:rounded-[10px] tw:border-solid tw:border-(--dnd-border) tw:text-(--dnd-text) tw:font-[650] tw:cursor-pointer tw:whitespace-nowrap tw:[border-width:1px] tw:[background:transparent] tw:disabled:cursor-not-allowed tw:[transition:background_0.15s,_border-color_0.15s,_transform_0.15s,_box-shadow_0.15s] tw:disabled:opacity-[0.55] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:leading-[inherit] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:tracking-[normal] tw:focus-visible:[outline:2px_solid_var(--dnd-focus)] tw:focus-visible:[outline-offset:2px] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&]:text-[0.875rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&]:text-[0.875rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[&&&&]:text-[0.875rem] tw:[&:where(p,li,h1,h2,h3,h4,button,input,textarea,select,small,dt,dd,label,legend)]:[font-family:inherit] tw:[&:hover:not(:disabled)]:border-(--dnd-border-strong) tw:[&:hover:not(:disabled)]:[background:var(--dnd-panel-2)] tw:[&:active:not(:disabled)]:[transform:translateY(1px)]"

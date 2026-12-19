@@ -15,24 +15,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import session_factory
 from src.courses.ai.generation.lesson import LessonAgentState
-from src.courses.ai.prompts.few_shots import MODULE_STRUCTURE_FEW_SHOT
-from src.courses.ai.prompts.generation.structure import MODULE_STRUCTURE_PROMPT
+from src.courses.ai.prompts.generation.structure import (
+    MODULE_STRUCTURE_PROMPT,
+    MODULE_STRUCTURE_REQUEST,
+)
 from src.courses.ai.prompts.models import ModuleStructure
 from src.courses.ai.schemas.contexts import Context
+from src.courses.ai.serialization import typed_node
 from src.courses.application.catalog.repos import (
     ModuleRepository,
 )
-from src.courses.application.generation.contracts import (
-    LessonDict,
-    ModuleDict,
-    ModuleStructureDict,
-)
-from src.courses.application.generation.mapping import (
-    dict_to_module,
-    model_to_typed_dict,
-    module_to_dict,
-)
 from src.courses.domain.catalog.entities import (
+    Lesson,
     Module,
 )
 from src.courses.domain.catalog.ranking import (
@@ -40,6 +34,7 @@ from src.courses.domain.catalog.ranking import (
 )
 from src.courses.infra.services import course_client
 from src.llm_service import LLMTextService
+from src.llm_service.output import ToolOutputStrategy
 
 from ..helper import invoke_or_resume
 
@@ -54,8 +49,8 @@ class ModuleAgentState(TypedDict):
     learning_objectives: list[str]  # Цели обучения курса
     rank: str
     module_description: str  # Описание модуля из структуры курса
-    module_structure: NotRequired[ModuleStructureDict]  # Структура/сценарий модуля
-    module: NotRequired[ModuleDict]  # Сгенерированный модуль
+    module_structure: NotRequired[ModuleStructure]  # Структура/сценарий модуля
+    module: NotRequired[Module]  # Сгенерированный модуль
 
 
 class ModuleAgent:
@@ -70,88 +65,54 @@ class ModuleAgent:
     ):
         self._module_repo = module_repo
         self._lesson_agent = lesson_agent
+        # self.semaphore = Semaphore(1)
         self.semaphore = Semaphore(max_parallel)
 
     async def plan_module_structure(
         self,
         state: ModuleAgentState,
-    ) -> dict[str, ModuleStructureDict | ModuleDict]:
+    ) -> dict[str, ModuleStructure | Module]:
         """Планирование структуры модуля"""
 
         module_structure_planner = LLMTextService(
             client=course_client,
             system_prompt=MODULE_STRUCTURE_PROMPT,
+            output_strategy=ToolOutputStrategy(ModuleStructure),
         )
-        prompt_template = f"""\
-        Спроектируй структуру текущего учебного модуля.
-
-        ## Контекст курса
-
-        Целевая аудитория:
-        {state["audience_description"]}
-
-        Конечные цели обучения курса:
-        {state["learning_objectives"]}
-
-        ## Текущий модуль
-
-        ВАЖНО:
-        порядковый номер места модуля не используется в образовательной траектории.
-
-        Не добавляй номер в title.
-        Не используй названия вида "Модуль 1. ...".
-
-        Описание и требования к содержанию модуля:
-        {state["module_description"]}
-
-        ## Задача
-
-        Определи структуру модуля так, чтобы он:
-        - соответствовал уровню целевой аудитории;
-        - выполнял свою роль в общей программе;
-        - достигал заявленных образовательных результатов;
-        - состоял из последовательных уроков;
-        - не требовал знаний, которые появятся только позже;
-        - не дублировал материал соседних этапов;
-        - содержал минимально достаточное количество уроков.
-
-        Каждый урок должен представлять отдельный логический шаг
-        в освоении материала.
-
-        Верни результат строго по переданной JSON Schema.
-        """
+        prompt_template = MODULE_STRUCTURE_REQUEST.format(
+            audience=state["audience_description"],
+            objectives=", ".join(state["learning_objectives"]),
+            description=state["module_description"],
+        )
         logger.info(
             "Planning module structure by description: '%s ...'",
             state["module_description"][:100],
         )
         result = await module_structure_planner.invoke(
-            messages=[
-                *MODULE_STRUCTURE_FEW_SHOT,
-                {"role": "user", "content": prompt_template},
-            ],
-            schema=ModuleStructure,
+            messages=[{"role": "user", "content": prompt_template}],
         )
 
-        module_structure = ModuleStructure.model_validate(result.output)
         logger.info(
             "Module structure is done, start filling `title`, `description`, `learning_objectives`"
         )
+        if result.output is None:
+            raise ValueError
         module = Module(
-            course_id=state["generation_context"].course_id,
-            title=module_structure.title,
-            description=module_structure.description,
-            learning_objectives=module_structure.learning_objectives,
+            course_version_id=state["generation_context"].course_version_id,
+            title=result.output.title,
+            description=result.output.description,
+            learning_objectives=result.output.learning_objectives,
             rank=state["rank"],
         )
         return {
-            "module_structure": model_to_typed_dict(module_structure),
-            "module": module_to_dict(module),
+            "module_structure": result.output,
+            "module": module,
         }
 
     async def save_module(self, state: ModuleAgentState) -> None:
         """Сохраняет модуль, чтобы результат был доступен после завершения операции."""
 
-        module = dict_to_module(state["module"])  # type: ignore
+        module = state["module"]  # type: ignore
         async with session_factory() as session:
             try:
                 repo = self._module_repo(session)
@@ -171,9 +132,9 @@ class ModuleAgent:
         module_id: UUID,
         audience_description: str,
         learning_objectives: list[str],
-    ) -> LessonDict:
+    ) -> Lesson:
         lesson_thread_id = (
-            f"course:{generation_context.course_id}:module:{module_id}:lesson:{rank}"
+            f"course:{generation_context.course_version_id}:module:{module_id}:lesson:{rank}"
         )
 
         async with self.semaphore:
@@ -199,12 +160,12 @@ class ModuleAgent:
     async def generate_lessons(
         self,
         state: ModuleAgentState,
-    ) -> dict[str, ModuleDict]:
+    ) -> dict[str, Module]:
         """Генерация уроков по структуре модуля"""
 
         module_structure, module = state["module_structure"], state["module"]  # type: ignore
         start_time = time.monotonic()
-        total_lessons = len(module_structure["lessons_descriptions"])
+        total_lessons = len(module_structure.lessons_descriptions)
         ranks = generate_ranks(total_lessons)
         logger.info("Start generate %s lessons ...", total_lessons)
         async with TaskGroup() as tg:
@@ -214,21 +175,21 @@ class ModuleAgent:
                         rank=rank,
                         lesson_description=description,
                         generation_context=state["generation_context"],
-                        module_id=module["id"],
+                        module_id=module.id,
                         audience_description=state["audience_description"],
-                        learning_objectives=module_structure["learning_objectives"],
+                        learning_objectives=module_structure.learning_objectives,
                     )
                 )
                 for description, rank in zip(
-                    module_structure["lessons_descriptions"], ranks, strict=True
+                    module_structure.lessons_descriptions, ranks, strict=True
                 )
             ]
 
         lessons = sorted(
             (task.result() for task in tasks),
-            key=lambda lesson: lesson["rank"],
+            key=lambda lesson: lesson.rank,
         )
-        module["lessons"].extend(lessons)
+        module.extend_lessons(lessons)
 
         logger.info(
             "Successfully generated %s lessons, spent time %s seconds",
@@ -244,9 +205,18 @@ def build_module_graph(
 ) -> CompiledStateGraph[ModuleAgentState]:
     graph = StateGraph(ModuleAgentState)
 
-    graph.add_node("plan_module_structure", agent.plan_module_structure)
-    graph.add_node("save_module", agent.save_module)
-    graph.add_node("generate_lessons", agent.generate_lessons)
+    graph.add_node(
+        "plan_module_structure",
+        typed_node(ModuleAgentState, agent.plan_module_structure),
+    )
+    graph.add_node(
+        "save_module",
+        typed_node(ModuleAgentState, agent.save_module),
+    )
+    graph.add_node(
+        "generate_lessons",
+        typed_node(ModuleAgentState, agent.generate_lessons),
+    )
 
     graph.add_edge(START, "plan_module_structure")
     graph.add_edge("plan_module_structure", "save_module")

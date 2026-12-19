@@ -1,3 +1,5 @@
+import base64
+import hashlib
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -20,13 +22,18 @@ from .dtos import (
 from .repos import Storage, StoredObjectRepository, UploadSessionRepository
 
 
-def validate_uploaded_object(upload: UploadSession, obj_meta: ObjectMeta) -> None:
+def validate_uploaded_object(
+    upload: UploadSession,
+    obj_meta: ObjectMeta,
+    actual_checksum: str | None = None,
+) -> None:
     """Проверяет фактические данные с заявленными."""
 
     if upload.size_bytes != obj_meta.size:
         raise BadRequestError("The stated size does not match the actual size.")
 
-    if upload.sha256 != obj_meta.checksum:
+    checksum = obj_meta.checksum or actual_checksum
+    if checksum is None or upload.sha256 != checksum:
         raise BadRequestError("The declared hash does not match the actual hash.")
 
 
@@ -92,13 +99,19 @@ class AttachmentService:
             )
         )
 
+        checksum_header = base64.b64encode(bytes.fromhex(request.sha256)).decode("ascii")
         url = await self.storage.create_upload_url(
             storage_key=storage_key,
             content_type=request.content_type,
+            checksum=request.sha256,
             expires_in=PRESIGNED_URL_EXPIRES_IN,
         )
         await self.session.commit()
-        info = UploadInfo(url=url, expires_in=PRESIGNED_URL_EXPIRES_IN)  # pyright: ignore[reportArgumentType]
+        info = UploadInfo(
+            url=url,  # pyright: ignore[reportArgumentType]
+            headers={"x-amz-checksum-sha256": checksum_header},
+            expires_in=PRESIGNED_URL_EXPIRES_IN,
+        )
         return UploadResponse(id=upload.id, upload=info)
 
     async def complete_upload(
@@ -114,7 +127,13 @@ class AttachmentService:
             return upload.object  # pyright: ignore[reportAttributeAccessIssue]
 
         obj_meta = await self.storage.get_metadata(upload.storage_key)
-        validate_uploaded_object(upload, obj_meta)
+        actual_checksum = None
+        if obj_meta.checksum is None:
+            digest = hashlib.sha256()
+            async for chunk in self.storage.download_stream(upload.storage_key):
+                digest.update(chunk)
+            actual_checksum = digest.hexdigest()
+        validate_uploaded_object(upload, obj_meta, actual_checksum)
 
         stored_object = await self.stored_object_repo.get_by_hash(sha256=upload.sha256)
         if stored_object is None:

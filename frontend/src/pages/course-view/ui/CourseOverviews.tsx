@@ -1,3 +1,4 @@
+import { primaryActionClass } from '@/shared/ui/form-controls';
 import type { ReactNode, Ref } from 'react';
 import {
   formatCourseLevel,
@@ -17,8 +18,6 @@ const headingClass =
   'tw:m-0 tw:wrap-anywhere tw:text-(--heading) tw:[font-family:Inter,sans-serif]';
 const eyebrowClass =
   'tw:m-0 tw:mb-[14px] tw:text-[12px] tw:font-bold tw:tracking-[0.12em] tw:uppercase tw:text-(--ink-accent)';
-const primaryActionClass =
-  'btn btn-solid tw:inline-flex tw:min-h-[46px] tw:max-w-full tw:cursor-pointer tw:items-center tw:justify-center tw:rounded-full tw:border tw:border-solid tw:border-(--cta) tw:bg-(--cta) tw:px-[20px] tw:py-[12px] tw:text-[0.96rem] tw:leading-[1.45] tw:font-bold tw:tracking-[0.01em] tw:text-(--text-solid) tw:no-underline tw:hover:opacity-85 tw:focus-visible:outline-2 tw:focus-visible:outline-offset-2 tw:focus-visible:outline-(--ink-accent) tw:disabled:cursor-wait tw:disabled:opacity-55';
 
 function Outcomes({
   title,
@@ -284,6 +283,7 @@ export function ModuleOverview({
   progress,
   onBack,
   onSelectModule,
+  lessonLocks,
   onSelectLesson,
 }: {
   course: LearningCourse;
@@ -291,6 +291,7 @@ export function ModuleOverview({
   progress: LessonProgress | null;
   onBack: () => void;
   onSelectModule: (id: string) => void;
+  lessonLocks?: ReadonlyMap<string, string>;
   onSelectLesson: (id: string) => void;
 }) {
   const moduleIndex = course.blocks.findIndex((item) => item.id === module.id);
@@ -344,6 +345,8 @@ export function ModuleOverview({
             {firstLesson && (
               <button
                 type="button"
+                disabled={lessonLocks?.has(firstLesson.id)}
+                title={lessonLocks?.get(firstLesson.id)}
                 onClick={() => onSelectLesson(firstLesson.id)}
                 className={`${primaryActionClass} tw:mt-[20px]`}
               >
@@ -359,6 +362,7 @@ export function ModuleOverview({
           columns
         />
         <LessonList
+          lessonLocks={lessonLocks}
           presentation="overview"
           lessons={module.lessons}
           onSelectLesson={onSelectLesson}
@@ -383,5 +387,3 @@ export function ModuleOverview({
     </div>
   );
 }
-
-export { primaryActionClass };

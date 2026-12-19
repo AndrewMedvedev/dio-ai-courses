@@ -17,6 +17,7 @@ export {
   ensureModuleProgress,
   getCourseProgress,
   getLessonProgress,
+  requiredParts,
   getLessonProgressStatus,
   getLessonsProgress,
   getModuleProgressSummary,

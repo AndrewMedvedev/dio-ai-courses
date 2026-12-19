@@ -287,6 +287,9 @@ class Invitation(Entity):
     used_at: datetime | None = None
     is_used: bool = False
 
+    def delete(self, at: datetime) -> None:
+        self.deleted_at = at
+
     @property
     def is_valid(self) -> bool:
         return not self.is_used and self.expires_at > current_datetime()

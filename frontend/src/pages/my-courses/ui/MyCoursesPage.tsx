@@ -1,5 +1,10 @@
+import { secondaryActionClass } from '@/shared/ui/form-controls';
 import { useEffect, useState } from 'react';
-import { fetchMyCoursesPage, type LearningCourse } from '@/entities/course';
+import {
+  getMyCourses,
+  fetchMyCoursesPage,
+  type LearningCourse,
+} from '@/entities/course';
 import { CourseCatalog } from '@/widgets/course-catalog';
 import { useTrainingStore } from '@/features/create-course-chat';
 import { useSessionStore } from '@/entities/session';
@@ -23,6 +28,7 @@ export function MyCoursesPage({
   const owner = useSessionStore((state) => String(state.user?.id || ''));
   const trainingCourse = useTrainingStore((state) => state.courses[owner]);
   const [search, setSearch] = useSearchParams();
+  const created = canCreateCourse && search.get('view') !== 'learning';
   const page = Math.max(1, Math.floor(Number(search.get('page')) || 1));
   const setPage = (value: number) =>
     setSearch((current) => {
@@ -41,10 +47,11 @@ export function MyCoursesPage({
     const controller = new AbortController();
     setIsLoading(true);
     setError('');
-    void fetchMyCoursesPage(
-      { page, size: pageSize },
-      { signal: controller.signal },
-    )
+    const fetchPage = created ? fetchMyCoursesPage : getMyCourses;
+    setCourses([]);
+    setTotal(0);
+    setTotalPages(1);
+    void fetchPage({ page, size: pageSize }, { signal: controller.signal })
       .then((response) => {
         if (controller.signal.aborted) return;
         setCourses(response.items);
@@ -63,16 +70,48 @@ export function MyCoursesPage({
         if (!controller.signal.aborted) setIsLoading(false);
       });
     return () => controller.abort();
-  }, [page]);
+  }, [page, created, owner]);
 
   return (
     <CourseCatalog
       title="Мои курсы"
-      intro="Ваши курсы и сохранённый прогресс обучения."
-      emptyMessage="Здесь появятся курсы, которые вы создали или к которым присоединились."
+      intro={
+        created
+          ? 'Программы, которые вы создали.'
+          : 'Курсы, на которые вы записаны, и ваш прогресс.'
+      }
+      emptyMessage={
+        created
+          ? 'Вы пока не создали ни одного курса.'
+          : 'Здесь появятся курсы, на которые вы запишетесь.'
+      }
+      sections={
+        canCreateCourse && (
+          <div
+            role="group"
+            aria-label="Разделы моих курсов"
+            className="tw:mt-[20px] tw:flex tw:flex-wrap tw:gap-[10px]"
+          >
+            {(['created', 'learning'] as const).map((view) => (
+              <button
+                type="button"
+                key={view}
+                aria-pressed={created === (view === 'created')}
+                className={
+                  secondaryActionClass +
+                  ' tw:aria-pressed:bg-(--cta)! tw:aria-pressed:text-(--text-solid)!'
+                }
+                onClick={() => setSearch({ view })}
+              >
+                {view === 'created' ? 'Созданные мной' : 'Прохожу'}
+              </button>
+            ))}
+          </div>
+        )
+      }
       showCreateCta={false}
       coursesData={
-        trainingCourse && page === 1
+        trainingCourse && page === 1 && (!canCreateCourse || created)
           ? [
               {
                 id: 'training-example',

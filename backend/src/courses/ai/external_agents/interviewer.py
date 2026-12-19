@@ -13,7 +13,7 @@ from src.courses.ai.middlewares import (
 )
 from src.courses.ai.prompts.summarize import PROMPT_SUMMARIZE_CHAT
 from src.courses.ai.schemas.contexts import Context
-from src.courses.ai.tools import get_content, get_table_of_contents, get_titles
+from src.courses.ai.tools import get_outline, list_documents, read_sections, search_documents
 from src.courses.ai.tools.send_generation import State
 from src.courses.application.conversations.repos import (
     ChatRepository,
@@ -45,9 +45,10 @@ class InterviewerAgent:
             system_prompt=self._system_prompt,
             tools={
                 **self._tools,
-                "get_table_of_contents": get_table_of_contents,
-                "get_titles": get_titles,
-                "get_content": get_content,
+                "list_documents": list_documents,
+                "get_outline": get_outline,
+                "read_sections": read_sections,
+                "search_documents": search_documents,
             },
             middlewares=[
                 ChatCheckpointerMiddleware(repo=self._repo, session=self._session),
@@ -58,9 +59,10 @@ class InterviewerAgent:
                 ToolCallLimitMiddleware(
                     tool_limits={
                         **self._tool_limits,
-                        "get_table_of_contents": 3,
-                        "get_titles": 6,
-                        "get_content": 12,
+                        "list_documents": 2,
+                        "get_outline": 3,
+                        "read_sections": 3,
+                        "search_documents": 2,
                     }
                 ),
                 StopInterview(),

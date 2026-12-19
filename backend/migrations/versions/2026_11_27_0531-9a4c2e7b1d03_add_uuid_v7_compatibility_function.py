@@ -1,7 +1,7 @@
 """add uuid v7 compatibility function
 
 Revision ID: 9a4c2e7b1d03
-Revises: 61535f8caba7
+Revises:
 Create Date: 2026-11-27 05:31:27.000000
 
 """
@@ -12,7 +12,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "9a4c2e7b1d03"
-down_revision: str | Sequence[str] | None = "61535f8caba7"
+down_revision: str | Sequence[str] | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

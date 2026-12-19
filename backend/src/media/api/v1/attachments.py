@@ -61,7 +61,6 @@ async def get_presigned_download_url(
     stored_object_id: UUID,
     service: AttachmentServiceDep,
 ) -> PresignedDownloadResponse:
-    """Получает presigned download url, чтобы вызывающий код работал через единый интерфейс."""
     return await service.create_presigned_download_url(stored_object_id)
 
 

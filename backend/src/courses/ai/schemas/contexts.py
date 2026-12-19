@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from uuid import UUID
+from uuid import UUID, uuid7
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,7 +18,7 @@ class RuntimeContext(BaseModel):
 class CourseContext(BaseModel):
     """Контекст курса"""
 
-    course_id: UUID
+    course_version_id: UUID = Field(default_factory=uuid7)
     organization_id: UUID
 
 

@@ -1,3 +1,4 @@
+from ddf.application.exceptions import NotFoundError
 from faststream.rabbit import RabbitQueue
 
 from src.core.rabbit import events_exchange, router
@@ -14,7 +15,7 @@ from src.shared.dependencies.database import DBSession
     queue=RabbitQueue(
         "learning_progress_updated",
         durable=True,
-        routing_key="lesson.progress.updated.v1",
+        routing_key=LessonProgressUpdated.event_type,
     ),
     exchange=events_exchange,
 )
@@ -23,5 +24,12 @@ async def on_lesson_progress_updated(
     repo: LessonProgressRepoDep,
     session: DBSession,
 ) -> None:
-    await repo.update_from_event(event)
+    progress = await repo.read_with_lesson_and_member(event.lesson_id, event.member_id)
+    if progress is None:
+        raise NotFoundError(
+            f"Lesson progress not found: lesson_id={event.lesson_id}, member_id={event.member_id}"
+        )
+
+    progress.mark_assessment(**event.progress)
+    await repo.update(progress)
     await session.commit()

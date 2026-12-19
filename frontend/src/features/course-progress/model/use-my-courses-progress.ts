@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  getCourseLearningStructure,
+  loadProgramModules,
+  getStudentProgram,
   type LearningCourse,
 } from '@/entities/course';
 import {
+  requiredParts,
   PROGRESS_STATUS,
   getCourseProgress,
   getLessonProgressStatus,
@@ -34,7 +36,11 @@ async function loadCourseSummary(
   signal: AbortSignal,
 ): Promise<MyCourseProgressSummary> {
   const [structure, courseProgress] = await Promise.all([
-    getCourseLearningStructure(courseId),
+    getStudentProgram(courseId).then((program) =>
+      program.blocks.some((b) => !b.lessons.length)
+        ? loadProgramModules(program)
+        : program,
+    ),
     getCourseProgress(courseId),
   ]);
   const lessonIds = collectLessonIds(structure);
@@ -54,7 +60,10 @@ async function loadCourseSummary(
   }
 
   const progressById = await getLessonsProgress(lessonIds, { signal });
-  const records = lessonIds.map((lessonId) => progressById[lessonId]);
+  const parts = requiredParts(structure);
+  const records = lessonIds.map((id) =>
+    progressById[id] ? { ...progressById[id], requiredParts: parts } : null,
+  );
   const completedLessons = records.filter(
     (record) => getLessonProgressStatus(record) === PROGRESS_STATUS.COMPLETED,
   ).length;

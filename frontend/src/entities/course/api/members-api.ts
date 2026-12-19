@@ -37,10 +37,18 @@ function normalizePaginatedCourses(
   data: RawApiRecord | null | undefined,
   { page = 1, size = 10 }: PageParams = {},
 ): CoursesPage {
+  data = { ...data, ...asRecord(data?.meta) };
   const rawItems = Array.isArray(data)
     ? data
     : data?.items || data?.courses || data?.results || [];
-  const items = asRecords(rawItems).map(mapCourseFromApi);
+  const items = asRecords(rawItems).map((item) => {
+    const courseId = item.courseId ?? item.course_id;
+    return mapCourseFromApi(
+      courseId
+        ? { ...item, id: courseId, versionId: item.versionId ?? item.id }
+        : item,
+    );
+  });
   const total =
     Number(data?.total) || Number(data?.total_items) || items.length;
   const pages =

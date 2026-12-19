@@ -1,6 +1,13 @@
-from .basic_info import BasicInfoProtocol
+from .basic import BasicCourseRepository
 from .course import CourseRepository
 from .lesson import LessonRepository
 from .module import ModuleRepository
+from .version import CourseVersionRepository
 
-__all__ = ("BasicInfoProtocol", "CourseRepository", "LessonRepository", "ModuleRepository")
+__all__ = (
+    "BasicCourseRepository",
+    "CourseRepository",
+    "CourseVersionRepository",
+    "LessonRepository",
+    "ModuleRepository",
+)

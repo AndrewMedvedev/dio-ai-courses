@@ -4,14 +4,25 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel
 
 from src.core.database import session_factory
-from src.courses.ai.schemas.contexts import Context, GenerationContext, RuntimeContext
+from src.courses.ai.prompts.tools import (
+    SEND_COURSE_FOR_GENERATION_DESCRIPTION,
+    SEND_LESSON_FOR_GENERATION_DESCRIPTION,
+    SEND_MODULE_FOR_GENERATION_DESCRIPTION,
+)
+from src.courses.ai.schemas.contexts import (
+    Context,
+    GenerationContext,
+    RuntimeContext,
+)
 from src.courses.domain.generation.entities import (
     GenerationSession,
 )
 from src.courses.domain.generation.enums import (
     GenerationStatus,
 )
-from src.courses.infra.database.repos.generation_session import SqlGenerationSessionRepository
+from src.courses.infra.generation.database.repos.generation_session import (
+    SqlGenerationSessionRepository,
+)
 from src.llm_service import Runtime, tool
 
 logger = logging.getLogger(__name__)
@@ -24,25 +35,19 @@ class State(RuntimeContext):
 
 @tool(
     name="send_course_for_generation",
-    description=(
-        "Отправляет курс на генерацию после завершения интервью. Вызывай инструмент "
-        "ровно один раз, только когда собраны требования к теме, целевой аудитории, "
-        "уровню сложности, целям обучения и содержанию курса. Передай в prompt "
-        "полное и непротиворечивое техническое задание на русском языке. После "
-        "успешного вызова не вызывай другие инструменты и заверши диалог."
-    ),
+    description=SEND_COURSE_FOR_GENERATION_DESCRIPTION,
 )
 async def send_course_for_generation(
     prompt: str,
-    runtime: Runtime[Context, State],
+    runtime: Runtime[GenerationContext, State],
 ) -> str:
     context = Context(
         user_id=runtime.context.user_id,
-        course_id=runtime.context.course_id,
+        course_version_id=runtime.context.course_version_id,
         organization_id=runtime.context.organization_id,
         prompt=prompt,
     )
-    from src.courses.infra.tasks import generate_course  # noqa: PLC0415
+    from src.courses.infra.catalog.tasks import generate_course  # noqa: PLC0415
 
     task_id = f"course-generation:{uuid4()}"
     async with session_factory() as session:
@@ -79,19 +84,13 @@ class GenerationInput(BaseModel):
 
 @tool(
     name="send_module_for_generation",
-    description=(
-        "Отправляет модуль курса на генерацию после завершения интервью. Вызывай "
-        "инструмент ровно один раз, когда определены целевая аудитория, цели обучения "
-        "и подробное описание модуля. "
-        "Все текстовые поля заполняй на русском "
-        "языке. После успешного вызова не вызывай другие инструменты и заверши диалог."
-    ),
+    description=SEND_MODULE_FOR_GENERATION_DESCRIPTION,
 )
 async def send_module_for_generation(
     structure: GenerationInput,
     runtime: Runtime[GenerationContext, State],
 ) -> str:
-    from src.courses.infra.tasks import generate_module  # noqa: PLC0415
+    from src.courses.infra.catalog.tasks import generate_module  # noqa: PLC0415
 
     task_id = f"module-generation:{uuid4()}"
     async with session_factory() as session:
@@ -131,20 +130,13 @@ async def send_module_for_generation(
 
 @tool(
     name="send_lesson_for_generation",
-    description=(
-        "Отправляет урок на генерацию после завершения интервью. Вызывай инструмент "
-        "ровно один раз, когда определены целевая аудитория, цели обучения и подробное "
-        "описание урока. "
-        "Все текстовые поля заполняй "
-        "на русском языке. После успешного вызова не вызывай другие инструменты и "
-        "заверши диалог."
-    ),
+    description=SEND_LESSON_FOR_GENERATION_DESCRIPTION,
 )
 async def send_lesson_for_generation(
     structure: GenerationInput,
     runtime: Runtime[GenerationContext, State],
 ) -> str:
-    from src.courses.infra.tasks import generate_lesson  # noqa: PLC0415
+    from src.courses.infra.catalog.tasks import generate_lesson  # noqa: PLC0415
 
     task_id = f"lesson-generation:{uuid4()}"
     async with session_factory() as session:

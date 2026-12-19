@@ -105,6 +105,7 @@ export function CreatorChatView() {
   );
   const appendAgentMessage = useAgentStore((state) => state.appendMessage);
   const sendAgentMessage = useAgentStore((state) => state.sendMessage);
+
   const clearConversation = useAgentStore((state) => state.clearConversation);
   const cancelRequest = useAgentStore((state) => state.cancelRequest);
   const setConversationChatId = useAgentStore((state) => state.setChatId);
@@ -926,6 +927,10 @@ export function CreatorChatView() {
                   {fileUploadError}
                 </ChatNotice>
               ) : null}
+              <p className="tw:mx-[16px] tw:text-[13px] tw:text-(--muted)">
+                Доступ и правила заданий можно настроить в редакторе после
+                генерации курса.
+              </p>
               <ChatComposer
                 className="creator-chat-composer tw:max-480:px-[6px] tw:[&_.ai-chat-input]:text-[16px]"
                 showSendLabel

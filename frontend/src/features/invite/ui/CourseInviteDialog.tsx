@@ -98,7 +98,7 @@ export function CourseInviteDialog({
   const [tab, setTab] = useState<'invite' | 'members'>('invite');
   const emails = useEmailRows();
   const { draft, rows, reset: resetEmails, sendAll } = emails;
-  const [role, setRole] = useState<CourseMemberRole>('student');
+  const [role, setRole] = useState<CourseMemberRole>('member');
   const [isSending, setIsSending] = useState(false);
   const [members, setMembers] = useState<ListState>({
     items: [],
@@ -234,7 +234,7 @@ export function CourseInviteDialog({
     setConfirmRevokeId('');
     setRevokeError('');
     resetEmails();
-    setRole('student');
+    setRole('member');
     setMembers({
       items: [],
       page: 0,

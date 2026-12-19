@@ -35,35 +35,41 @@ class ContentType(StrEnum):
 
     TEXT = auto()  # Текстовый контент / лекция
     IMAGE = auto()  # Изображение
-    PROGRAM_CODE = auto()  # Пример кода
-    MERMAID = auto()  # Mermaid диаграмма
-    QUIZ = auto()  # Вопросы для самопроверки
-    MATH_FORMULA = auto()  # Математическая, физическая, логическая формула
-    CHEMICAL_FORMULA = auto()  # Химическая формула
-    MUSICAL_NOTATION = auto()  # Нотная запись
-
-
-class ExtendedContentType(StrEnum):
-    TEXT = auto()  # Текстовый контент / лекция
     VIDEO = auto()  # Видео блок
-    IMAGE = auto()  # Изображение
     PROGRAM_CODE = auto()  # Пример кода
     MERMAID = auto()  # Mermaid диаграмма
     QUIZ = auto()  # Вопросы для самопроверки
     MATH_FORMULA = auto()  # Математическая, физическая, логическая формула
     CHEMICAL_FORMULA = auto()  # Химическая формула
     MUSICAL_NOTATION = auto()  # Нотная запись
-
 
 
 class CourseStatus(StrEnum):
-    """Статусы жизненного цикла курса."""
+    """Legacy course states retained for explicit API/data migration mapping."""
 
     IN_GENERATION = auto()
     DRAFT = auto()
     INVITE_ONLY = auto()
     PUBLISHED = auto()
     ARCHIVED = auto()
+
+
+class CourseVersionStatus(StrEnum):
+    IN_GENERATION = auto()
+    DRAFT = auto()
+    PUBLISHED = auto()
+    ARCHIVED = auto()
+
+
+class CourseEnrollmentMode(StrEnum):
+    OPEN = auto()
+    INVITE_ONLY = auto()
+
+
+class CourseVisibility(StrEnum):
+    PUBLIC = auto()
+    PRIVATE = auto()
+    UNLISTED = auto()
 
 
 class DifficultyLevel(StrEnum):

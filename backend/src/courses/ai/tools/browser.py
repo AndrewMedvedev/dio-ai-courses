@@ -1,11 +1,14 @@
 from typing import Any
 
+import asyncio
 import logging
+from functools import partial
 
 from ddgs import DDGS
 from pydantic import BaseModel, Field
 
-from src.courses.infra.browser_automation import (
+from src.core.others import thread_executor
+from src.courses.infra.catalog.browser_automation import (
     get_page_text,
 )
 from src.llm_service import tool
@@ -40,4 +43,13 @@ class SearchInput(BaseModel):
     """,
 )
 async def web_search(schema: SearchInput) -> list[dict[str, Any]]:
-    return DDGS().text(schema.search_query, region="ru-ru", max_results=10)
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        thread_executor,
+        partial(
+            DDGS(timeout=30).text,
+            schema.search_query,
+            region="ru-ru",
+            max_results=10,
+        ),
+    )

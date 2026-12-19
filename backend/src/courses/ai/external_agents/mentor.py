@@ -1,6 +1,7 @@
 # pyright: reportOptionalMemberAccess=false, reportReturnType=false
 
 import logging
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -9,11 +10,14 @@ from src.courses.ai.middlewares import ChatCheckpointerMiddleware, Summarization
 from src.courses.ai.prompts.mentor import MENTOR_PROMPT
 from src.courses.ai.prompts.summarize import PROMPT_SUMMARIZE_CHAT
 from src.courses.ai.schemas.contexts import Context
-from src.courses.application.conversations.dtos import MentorChatDTO
+from src.courses.application.conversations.dtos import ChatDTO
 from src.courses.application.conversations.repos import (
     ChatRepository,
 )
+from src.courses.application.knowledge.repos import VectorRepository
 from src.courses.infra.services import course_client
+from src.iam.application.dtos import Identity
+from src.iam.domain.exceptions import PermissionDeniedError
 from src.llm_service import LLMTextService, Runtime
 
 logger = logging.getLogger(__name__)
@@ -24,14 +28,27 @@ class MentorAgent:
         self,
         repo: ChatRepository,
         session: AsyncSession,
+        course_id: UUID,
+        vector_repo: VectorRepository,
+        identity: Identity,
     ):
         self._repo = repo
         self._session = session
+        self._course_id = course_id
+        self._vector_repo = vector_repo
+        self._identity = identity
 
-    async def call_agent(self, chat: MentorChatDTO, context: Context) -> str:
-        """Выполняет действие `editor`, чтобы поддержать основной сценарий модуля."""
+    async def call_agent(self, chat: ChatDTO, context: Context) -> str:
+        if (context.user_id, context.organization_id) != (
+            self._identity.id,
+            self._identity.organization_id,
+        ):
+            raise PermissionDeniedError
+        found_data = await self._vector_repo.read(
+            query=str(chat.content), metadata_filters={"course_id": str(self._course_id)}
+        )
         messages = [
-            {"role": "user", "content": f"Теория \n{chat.content_blocks}"},
+            {"role": "user", "content": f"Найденная информация {found_data}"},
             {"role": "user", "content": chat.content},
         ]
 

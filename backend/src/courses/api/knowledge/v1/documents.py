@@ -3,11 +3,13 @@ from typing import Annotated
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
 
 from src.courses.api.dependencies.knowledge.document import create_document
 from src.courses.api.dependencies.repos import DocumentRepoDep
-from src.courses.infra.docs_processing import (
+from src.courses.application.knowledge.dtos import LibraryItem
+from src.courses.domain.knowledge.enums import DocumentPurpose
+from src.courses.infra.knowledge.documents import (
     convert_document_to_md_async,
     document_pipeline,
     read_upload_with_limit,
@@ -61,7 +63,7 @@ async def upload_document(
     identity: CurrentIdentity,
     file: Annotated[UploadFile, File()],
 ) -> dict[str, str]:
-    """Загружает document, чтобы сохранить пользовательский файл во внешнем хранилище."""
+    """Сохраняет структуру и текст пользовательского документа."""
     ext = Path(file.filename).suffix.lower()  # pyright: ignore[reportArgumentType]
     if ext not in ALLOWED_EXTENSIONS:
         raise HTTPException(
@@ -75,11 +77,25 @@ async def upload_document(
     if not content:
         raise HTTPException(status_code=400, detail="Файл пустой")
     docs = await document_pipeline(file=content, file_extension=ext)
-    await create_document(
+    root = await create_document(
         repo=repo,
         session=session,
         docs=docs,
         user_id=identity.id,
         file_name=file.filename,  # pyright: ignore[reportArgumentType]
     )
-    return {"message": "Файл загружен"}
+    return {
+        "message": "Файл загружен", "document_id": str(root.id),
+        "warning": root.warning or "",
+    }
+
+
+@router.get("", summary="Личная библиотека документов")
+async def library(
+    identity: CurrentIdentity, repo: DocumentRepoDep,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[LibraryItem]:
+    docs = await repo.get_catalog(identity.id, limit, offset)
+    return [LibraryItem(document_id=doc.id, title=doc.title, purpose=DocumentPurpose(doc.purpose),
+                            priority=doc.priority, is_required=doc.is_required) for doc in docs]

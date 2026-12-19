@@ -154,7 +154,18 @@ export async function getCourseLearningStructure(
   courseId?: string | null,
   refresh = false,
 ): Promise<LearningCourse> {
-  let course = await getCachedCourseBasicInfo(courseId, refresh);
+  return rememberCourse(
+    await loadProgramModules(
+      await getCachedCourseBasicInfo(courseId, refresh),
+      refresh,
+    ),
+  );
+}
+export async function loadProgramModules(
+  program: LearningCourse,
+  refresh = true,
+) {
+  let course = program;
   const moduleRefs = course.blocks || [];
   const modules = new Array<LearningBlock>(moduleRefs.length);
   let next = 0;
@@ -168,7 +179,7 @@ export async function getCourseLearningStructure(
     }),
   );
   for (const module of modules) course = replaceModule(course, module);
-  return rememberCourse(course);
+  return course;
 }
 
 export async function getModuleById(

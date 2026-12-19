@@ -1,4 +1,10 @@
 import {
+  readBasicVersion,
+  versionId,
+  latestVersion,
+  saveSettings,
+} from './versions';
+import {
   getModulePosition,
   getLessonPosition,
   findLessonParent,
@@ -29,7 +35,6 @@ import {
   extractCourseStatus,
   lessonBasicToLearningLesson,
   lessonChangesToPatch,
-  mapCourseFromApi,
   moduleBasicToLearningBlock,
   moduleChangesToPatch,
   courseChangesToPatch,
@@ -49,6 +54,19 @@ import type {
   RawApiRecord,
 } from '../model/types';
 
+const publicCards = new Map<string, LearningCourse>();
+export async function publicCourseCard(courseId: string) {
+  if (publicCards.has(courseId)) return publicCards.get(courseId)!;
+  let page = 1;
+  for (;;) {
+    const result = await fetchCoursesPage({ page, size: 100 });
+    const found = result.items.find((item) => item.id === courseId);
+    if (found) return found;
+    if (!result.has_next || !result.items.length)
+      throw new Error('Публичный курс не найден.');
+    page++;
+  }
+}
 export async function fetchCoursesPage(
   { page = 1, size = 20 }: PageParams = {},
   options: JsonRequestOptions = {},
@@ -59,7 +77,9 @@ export async function fetchCoursesPage(
     { page, size },
     { ...options, auth: false },
   );
-  return normalizePaginatedResponse(data, { page, size });
+  const result = normalizePaginatedResponse(data, { page, size });
+  for (const item of result.items) publicCards.set(item.id, item);
+  return result;
 }
 
 export async function fetchCourses(
@@ -94,12 +114,23 @@ export async function createCourse(
       title: data.title || 'Новый курс',
       description: data.description || '',
       difficulty: data.difficulty || 'beginner',
-      status: data.status || 'draft',
+      imageId: data.imageId,
+      learningObjectives: data.learningObjectives ?? data.learning_objectives,
       tags: Array.isArray(data.tags) ? data.tags : [],
     },
     options,
   );
-  return courseBasicToLearningCourse(response);
+  const course = asRecord(response.course),
+    version = asRecord(response.version);
+  if (!course.id || !version.id)
+    throw new Error('Сервер не вернул версию созданного курса.');
+  await saveSettings(toText(course.id), toText(version.id), data);
+  return courseBasicToLearningCourse({
+    ...course,
+    ...version,
+    id: course.id,
+    versionId: version.id,
+  });
 }
 
 export async function getCourseBasicInfo(
@@ -113,12 +144,46 @@ export async function getCourseBasicInfo(
     });
   }
 
+  const version = await latestVersion(courseId, options);
+  const data = await readBasicVersion(toText(version.id), options);
+  return courseBasicToLearningCourse({
+    ...version,
+    ...data,
+    id: courseId,
+    versionId: version.id,
+  });
+}
+
+export async function getStudentProgram(
+  courseId: string,
+  options: RequestInit = {},
+) {
   const data = await requestJson(
-    `/courses/${encodeURIComponent(courseId)}`,
+    '/courses/' + encodeURIComponent(courseId) + '/learning',
     options,
-    { auth: false },
   );
-  return courseBasicToLearningCourse(data);
+  const versionId = data.versionId ?? data.id;
+  if (
+    !versionId ||
+    (data.courseId && data.courseId !== courseId) ||
+    !Array.isArray(data.modules)
+  )
+    throw new Error('Не удалось получить закреплённую программу курса.');
+  return courseBasicToLearningCourse({ ...data, id: courseId, versionId });
+}
+
+export async function getPublishedProgram(
+  courseId: string,
+  version: string,
+  options: RequestInit = {},
+) {
+  const data = await readBasicVersion(version, options);
+  return courseBasicToLearningCourse({
+    ...data,
+    id: courseId,
+    versionId: version,
+    status: 'published',
+  });
 }
 
 export async function getCourse(
@@ -167,15 +232,19 @@ export async function updateCourse(
   changes: RawApiRecord,
 ): Promise<LearningCourse | null> {
   const patch = withoutEmptyValues(courseChangesToPatch(changes));
+  const version = await versionId(courseId);
+  await saveSettings(courseId, version, changes);
   if (!Object.keys(patch).length) return null;
   const data = await jsonRequest(
-    `/courses/${encodeURIComponent(courseId)}`,
-    'PUT',
+    '/versions/' + encodeURIComponent(version),
+    'PATCH',
     patch,
   );
-  return data?.modules
-    ? mapCourseFromApi(data)
-    : courseBasicToLearningCourse(data);
+  return courseBasicToLearningCourse({
+    ...data,
+    id: courseId,
+    versionId: version,
+  });
 }
 
 export async function createModule(
@@ -193,7 +262,7 @@ export async function createModule(
       data.learning_objectives || data.learningObjectives || [],
   };
   const response = await jsonRequest(
-    `/modules/${encodeURIComponent(courseId)}`,
+    `/modules/${encodeURIComponent(await versionId(courseId))}`,
     'POST',
     payload,
     options,
@@ -446,10 +515,7 @@ export async function fetchCourseStatus(
   courseId: string,
   options: RequestInit = {},
 ): Promise<CourseStatusResult> {
-  const data = await requestJson(`/courses/${encodeURIComponent(courseId)}`, {
-    method: 'GET',
-    ...(options || {}),
-  });
+  const data = await latestVersion(courseId, options);
   return { raw: data, status: extractCourseStatus(data) };
 }
 
@@ -460,7 +526,8 @@ export async function publishCourse(
 ): Promise<CourseStatusResult> {
   const course = await getCourseBasicInfo(courseId, options);
   for (const module of course.blocks || []) {
-    for (const lesson of module.lessons || []) {
+    const fullModule = await getModuleBasicInfo(module.id, options);
+    for (const lesson of fullModule.lessons || []) {
       const blocks = await getLessonTheory(lesson.id, options);
       for (const [index, block] of blocks.entries()) {
         const diagrams =
@@ -487,8 +554,8 @@ export async function publishCourse(
     }
   }
   const data = await requestJson(
-    `/courses/${encodeURIComponent(courseId)}/status`,
-    { method: 'PATCH', ...(options || {}) },
+    `/versions/${encodeURIComponent(toText(course.versionId))}/publish`,
+    { ...options, method: 'POST' },
   );
   return { raw: data, status: extractCourseStatus(data) || 'published' };
 }
@@ -497,9 +564,11 @@ export async function setCourseInviteOnly(
   courseId: string,
   options: RequestInit = {},
 ): Promise<CourseStatusResult> {
-  const data = await requestJson(
-    `/courses/${encodeURIComponent(courseId)}/invite-only`,
-    { method: 'POST', ...(options || {}) },
+  const data = await jsonRequest(
+    '/courses/' + encodeURIComponent(courseId) + '/settings',
+    'PATCH',
+    { enrollmentMode: 'invite_only' },
+    { ...options },
   );
   return { raw: data, status: extractCourseStatus(data) || 'invite_only' };
 }

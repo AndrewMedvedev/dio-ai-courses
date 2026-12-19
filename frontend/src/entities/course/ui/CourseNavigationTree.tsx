@@ -1,4 +1,6 @@
-﻿import { useEffect, useId, useRef, useState } from 'react';
+import { lessonPolicy } from '../model/lesson-policy';
+
+import { useEffect, useId, useRef, useState } from 'react';
 import { useUiLayoutStore, type LessonTab } from '@/shared/lib/ui-layout';
 import { themedScrollbarClass } from '@/shared/ui/themed-scrollbar';
 import { Chevron } from '@/shared/ui/chevron';
@@ -20,13 +22,19 @@ interface NavBlock extends NavItem {
 }
 
 export interface CourseNavigationTreeProps {
-  selectedCourse: { title?: string; blocks: NavBlock[] };
+  selectedCourse: {
+    title?: string;
+    blocks: NavBlock[];
+    assignmentSettings?: unknown;
+    assignment_settings?: unknown;
+  };
   selectedBlock: { id?: string | null };
   selectedLessonId?: string | null;
   selectedPracticeId?: string | null;
   completedLessons: Record<string, boolean | undefined>;
   completedPractices: Record<string, boolean | undefined>;
   openBlock: (blockId: string) => void;
+  lessonLocks?: ReadonlyMap<string, string>;
   openLesson: (lessonId: string) => void;
   openPractice: (practiceId: string) => void;
   mode?: string;
@@ -109,6 +117,7 @@ export function CourseNavigationTree({
   completedPractices,
   openBlock,
   openLesson,
+  lessonLocks,
   openPractice,
   mode = 'theory',
   onCollapse,
@@ -125,7 +134,14 @@ export function CourseNavigationTree({
   const setLessonTab = useUiLayoutStore((state) => state.setLessonActiveTab);
   const lessonTabKey = (id: string) =>
     lessonTabScope ? `${lessonTabScope}:${id}` : id;
-  const activeTab = useUiLayoutStore((state) =>
+  const currentLesson = lessonTabScope
+    ? selectedCourse.blocks
+        .flatMap((b) => b.lessons)
+        .find((l) => l.id === selectedLessonId)
+    : undefined;
+  const policy = lessonPolicy(selectedCourse, currentLesson);
+  const parts = PARTS.filter((p) => policy.allows(p.id));
+  const preferredTab = useUiLayoutStore((state) =>
     state.getLessonActiveTab(lessonTabKey(selectedLessonId || '')),
   );
   const isPractice = mode === 'practice';
@@ -142,6 +158,9 @@ export function CourseNavigationTree({
     (sum, block) => sum + (isPractice ? block.practice : block.lessons).length,
     0,
   );
+  const activeTab = parts.some((part) => part.id === preferredTab)
+    ? preferredTab
+    : 'theory';
   const completedItems = selectedCourse.blocks.reduce(
     (sum, block) =>
       sum +
@@ -204,7 +223,7 @@ export function CourseNavigationTree({
   return (
     <aside
       aria-label="Навигация по курсу"
-      className="course-nav-tree tw:sticky tw:top-[82px] tw:min-w-0 tw:overflow-hidden tw:rounded-[22px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:p-[6px] tw:max-760:static"
+      className="course-nav-tree tw:sticky tw:top-[82px] tw:min-w-0 tw:overflow-hidden tw:rounded-[22px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:p-[6px] tw:max-1100:static"
     >
       {onCollapse && (
         <div className="tw:px-[4px] tw:pt-[8px] tw:pb-[12px] tw:flex tw:items-center tw:justify-end tw:gap-[12px]">
@@ -319,6 +338,9 @@ export function CourseNavigationTree({
                   >
                     {items.map((item, index) => {
                       const selected = activeId === item.id;
+                      const lock = selected
+                        ? undefined
+                        : lessonLocks?.get(item.id);
                       const progress = lessonProgressById?.[item.id];
                       const done = isPractice
                         ? completedPractices[item.id]
@@ -337,14 +359,19 @@ export function CourseNavigationTree({
                           <button
                             type="button"
                             aria-label={`${index + 1}. ${item.title}`}
+                            disabled={!!lock}
+                            title={lock}
                             aria-current={selected ? 'page' : undefined}
-                            data-tip={`${item.title} — ${PROGRESS_STATUS_LABELS[status]}`}
+                            data-tip={
+                              lock ??
+                              `${item.title} — ${PROGRESS_STATUS_LABELS[status]}`
+                            }
                             onClick={() =>
                               isPractice
                                 ? openPractice(item.id)
                                 : openLesson(item.id)
                             }
-                            className={`${button} course-nav-item-btn ${selected ? `is-active ${active}` : 'tw:py-[8px]! tw:text-[14px]!'}`}
+                            className={`${button} course-nav-item-btn tw:disabled:opacity-60 tw:disabled:cursor-not-allowed ${selected ? `is-active ${active}` : 'tw:py-[8px]! tw:text-[14px]!'}`}
                           >
                             {selected && !compact && (
                               <span className="tw:mb-[8px] tw:block tw:text-[11px] tw:uppercase tw:text-(--muted)">
@@ -381,7 +408,7 @@ export function CourseNavigationTree({
                           </button>
                           {selected && !isPractice && !isMetrics && (
                             <div className="tw:mt-[8px] tw:ml-[4px] tw:grid tw:min-w-0 tw:gap-[6px] tw:border-0 tw:border-l tw:border-solid tw:border-(--line) tw:pl-[6px]">
-                              {PARTS.map((part) => {
+                              {parts.map((part) => {
                                 const partDone = Boolean(
                                   progress?.[part.field] ||
                                   (!hasProgress && done),

@@ -60,13 +60,15 @@ export async function logout(tokens: {
 }
 
 export async function fetchIdentity(): Promise<Identity> {
-  return requestJson<Identity>('/auth/identity');
+  return requestJson<Identity>('/auth/identity', {
+    signal: AbortSignal.timeout(15000),
+  });
 }
 
 export async function fetchCurrentUser(): Promise<SessionUser> {
   return requestJson<SessionUser>(
     '/users/me',
-    {},
+    { signal: AbortSignal.timeout(15000) },
     { clearOnUnauthorized: false },
   );
 }

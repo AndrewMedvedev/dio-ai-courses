@@ -1,9 +1,12 @@
+import { asRecord } from '@/shared/api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  getCourseLearningStructure,
+  loadProgramModules,
+  getStudentProgram,
   type LearningCourse,
 } from '@/entities/course';
 import {
+  requiredParts,
   PROGRESS_STATUS,
   ensureCourseProgress,
   ensureLessonProgress,
@@ -62,6 +65,8 @@ export function useCourseProgress(
   { enabled = true }: { enabled?: boolean } = {},
 ) {
   const [state, setState] = useState<CourseProgressState>(EMPTY_STATE);
+  const requirements = useRef(requiredParts(null));
+  const canSync = useRef(false);
   const activeCourseIdRef = useRef<string | null>(null);
   const lessonIdsRef = useRef<string[]>([]);
   const lessonProgressRef = useRef<LessonProgressById>({});
@@ -76,6 +81,8 @@ export function useCourseProgress(
 
   const setLessonProgress = useCallback(
     (lessonId: string, progress: LessonProgress | null) => {
+      if (progress)
+        progress = { ...progress, requiredParts: requirements.current };
       lessonProgressRef.current = {
         ...lessonProgressRef.current,
         [lessonId]: progress,
@@ -94,12 +101,9 @@ export function useCourseProgress(
   const syncPercent = useCallback(
     async (targetCourseId: string) => {
       const total = lessonIdsRef.current.length;
-      if (!total) return;
+      if (!total || !canSync.current) return;
       try {
-        const courseProgress = await syncCourseProgressPercent(
-          targetCourseId,
-          total,
-        );
+        const courseProgress = await syncCourseProgressPercent(targetCourseId);
         if (isActive(targetCourseId) && courseProgress) {
           setState((current) => ({ ...current, courseProgress }));
         }
@@ -112,6 +116,7 @@ export function useCourseProgress(
 
   useEffect(() => {
     activeCourseIdRef.current = enabled && courseId ? courseId : null;
+    canSync.current = false;
     lessonIdsRef.current = [];
     lessonProgressRef.current = {};
     initialProgressLoadRef.current = null;
@@ -131,7 +136,11 @@ export function useCourseProgress(
     async function load() {
       try {
         const [structure, courseProgress] = await Promise.all([
-          getCourseLearningStructure(targetCourseId),
+          getStudentProgram(targetCourseId).then((program) =>
+            program.blocks.some((b) => !b.lessons.length)
+              ? loadProgramModules(program)
+              : program,
+          ),
           ensureCourseProgress(targetCourseId),
         ]);
         const lessonIds = collectLessonIds(structure);
@@ -140,6 +149,22 @@ export function useCourseProgress(
         });
         if (controller.signal.aborted || !isActive(targetCourseId)) return;
 
+        requirements.current = requiredParts(structure);
+        const settings = asRecord(
+          structure.courseSettings ?? structure.course_settings,
+        );
+        canSync.current =
+          (settings.completionPolicy ??
+            settings.completion_policy ??
+            'all_lessons') === 'all_lessons';
+        for (const id of lessonIds) {
+          const p = lessonProgressById[id];
+          if (p)
+            lessonProgressById[id] = {
+              ...p,
+              requiredParts: requirements.current,
+            };
+        }
         lessonIdsRef.current = lessonIds;
         lessonProgressRef.current = {
           ...lessonProgressById,
@@ -223,7 +248,10 @@ export function useCourseProgress(
         const progress = await markLessonTheoryCompleted(lessonId);
         if (!isActive(targetCourseId) || !progress) return;
         setLessonProgress(lessonId, progress);
-        if (getLessonProgressStatus(progress) === PROGRESS_STATUS.COMPLETED) {
+        if (
+          getLessonProgressStatus(lessonProgressRef.current[lessonId]) ===
+          PROGRESS_STATUS.COMPLETED
+        ) {
           void syncPercent(targetCourseId);
         }
       } catch {

@@ -52,3 +52,10 @@ export const API_BASE = '/api/v1';
 export function readStoredSession() {
   return { accessToken: null };
 }
+
+export const attachmentsApi = {
+  uploadAttachment: (_file: File, _owner: string, id: string) =>
+    Promise.resolve({
+      id: 'stored-' + id,
+    }),
+};

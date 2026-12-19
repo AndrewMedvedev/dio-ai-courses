@@ -151,7 +151,6 @@ class LLMRouter:
             response=result,
             input_messages=schema.messages,
             text_format=schema.text,
-            final_tool_name=schema.final_tool_name,
         )
 
 
@@ -178,7 +177,8 @@ class LLMTextRouter(LLMRouter):
     ) -> LLMTextResponse:
         models = (
             await self._wrapper(
-                func=self._ai_model_repos.read_fields, params=OffsetPagination(size=PAGINATION_SIZE)
+                func=self._ai_model_repos.read_fields,
+                params=OffsetPagination(size=PAGINATION_SIZE),
             )
         ).items
         if model is None:
@@ -208,6 +208,10 @@ class LLMTextRouter(LLMRouter):
             model=selected_model[0],
             schema=schema,
         )
+        # return await self._invoke(
+        #     model="qwen/qwen4-35b-a3b",
+        #     schema=schema,
+        # )
 
 
 class LLMImageRouter(LLMRouter):

@@ -32,8 +32,5 @@ class UserPreferenceOrm(Base, EntityMixin):
     muted_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        UniqueConstraint(
-            "user_id", "notification_type", name="uq_user_notification_type"
-        ),
+        UniqueConstraint("user_id", "notification_type", name="uq_user_notification_type"),
     )
-

@@ -8,7 +8,7 @@ from ddf.domain.models import AggregateRoot, Entity
 @dataclass(kw_only=True, slots=True)
 class LessonTheorySession(AggregateRoot):
     lesson_id: UUID
-    user_id: UUID
+    member_id: UUID
     completed_at: datetime | None = None
     active_time_seconds: int = 0
     max_scroll_depth_percent: int = 0
@@ -17,8 +17,8 @@ class LessonTheorySession(AggregateRoot):
         self,
         *,
         completed_at: datetime | None = None,
-        active_time_seconds: int | None,
-        max_scroll_depth_percent: int | None,
+        active_time_seconds: int | None = None,
+        max_scroll_depth_percent: int | None = None,
     ) -> None:
         if completed_at is not None:
             self.completed_at = completed_at
@@ -34,7 +34,7 @@ class LessonTheorySession(AggregateRoot):
 class CourseProgress(Entity):
     """Хранит факт и момент завершения курса конкретным пользователем."""
 
-    user_id: UUID
+    member_id: UUID
     course_id: UUID
     progress_percent: float
 
@@ -48,6 +48,18 @@ class LessonProgress(Entity):
     theory_completed_at: datetime | None = None
     practice_completed_at: datetime | None = None
     test_completed_at: datetime | None = None
+
+    def mark_assessment(
+        self,
+        *,
+        test_completed_at: datetime | None = None,
+        practice_completed_at: datetime | None = None,
+    ) -> None:
+        if test_completed_at is not None:
+            self.test_completed_at = test_completed_at
+
+        if practice_completed_at is not None:
+            self.practice_completed_at = practice_completed_at
 
 
 @dataclass(kw_only=True, slots=True)

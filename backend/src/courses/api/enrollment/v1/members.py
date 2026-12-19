@@ -6,14 +6,21 @@ from uuid import UUID
 from ddf.application.dtos import CursorPagination, OffsetPagination, Page
 from fastapi import APIRouter, Depends, Query, status
 
-from src.courses.api.dependencies.access import course_access
-from src.courses.api.dependencies.enrollment.member import sign_course
-from src.courses.api.dependencies.repos import CourseRepoDep, MemberRepoDep, get_course_repo
-from src.courses.application.catalog.dtos import CourseResponse
+from src.courses.api.dependencies.access import check_access
+from src.courses.api.dependencies.enrollment.member import (
+    GetMemberPermsDep,
+    SignCourseDep,
+)
+from src.courses.api.dependencies.repos import (
+    CourseRepoDep,
+    MemberRepoDep,
+    get_course_repo,
+)
+from src.courses.application.catalog.dtos.basic import CourseVersionBasicInfoDTO
 from src.courses.application.enrollment.dtos.member import MemberResponse
-from src.courses.domain.permissions.courses import UPDATE
+from src.courses.domain.permissions.courses import READ, UPDATE
 from src.iam.dependencies.identity import CurrentIdentity
-from src.shared.dependencies import DBSession
+from src.iam.domain.vo import PermissionGrant
 
 logger = logging.getLogger(__name__)
 
@@ -21,53 +28,57 @@ router = APIRouter(prefix="/members", tags=["Members"])
 
 
 @router.post(
-    "/{course_id}/enroll",
+    "/{course_id}/enroll",  # noqa: FAST003
     summary="Записаться на курс",
     description="Записывает текущего пользователя на указанный курс.",
     status_code=status.HTTP_201_CREATED,
 )
-async def sign_up(
-    member_repo: MemberRepoDep,
-    course_repo: CourseRepoDep,
-    session: DBSession,
-    identity: CurrentIdentity,
-    course_id: UUID,
-) -> MemberResponse:
-    return await sign_course(
-        member_repo=member_repo,
-        course_repo=course_repo,
-        session=session,
-        user_id=identity.id,
-        course_id=course_id,
-    )
+async def sign_up(member: SignCourseDep) -> MemberResponse:
+    return member
 
 
 @router.get(
     "",
     summary="Получить мои курсы",
-    description="Возвращает постраничный список курсов, на которые записан текущий пользователь.",
+    description="Возвращает курсы по версии программы, закреплённой за участником.",
     status_code=status.HTTP_200_OK,
 )
 async def get_courses(
     repo: CourseRepoDep,
     identity: CurrentIdentity,
     pagination: Annotated[OffsetPagination, Query()],
-) -> Page[CourseResponse]:
-    result = await repo.find_member_courses(identity.id, pagination)
-    return result.map(CourseResponse.model_validate)
+) -> Page[CourseVersionBasicInfoDTO]:
+    return await repo.find_member_courses(
+        identity.id,
+        pagination,
+        organization_id=identity.organization_id,
+    )
 
 
 @router.get(
     "/{uid}",
-    summary="Получить список студентов курса",
+    summary="Получить список участников курса",
     description="Возвращает постраничный список пользователей, записанных на указанный курс.",
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(UPDATE, get_course_repo))],
+    dependencies=[Depends(check_access(UPDATE, get_course_repo))],
 )
-async def get_course_students(
+async def get_course_members(
     uid: UUID,
     repo: MemberRepoDep,
     pagination: Annotated[CursorPagination, Query()],
 ) -> Page[MemberResponse]:
     result = await repo.find_by_course(uid, pagination)
     return result.map(MemberResponse.model_validate)
+
+
+@router.get(
+    "/{uid}/permissions",  # noqa: FAST003
+    status_code=status.HTTP_200_OK,
+    summary="Получить права пользователя в курсе",
+    description="Возвращает разрешения текущего пользователя в контексте курса.",
+    dependencies=[Depends(check_access(READ, get_course_repo))],
+)
+async def get_my_course_permissions(
+    permissions: GetMemberPermsDep,
+) -> set[PermissionGrant]:
+    return permissions

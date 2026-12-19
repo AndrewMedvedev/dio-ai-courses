@@ -1,3 +1,6 @@
+import { lessonLocks, lessonPolicy } from '@/entities/course';
+import { ReviewQueue, AssignmentEditor } from '@/features/lesson-assessment';
+import { getLessonProgressStatus } from '@/entities/progress';
 /// <reference types="node" />
 import assert from 'node:assert/strict';
 import { test, beforeEach } from 'node:test';
@@ -117,6 +120,8 @@ Object.assign(globalThis, {
     cancelAnimationFrame: clearTimeout,
   }),
 });
+const uploadAttachment = attachmentsApi.uploadAttachment.bind(attachmentsApi);
+let uploadedFile: File | undefined;
 let calls: string[] = [];
 let responder: (
   url: string,
@@ -130,10 +135,33 @@ globalThis.fetch = (input, options) => {
         ? input.href
         : input.url;
   calls.push(url);
+  if (url.includes('/versions/courses/'))
+    return Promise.resolve(
+      Response.json({ items: [{ id: url.split('/').pop() }] }),
+    );
+  if (url.includes('/evaluations/my/attempt/'))
+    return Promise.resolve(
+      Response.json({
+        items: [
+          {
+            status: 'completed',
+            result: 'passed',
+            score: 95,
+            feedback: 'Решение верное',
+          },
+        ],
+      }),
+    );
   return Promise.resolve(responder(url, options));
 };
 beforeEach(() => {
   calls = [];
+  uploadedFile = undefined;
+  attachmentsApi.uploadAttachment = async (file, owner, id, options) => {
+    if (owner !== 'practice') return uploadAttachment(file, owner, id, options);
+    uploadedFile = file;
+    return { id: 'stored-file' };
+  };
   storage.failWrites = false;
   useSessionStore.setState({
     user: { id: 'student-a' },
@@ -154,19 +182,24 @@ beforeEach(() => {
         id: url.split('/').pop(),
         title: 'Current lesson',
       });
-    if (url.includes('/agents/check/'))
-      return Response.json({ score: 95, ai_feedback: 'Решение верное' });
-    if (url.includes('/agents/practices/'))
+    if (url.endsWith('/submit')) return new Response(null, { status: 202 });
+    if (url.endsWith('/assignment-type/practice'))
       return Response.json({
-        practice_id: 'practice-mock',
-        practice: { title: 'Mock practice', allowed_extensions: ['.py'] },
+        attemptId: 'practice-mock',
+        version: {
+          title: 'Mock practice',
+          content: { type: 'practice', allowedExtensions: ['.py'] },
+        },
       });
-    if (url.includes('/agents/tests/'))
+    if (url.endsWith('/assignment-type/test'))
       return Response.json({
-        practice_id: 'test-mock',
-        practice: {
-          test_type: 'multiple_choice',
-          questions: [{ text: '2 + 2?', options: ['4', '5'] }],
+        attemptId: 'test-mock',
+        version: {
+          content: {
+            type: 'test',
+            testType: 'multiple_choice',
+            questions: [{ text: '2 + 2?', options: ['4', '5'] }],
+          },
         },
       });
     throw new Error(`Unexpected request blocked: ${url}`);
@@ -205,7 +238,7 @@ function button(renderer: ReactTestRenderer, text: string) {
   )!;
 }
 const assessmentKey = (lesson: string, kind = 'practice') =>
-  `lesson-assessment:${getPersistenceScope()}:module:${lesson}:${kind}:v1`;
+  `lesson-assessment:${getPersistenceScope()}:module:${lesson}:${kind}:v2`;
 async function unmount(renderer: ReactTestRenderer) {
   act(() => renderer.unmount());
   await tick();
@@ -391,7 +424,11 @@ void test('attachment metadata and links use Bearer, and storage download omits 
 
 void test('practice: draft, result and AI feedback survive remount and storage hydration without new POST', async () => {
   let page = await render(
-    <LessonPracticeAgent moduleId="module" lessonId="practice-1" />,
+    <LessonPracticeAgent
+      courseId="course"
+      moduleId="module"
+      lessonId="practice-1"
+    />,
   );
   await click(button(page, 'Получить задание'));
   act(() => {
@@ -403,7 +440,11 @@ void test('practice: draft, result and AI feedback survive remount and storage h
   });
   await unmount(page);
   page = await render(
-    <LessonPracticeAgent moduleId="module" lessonId="practice-1" />,
+    <LessonPracticeAgent
+      courseId="course"
+      moduleId="module"
+      lessonId="practice-1"
+    />,
   );
   assert.equal(page.root.findByType('textarea').props.value, 'print(42)');
   assert.equal(calls.length, 1);
@@ -413,39 +454,49 @@ void test('practice: draft, result and AI feedback survive remount and storage h
   await unmount(page);
   storage.setItem(assessmentKey('practice-restored'), saved);
   page = await render(
-    <LessonPracticeAgent moduleId="module" lessonId="practice-restored" />,
+    <LessonPracticeAgent
+      courseId="course"
+      moduleId="module"
+      lessonId="practice-restored"
+    />,
   );
   assert.match(JSON.stringify(page.toJSON()), /Решение верное/);
   assert.equal(page.root.findByType('textarea').props.value, 'print(42)');
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assert.equal(button(page, 'Отправлено').props.disabled, true);
   await click(button(page, 'Получить новое задание'));
   assert.equal(page.root.findByType('textarea').props.value, '');
   assert.doesNotMatch(JSON.stringify(page.toJSON()), /Решение верное/);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 5);
   await unmount(page);
 });
 
 void test('test: selected answers and checked result restore from localStorage', async () => {
   let page = await render(
-    <LessonTestAgent moduleId="module" lessonId="test-1" />,
+    <LessonTestAgent courseId="course" moduleId="module" lessonId="test-1" />,
   );
   await click(button(page, 'Получить вопросы'));
   act(() => {
     (page.root.findAllByType('input')[0].props.onChange as () => void)();
   });
   await unmount(page);
-  page = await render(<LessonTestAgent moduleId="module" lessonId="test-1" />);
+  page = await render(
+    <LessonTestAgent courseId="course" moduleId="module" lessonId="test-1" />,
+  );
   assert.equal(page.root.findAllByType('input')[0].props.checked, true);
   await click(button(page, 'Отправить ответы'));
   const saved = storage.getItem(assessmentKey('test-1', 'test'))!;
   await unmount(page);
   storage.setItem(assessmentKey('test-restored', 'test'), saved);
   page = await render(
-    <LessonTestAgent moduleId="module" lessonId="test-restored" />,
+    <LessonTestAgent
+      courseId="course"
+      moduleId="module"
+      lessonId="test-restored"
+    />,
   );
   assert.equal(button(page, 'Зачтено').props.disabled, true);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   await unmount(page);
 });
 
@@ -456,7 +507,7 @@ void test('late response stays with its original lesson, request is not duplicat
       resolve = done;
     });
   let page = await render(
-    <LessonPracticeAgent moduleId="module" lessonId="slow" />,
+    <LessonPracticeAgent courseId="course" moduleId="module" lessonId="slow" />,
   );
   let request!: Promise<void>;
   act(() => {
@@ -466,26 +517,38 @@ void test('late response stays with its original lesson, request is not duplicat
   });
   await unmount(page);
   page = await render(
-    <LessonPracticeAgent moduleId="module" lessonId="slow" />,
+    <LessonPracticeAgent courseId="course" moduleId="module" lessonId="slow" />,
   );
   assert.equal(button(page, 'Готовим задание').props.disabled, true);
   assert.equal(calls.length, 1);
   await act(async () => {
-    page.update(<LessonPracticeAgent moduleId="module" lessonId="other" />);
+    page.update(
+      <LessonPracticeAgent
+        courseId="course"
+        moduleId="module"
+        lessonId="other"
+      />,
+    );
     await tick();
   });
   await act(async () => {
     resolve(
       Response.json({
-        practice_id: 'slow-id',
-        practice: { title: 'Delayed practice' },
+        attemptId: 'slow-id',
+        version: { title: 'Delayed practice', content: { type: 'practice' } },
       }),
     );
     await request;
   });
   assert.doesNotMatch(JSON.stringify(page.toJSON()), /Delayed practice/);
   await act(async () => {
-    page.update(<LessonPracticeAgent moduleId="module" lessonId="slow" />);
+    page.update(
+      <LessonPracticeAgent
+        courseId="course"
+        moduleId="module"
+        lessonId="slow"
+      />,
+    );
     await tick();
   });
   assert.match(JSON.stringify(page.toJSON()), /Delayed practice/);
@@ -514,7 +577,11 @@ void test('reload during a check shows interrupted status and does not resend', 
     }),
   );
   const page = await render(
-    <LessonPracticeAgent moduleId="module" lessonId="interrupted" />,
+    <LessonPracticeAgent
+      courseId="course"
+      moduleId="module"
+      lessonId="interrupted"
+    />,
   );
   assert.match(JSON.stringify(page.toJSON()), /автоматически не повторяется/);
   assert.equal(calls.length, 0);
@@ -523,7 +590,11 @@ void test('reload during a check shows interrupted status and does not resend', 
 
 void test('practice drafts are isolated by account and organization', async () => {
   const page = await render(
-    <LessonPracticeAgent moduleId="module" lessonId="isolation" />,
+    <LessonPracticeAgent
+      courseId="course"
+      moduleId="module"
+      lessonId="isolation"
+    />,
   );
   await click(button(page, 'Получить задание'));
   act(() => {
@@ -718,27 +789,39 @@ void test('uploaded solution restores with its filename and is checked without r
   responder = async (url, options) => {
     if (url.includes('/lessons/'))
       return Response.json({ id: 'file-restored', title: 'Current lesson' });
-    assert.match(url, /agents\/check\/practices\/file-id/);
-    const form = options?.body as FormData;
-    const file = form.get('file') as File;
+    assert.ok(
+      url.endsWith(
+        '/attempts/file-id/unit/file-restored/unit-type/lesson/submit',
+      ),
+    );
+    assert.ok(typeof options?.body === 'string');
+    assert.deepEqual(JSON.parse(options.body), {
+      type: 'practice',
+      storedObjectId: 'stored-file',
+    });
+    const file = uploadedFile!;
     assert.equal(file.name, 'saved.py');
     assert.equal(await file.text(), 'print(1)');
-    return Response.json({ score: 100, ai_feedback: 'File checked' });
+    return Response.json({ score: 100, ai_feedback: 'Решение верное' });
   };
   const page = await render(
-    <LessonPracticeAgent moduleId="module" lessonId="file-restored" />,
+    <LessonPracticeAgent
+      courseId="course"
+      moduleId="module"
+      lessonId="file-restored"
+    />,
   );
   assert.match(JSON.stringify(page.toJSON()), /saved.py/);
   await click(button(page, 'Отправить работу'));
-  assert.match(JSON.stringify(page.toJSON()), /File checked/);
-  assert.equal(calls.length, 2);
+  assert.match(JSON.stringify(page.toJSON()), /Решение верное/);
+  assert.equal(calls.length, 3);
   await unmount(page);
 });
 
 void test('creator retains the same conversation, brief and input when leaving and returning', async () => {
   useSessionStore.setState({ user: { id: 'creator-test' } });
   responder = (url) => {
-    assert.match(url, /agents\/courses\/interviewer\//);
+    assert.ok(url.endsWith('/agents/courses/interviewer'));
     return Response.json({
       content: 'What is your goal?',
       chat_id: 'creator-chat',
@@ -916,6 +999,20 @@ void test('resume keeps completed visits and falls back to the latest recorded l
     testCompletedAt: null,
     practiceCompletedAt: null,
   };
+  assert.equal(
+    getLessonProgressStatus({
+      ...partial,
+      requiredParts: { practice: false, test: false },
+    }),
+    'completed',
+  );
+  assert.equal(
+    getLessonProgressStatus({
+      ...partial,
+      requiredParts: { practice: false, test: true },
+    }),
+    'in_progress',
+  );
   const done: LessonProgress = {
     ...partial,
     testCompletedAt: '2026-11-18T13:00:00Z',
@@ -999,7 +1096,20 @@ for (const [index, tab] of [
         return Response.json({ id: 'progress', percent: 0 });
       }
       if (url.includes('/members?')) return Response.json({ items: [basic] });
-      if (url.endsWith(`/courses/${courseId}`)) return Response.json(basic);
+      if (url.endsWith('/courses/' + courseId + '/learning'))
+        return Response.json({
+          ...basic,
+          versionId: 'pinned',
+          modules: [
+            {
+              id: moduleId,
+              lessons: [
+                { id: first, title: 'Saved completed lesson' },
+                { id: second, title: 'More recent progress' },
+              ],
+            },
+          ],
+        });
       if (url.endsWith(`/modules/${moduleId}`))
         return Response.json({
           id: moduleId,
@@ -1828,7 +1938,7 @@ void test('course structure shares active requests, loads modules concurrently a
   let active = 0;
   let peak = 0;
   responder = async (url) => {
-    if (url.endsWith(`/courses/${courseId}`)) {
+    if (url.endsWith(`/versions/${courseId}/basic-info`)) {
       return Response.json({
         id: courseId,
         modules: moduleIds.map((id) => ({ id })),
@@ -1852,7 +1962,8 @@ void test('course structure shares active requests, loads modules concurrently a
       'independent module reads must start before their siblings finish',
     );
     assert.equal(
-      calls.filter((url) => url.endsWith(`/courses/${courseId}`)).length,
+      calls.filter((url) => url.endsWith(`/versions/${courseId}/basic-info`))
+        .length,
       1,
     );
   } finally {
@@ -1862,8 +1973,8 @@ void test('course structure shares active requests, loads modules concurrently a
   assert.equal(peak, 6);
   assert.equal(
     calls.length,
-    9,
-    'one course and one request per module for both consumers',
+    10,
+    'one version listing, one basic info request and one request per module for both consumers',
   );
   for (const course of courses) {
     assert.deepEqual(
@@ -1960,7 +2071,7 @@ void test('deep lesson reload requests theory immediately and ignores changes to
         moduleProgressId: 'owner-module',
         theory_completed_at: '2026-12-18T10:00:00Z',
       });
-    if (url.endsWith(`/courses/${courseId}`)) {
+    if (url.endsWith(`/versions/${courseId}/basic-info`)) {
       return Response.json({ id: courseId, modules: [{ id: moduleId }] });
     }
     if (url.endsWith(`/modules/${moduleId}`)) {
@@ -2011,11 +2122,9 @@ void test('deep lesson reload requests theory immediately and ignores changes to
     );
     assert.equal(useStudentStore.getState().isCourseEnrolled(courseId), false);
     assert.equal(
-      page.root
-        .findByProps({ 'aria-label': 'Теория' })
-        .findAllByProps({ 'data-progress-status': 'completed' }).length,
-      1,
-      'an unenrolled author sees saved theory progress',
+      calls.some((url) => url.includes('/progress/')),
+      false,
+      'author preview does not create member progress',
     );
     assert.equal(
       calls.filter((url) => url.endsWith('/courses/my-courses')).length,
@@ -2028,7 +2137,8 @@ void test('deep lesson reload requests theory immediately and ignores changes to
     assert.equal(
       calls.filter(
         (url) =>
-          !url.includes('/progress/') && url.endsWith(`/courses/${courseId}`),
+          !url.includes('/progress/') &&
+          url.endsWith(`/versions/${courseId}/basic-info`),
       ).length,
       1,
     );
@@ -2208,8 +2318,12 @@ void test('opening a lesson waits for initial progress instead of reading and en
     }
     if (url.includes(`/progress/courses/${courseId}`))
       return Response.json({ id: 'course-progress', course_id: courseId });
-    if (url.endsWith(`/courses/${courseId}`))
-      return Response.json({ id: courseId, modules: [{ id: moduleId }] });
+    if (url.endsWith('/courses/' + courseId + '/learning'))
+      return Response.json({
+        id: courseId,
+        versionId: 'pinned',
+        modules: [{ id: moduleId, lessons: [{ id: lessonId }] }],
+      });
     if (url.endsWith(`/modules/${moduleId}`))
       return Response.json({ id: moduleId, lessons: [{ id: lessonId }] });
     assert.fail(`Unexpected ${options?.method || 'GET'} request: ${url}`);
@@ -2259,7 +2373,7 @@ void test('forced refresh bypasses course, module, lesson and theory caches', as
   const requestModes: (RequestCache | undefined)[] = [];
   responder = (url, options) => {
     requestModes.push(options?.cache);
-    if (url.endsWith(`/courses/${courseId}`))
+    if (url.endsWith(`/versions/${courseId}/basic-info`))
       return Response.json({
         id: courseId,
         title: `${version} course`,
@@ -2371,7 +2485,11 @@ void test('return refresh ignores screenshot focus and short interruptions, refr
 
 void test('lesson preflight blocks a paid check on 404 and retains the typed solution', async () => {
   const element = (
-    <LessonPracticeAgent moduleId="module" lessonId="preflight" />
+    <LessonPracticeAgent
+      courseId="course"
+      moduleId="module"
+      lessonId="preflight"
+    />
   );
   let page = await render(element);
   await click(button(page, 'Получить задание'));
@@ -2388,14 +2506,14 @@ void test('lesson preflight blocks a paid check on 404 and retains the typed sol
   };
   await click(button(page, 'Отправить работу'));
   assert.equal(
-    calls.some((url) => url.includes('/agents/check/')),
+    calls.some((url) => url.endsWith('/submit')),
     false,
   );
   assert.equal(
     page.root.findByType('textarea').props.value,
     'Keep my solution',
   );
-  assert.match(JSON.stringify(page.toJSON()), /Урок или модуль не найден/);
+  assert.match(JSON.stringify(page.toJSON()), /Задание или попытка недоступны/);
   await unmount(page);
   page = await render(element);
   assert.equal(
@@ -2403,7 +2521,7 @@ void test('lesson preflight blocks a paid check on 404 and retains the typed sol
     'Keep my solution',
   );
   assert.equal(
-    calls.filter((url) => url.includes('/agents/practices/')).length,
+    calls.filter((url) => url.endsWith('/assignment-type/practice')).length,
     1,
   );
   await unmount(page);
@@ -2411,17 +2529,20 @@ void test('lesson preflight blocks a paid check on 404 and retains the typed sol
 
 void test('detailed answers: show all questions, require nonblank responses and submit in order', async () => {
   responder = (url) => {
-    assert.match(url, /agents\/tests\//);
+    assert.ok(url.endsWith('/assignment-type/test'));
     return Response.json({
-      practice_id: 'multi',
-      practice: {
-        test_type: 'detailed_answer',
-        questions: [{ text: 'GET?' }, { text: 'POST?' }],
+      attemptId: 'multi',
+      version: {
+        content: {
+          type: 'test',
+          testType: 'detailed_answer',
+          questions: [{ text: 'GET?' }, { text: 'POST?' }],
+        },
       },
     });
   };
   const page = await render(
-    <LessonTestAgent moduleId="module" lessonId="details" />,
+    <LessonTestAgent courseId="course" moduleId="module" lessonId="details" />,
   );
   await click(button(page, 'Получить вопросы'));
   const fields = page.root.findAllByType('textarea');
@@ -2446,9 +2567,13 @@ void test('detailed answers: show all questions, require nonblank responses and 
     return Response.json({ score: 85 });
   };
   await click(button(page, 'Отправить ответы'));
-  assert.deepEqual((payload as { answers: unknown }).answers, {
-    'GET?': 'GET',
-    'POST?': 'POST',
+  assert.deepEqual(payload, {
+    type: 'test',
+    testType: 'detailed_answer',
+    responses: [
+      { questionIndex: 0, text: 'GET' },
+      { questionIndex: 1, text: 'POST' },
+    ],
   });
   assert.ok(fields.every((field) => field.props.disabled));
   await unmount(page);
@@ -2456,7 +2581,7 @@ void test('detailed answers: show all questions, require nonblank responses and 
 
 void test('practice: dropped files respect formats, single-file limit and removal', async () => {
   const page = await render(
-    <LessonPracticeAgent moduleId="module" lessonId="drop" />,
+    <LessonPracticeAgent courseId="course" moduleId="module" lessonId="drop" />,
   );
   await click(button(page, 'Получить задание'));
   await click(button(page, 'Загрузить файл'));
@@ -2506,8 +2631,12 @@ void test('theory retries a failed save, deduplicates requests and shows partial
     }
     if (url.includes('/progress/courses/' + courseId))
       return Response.json({ id: 'c', course_id: courseId, percent: 0 });
-    if (url.endsWith('/courses/' + courseId))
-      return Response.json({ id: courseId, modules: [{ id: moduleId }] });
+    if (url.endsWith('/courses/' + courseId + '/learning'))
+      return Response.json({
+        id: courseId,
+        versionId: 'pinned',
+        modules: [{ id: moduleId, lessons: [{ id: lessonId }] }],
+      });
     if (url.endsWith('/modules/' + moduleId))
       return Response.json({ id: moduleId, lessons: [{ id: lessonId }] });
     assert.fail(url);
@@ -2571,53 +2700,46 @@ void test('theory retries a failed save, deduplicates requests and shows partial
   }
 });
 
-void test('questions without a test type use options for both rendering and submission', async () => {
+void test('rejects mixed responses which cannot be submitted as a single test type', async () => {
   responder = () =>
     Response.json({
-      practice_id: 'mixed',
-      practice: {
-        questions: [
-          { text: 'Method?', options: ['GET', 'POST'] },
-          { text: 'Why?' },
-        ],
+      attemptId: 'mixed',
+      version: {
+        content: {
+          type: 'test',
+          questions: [
+            { text: 'Method?', options: ['GET', 'POST'] },
+            { text: 'Why?' },
+          ],
+        },
       },
     });
   const page = await render(
-    <LessonTestAgent moduleId="module" lessonId="mixed" />,
+    <LessonTestAgent courseId="course" moduleId="module" lessonId="mixed" />,
   );
   await click(button(page, 'Получить вопросы'));
-  const radios = page.root.findAllByProps({ type: 'radio' });
-  assert.equal(radios.length, 2);
-  act(() => {
-    (radios[1].props.onChange as () => void)();
-    (
-      page.root.findByType('textarea').props.onChange as (
-        event: unknown,
-      ) => void
-    )({ target: { value: ' Create ' } });
-  });
-  let payload: unknown;
-  responder = (url, options) => {
-    if (url.includes('/lessons/')) return Response.json({ id: 'mixed' });
-    assert.ok(typeof options?.body === 'string');
-    payload = JSON.parse(options.body);
-    return Response.json({ score: 85 });
-  };
-  await click(button(page, 'Отправить ответы'));
-  assert.deepEqual((payload as { answers: unknown }).answers, {
-    'Method?': 'POST',
-    'Why?': 'Create',
-  });
+  assert.match(JSON.stringify(page.toJSON()), /формат вопросов/);
+  assert.equal(
+    calls.some((url) => url.endsWith('/submit')),
+    false,
+  );
   await unmount(page);
 });
-
 void test('practice submits the selected source extension after restoring a draft', async () => {
   responder = () =>
     Response.json({
-      practice_id: 'code',
-      practice: { title: 'Code', allowed_extensions: ['.pdf', '.py', '.cpp'] },
+      attemptId: 'code',
+      version: {
+        title: 'Code',
+        content: {
+          type: 'practice',
+          allowedExtensions: ['.pdf', '.py', '.cpp'],
+        },
+      },
     });
-  const element = <LessonPracticeAgent moduleId="module" lessonId="code" />;
+  const element = (
+    <LessonPracticeAgent courseId="course" moduleId="module" lessonId="code" />
+  );
   let page = await render(element);
   await click(button(page, 'Получить задание'));
   await click(button(page, 'Написать решение'));
@@ -2640,7 +2762,12 @@ void test('practice submits the selected source extension after restoring a draf
   let submitted: File | null = null;
   responder = (url, options) => {
     if (url.includes('/lessons/')) return Response.json({ id: 'code' });
-    submitted = (options?.body as FormData).get('file') as File;
+    assert.ok(typeof options?.body === 'string');
+    assert.deepEqual(JSON.parse(options.body), {
+      type: 'practice',
+      storedObjectId: 'stored-file',
+    });
+    submitted = uploadedFile!;
     return Response.json({ score: 100 });
   };
   await click(button(page, 'Отправить работу'));
@@ -2648,4 +2775,188 @@ void test('practice submits the selected source extension after restoring a draf
   assert.equal((submitted as File).name, 'solution.cpp');
   assert.equal(await (submitted as File).text(), 'int main() {}');
   await unmount(page);
+});
+
+void test('teacher creates and publishes a test without starting a student attempt', async () => {
+  let sent: unknown;
+  responder = (url, options) => {
+    if (url.endsWith('/assignments/task/publish'))
+      return Response.json({ status: 'published' });
+    assert.ok(url.endsWith('/assignments/unit/lesson/lesson-author'));
+    if (options?.method === 'POST') {
+      assert.ok(typeof options.body === 'string');
+      sent = JSON.parse(options.body);
+      return Response.json({
+        assignment: { id: 'task' },
+        version: { id: 'v1' },
+      });
+    }
+    return Response.json({ items: [] });
+  };
+  const page = await render(
+    <AssignmentEditor lessonId="lesson-author" kind="test" />,
+  );
+  try {
+    const change = (field: ReactTestInstance, value: string) =>
+      act(() => {
+        (field.props.onChange as (e: unknown) => void)({ target: { value } });
+      });
+    const fields = page.root.findAllByType('textarea');
+    change(fields[0], 'HTTP');
+    change(fields[2], 'Какой метод получает данные?');
+    change(page.root.findByProps({ 'aria-label': 'Вариант 1' }), 'GET');
+    change(page.root.findByProps({ 'aria-label': 'Вариант 2' }), 'POST');
+    await act(async () => {
+      (page.root.findByType('form').props.onSubmit as (e: unknown) => void)({
+        preventDefault: () => undefined,
+      });
+      await tick();
+    });
+    assert.deepEqual((sent as { content: unknown }).content, {
+      type: 'test',
+      testType: 'multiple_choice',
+      questions: [
+        {
+          text: 'Какой метод получает данные?',
+          options: ['GET', 'POST'],
+          correctAnswer: 0,
+        },
+      ],
+    });
+    await click(button(page, 'Опубликовать задание'));
+    assert.ok(calls.at(-1)?.endsWith('/assignments/task/publish'));
+    assert.equal(
+      calls.some((url) => url.includes('/attempts/')),
+      false,
+    );
+  } finally {
+    await unmount(page);
+  }
+});
+void test('review queue is permission gated and grades a pinned attempt rather than a course version', async () => {
+  const permissions = usePermissionStore.getState().permissions;
+  usePermissionStore.getState().setPermissions([]);
+  let sent: unknown;
+  responder = (url, options) => {
+    if (url.includes('/attempts/courses/course?needs_review=true'))
+      return Response.json({
+        items: [
+          {
+            id: 'submission',
+            memberId: 'member',
+            assignmentId: 'task',
+            versionId: 'v2',
+            courseVersion: 3,
+          },
+        ],
+      });
+    if (url.endsWith('/attempts/submission/courses/course'))
+      return Response.json({
+        status: 'submitted',
+        answers: { responses: [{ question_index: 0, option_index: 1 }] },
+      });
+    if (url.endsWith('/assignments/task/versions/v2'))
+      return Response.json({
+        title: 'Test',
+        rules: { maxScore: 10 },
+        content: {
+          questions: [
+            { text: 'Method?', options: ['GET', 'POST'], correctAnswer: 1 },
+          ],
+        },
+      });
+    if (url.endsWith('/courses/course/evaluations/attempt/submission'))
+      return Response.json({ items: [] });
+    assert.ok(url.endsWith('/courses/course/evaluations/submission'));
+    assert.equal(options?.method, 'POST');
+    assert.ok(typeof options.body === 'string');
+    sent = JSON.parse(options.body);
+    return Response.json({ id: 'graded' });
+  };
+  const page = await render(<ReviewQueue courseId="course" />);
+  try {
+    assert.equal(page.toJSON(), null);
+    await act(async () => {
+      usePermissionStore.getState().setPermissions(['assessment:read_review']);
+      await tick();
+    });
+    await act(async () => {
+      (page.root.findByType('details').props.onToggle as (e: unknown) => void)({
+        currentTarget: { open: true },
+      });
+      await tick();
+    });
+    await click(page.root.findAllByType('button')[0]);
+    assert.match(JSON.stringify(page.toJSON()), /POST/);
+    assert.equal(page.root.findAllByType('form').length, 0);
+    await act(async () => {
+      usePermissionStore
+        .getState()
+        .setPermissions(['assessment:read_review', 'assessment:review']);
+      await tick();
+    });
+    const change = (field: ReactTestInstance, value: string) =>
+      act(() => {
+        (field.props.onChange as (e: unknown) => void)({ target: { value } });
+      });
+    change(page.root.findByType('input'), '8');
+    change(page.root.findByType('select'), 'passed');
+    change(page.root.findByType('textarea'), 'Верно');
+    await act(async () => {
+      (page.root.findByType('form').props.onSubmit as (e: unknown) => void)({
+        preventDefault: () => undefined,
+      });
+      await tick();
+    });
+    assert.deepEqual(sent, { score: 8, result: 'passed', feedback: 'Верно' });
+  } finally {
+    await unmount(page);
+    usePermissionStore.getState().setPermissions(permissions);
+  }
+});
+
+void test('lesson availability respects course switches and actual lesson assignments', () => {
+  const course = {
+    courseSettings: { mentorEnabled: false },
+    assignmentSettings: { testsEnabled: false, creationPolicy: 'ai_only' },
+  };
+  const p = lessonPolicy(course, { assignmentTypes: ['test', 'practice'] });
+  assert.equal(p.tests, false);
+  assert.equal(p.practice, true);
+  assert.equal(p.manual, false);
+  assert.equal(p.mentor, false);
+  assert.equal(
+    lessonPolicy({}, { assignmentTypes: [] }).allows('questions'),
+    false,
+  );
+  assert.equal(lessonPolicy({}, { assignmentTypes: ['test'] }).practice, false);
+  assert.equal(
+    lessonPolicy(
+      { assignmentSettings: { autoGenerateMissing: true } },
+      { assignmentTypes: [] },
+    ).tests,
+    true,
+  );
+});
+void test('navigation checks the preceding lesson across modules and skips disabled parts', () => {
+  const course = {
+    courseSettings: { navigationPolicy: 'sequential' },
+    assignmentSettings: { practiceEnabled: false },
+    blocks: [{ lessons: [{ id: 'one' }] }, { lessons: [{ id: 'two' }] }],
+  };
+  assert.equal(lessonLocks(course, {}).has('two'), true);
+  assert.equal(lessonLocks(course, { one: { id: 'progress' } }).size, 0);
+  course.courseSettings.navigationPolicy = 'require_completion';
+  assert.equal(
+    lessonLocks(course, { one: { theoryCompletedAt: 'now' } }).has('two'),
+    true,
+  );
+  assert.equal(
+    lessonLocks(course, {
+      one: { theoryCompletedAt: 'now', testCompletedAt: 'now' },
+    }).size,
+    0,
+  );
+  course.courseSettings.navigationPolicy = 'free';
+  assert.equal(lessonLocks(course, {}).size, 0);
 });

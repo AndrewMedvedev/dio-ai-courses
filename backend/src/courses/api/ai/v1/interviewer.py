@@ -12,13 +12,13 @@ from src.courses.ai.schemas.contexts import (
     Context,
     GenerationContext,
 )
-from src.courses.api.dependencies.access import course_access
+from src.courses.api.dependencies.access import check_access
 from src.courses.api.dependencies.agents import (
     CourseInterviewerAgentDep,
     LessonInterviewerAgentDep,
     ModuleInterviewerAgentDep,
 )
-from src.courses.api.dependencies.repos import get_course_repo
+from src.courses.api.dependencies.repos import get_course_version_repo
 from src.courses.api.dependencies.services import get_identity_id
 from src.courses.application.conversations import ModuleGenerationChatDTO
 from src.courses.application.conversations.dtos import (
@@ -33,14 +33,13 @@ router = APIRouter(tags=["Interviewers"])
 
 
 @router.post(
-    "/courses/interviewer/{uid}",
+    "/courses/interviewer",
     summary="Написать AI-интервьюеру",
     description="Передаёт сообщение AI-интервьюеру, который помогает собрать вводные данные для создания курса.",
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(require_permissions(CREATE.code))],
 )
 async def chat_with_course_interviewer(
-    uid: UUID,
     request: ChatDTO,
     agent: CourseInterviewerAgentDep,
     identity: CurrentIdentity,
@@ -48,7 +47,6 @@ async def chat_with_course_interviewer(
     result = await agent.call_agent(
         chat_id=request.chat_id,
         context=Context(
-            course_id=uid,
             organization_id=identity.organization_id,
             user_id=identity.id,
             prompt=request.content,
@@ -65,7 +63,7 @@ async def chat_with_course_interviewer(
 @router.post(
     "/modules/interviewer/{uid}",
     status_code=status.HTTP_200_OK,
-    dependencies=[Depends(course_access(UPDATE, get_course_repo))],
+    dependencies=[Depends(check_access(UPDATE, get_course_version_repo))],
 )
 async def chat_with_module_interviewer(
     uid: UUID,
@@ -76,7 +74,7 @@ async def chat_with_module_interviewer(
     result = await agent.call_agent(
         chat_id=request.chat_id,
         context=GenerationContext(
-            course_id=uid,
+            course_version_id=uid,
             organization_id=identity.organization_id,
             user_id=identity.id,
             prompt=request.content,
@@ -103,7 +101,7 @@ async def chat_with_module_interviewer(
                 identity=get_identity_id,
             )
         ),
-        Depends(course_access(UPDATE, get_course_repo)),
+        Depends(check_access(UPDATE, get_course_version_repo)),
     ],
 )
 async def chat_with_lesson_interviewer(
@@ -115,7 +113,7 @@ async def chat_with_lesson_interviewer(
     result = await agent.call_agent(
         chat_id=request.chat_id,
         context=GenerationContext(
-            course_id=uid,
+            course_version_id=uid,
             organization_id=identity.organization_id,
             user_id=identity.id,
             prompt=request.content,

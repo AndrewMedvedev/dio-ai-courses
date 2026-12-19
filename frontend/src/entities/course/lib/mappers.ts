@@ -279,6 +279,10 @@ export function courseChangesToPatch(changes: RawApiRecord): RawApiRecord {
   if ('title' in changes) patch.title = changes.title;
   if ('description' in changes) patch.description = changes.description;
   if ('tags' in changes) patch.tags = changes.tags;
+  if ('learningObjectives' in changes || 'learning_objectives' in changes)
+    patch.learningObjectives =
+      changes.learningObjectives ?? changes.learning_objectives;
+  if ('imageId' in changes) patch.imageId = changes.imageId;
   if ('level' in changes)
     patch.difficulty = courseLevelToDifficulty(changes.level);
   if ('difficulty' in changes) patch.difficulty = changes.difficulty;
@@ -461,6 +465,10 @@ export function lessonBasicToLearningLesson(
     data.learning_objectives || data.learningObjectives || [];
   return {
     ...currentLesson,
+    assignmentTypes:
+      data.assignmentTypes ??
+      data.assignment_types ??
+      currentLesson.assignmentTypes,
     id: toText(data.id),
     rank: data.rank,
     title: toText(data.title || 'Урок без названия'),
@@ -492,11 +500,15 @@ export function normalizePaginatedResponse(
   const rawItems = Array.isArray(data)
     ? data
     : data?.items || data?.courses || data?.results || [];
-  const items = asRecords(rawItems).map((course: RawApiRecord) =>
-    readCourseModules(course).length
+  const meta = asRecord(data?.meta);
+  data = { ...data, ...meta };
+  const items = asRecords(rawItems).map((row: RawApiRecord) => {
+    const courseId = row.courseId ?? row.course_id;
+    const course = courseId ? { ...row, id: courseId, versionId: row.id } : row;
+    return readCourseModules(course).length
       ? mapCourseFromApi(course)
-      : courseBasicToLearningCourse(course),
-  );
+      : courseBasicToLearningCourse(course);
+  });
   const totalItems =
     Number(data?.total) ||
     Number(data?.total_items) ||

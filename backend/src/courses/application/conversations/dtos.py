@@ -33,7 +33,3 @@ class EditorChatDTO(ChatDTO):
     content_block: str
     content_blocks: list
     images: list[str] = Field(default_factory=list, max_length=5)
-
-
-class MentorChatDTO(ChatDTO):
-    content_blocks: list = Field(default_factory=list)
