@@ -723,7 +723,11 @@ void test('D&D saves a module without a description and retains its lesson mater
     const path = new URL(url, 'http://localhost').pathname;
     const method = init?.method ?? 'GET';
     calls.push(method + ' ' + path);
-    if (method === 'POST' && path.endsWith('/modules/single-module-course')) {
+    if (path.endsWith('/versions/courses/single-module-course'))
+      return Promise.resolve(
+        Response.json({ items: [{ id: 'single-module-version' }] }),
+      );
+    if (method === 'POST' && path.endsWith('/modules/single-module-version')) {
       assert.ok(typeof init?.body === 'string');
       const payload: unknown = JSON.parse(init.body);
       assert.ok(

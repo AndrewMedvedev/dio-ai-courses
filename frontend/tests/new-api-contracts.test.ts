@@ -25,6 +25,11 @@ import {
   acceptCourseInvitation,
 } from '../src/entities/invitation/api/invitation-api';
 import {
+  createCourse,
+  getStudentProgram,
+  updateCourse,
+  publishCourse,
+  setCourseInviteOnly,
   createModule,
   createLesson,
   updateModule,
@@ -41,6 +46,7 @@ import {
   askMentorAgent,
 } from '../src/entities/agent-chat/api/agent-api';
 import {
+  getEvaluation,
   generateLessonTest,
   checkLessonTest,
   generateLessonPractice,
@@ -402,6 +408,8 @@ void test('course invitations use resource URLs, role payloads and camelCase lis
   const createdAt = '2026-11-17T06:00:00Z';
   const expiresAt = '2026-11-24T06:00:00Z';
   setResponder((path, method) => {
+    if (path.startsWith('/versions/courses/'))
+      return { items: [{ id: 'program' }] };
     if (method === 'GET')
       return {
         items: [
@@ -468,9 +476,24 @@ void test('course invitations use resource URLs, role payloads and camelCase lis
   );
 });
 
-void test('SGK-054 clients use resource routes, relative positions and camelCase responses', async () => {
+void test('SGK-062 clients use resource routes, relative positions and camelCase responses', async () => {
   setResponder((path, method, body) => {
-    if (method === 'GET' && path === `/courses/${C}`)
+    if (path === '/versions/courses/' + C)
+      return { items: [{ id: 'program' }] };
+    if (path.endsWith('/assignment-type/test'))
+      return {
+        attemptId: 'test-attempt',
+        version: {
+          content: {
+            type: 'test',
+            testType: 'multiple_choice',
+            questions: [{ text: 'A?', options: ['A', 'B'] }],
+          },
+        },
+      };
+    if (path.endsWith('/assignment-type/practice'))
+      return { attemptId: L, version: { content: { type: 'practice' } } };
+    if (method === 'GET' && path === '/versions/program/basic-info')
       return { id: C, modules: [{ id: M, rank: 'Z', title: 'Module' }] };
     if (method === 'GET' && path === `/modules/${M}`)
       return { id: M, lessons: [{ id: L, rank: 'a', title: 'Lesson' }] };
@@ -494,7 +517,7 @@ void test('SGK-054 clients use resource routes, relative positions and camelCase
   const module = await createModule(C, { title: 'New', order: 1 });
   assert.deepEqual(module.learningObjectives, ['Goal']);
   const creation = calls.find((c) => c.method === 'POST')!;
-  assert.equal(creation.path, `/modules/${C}`);
+  assert.equal(creation.path, '/modules/program');
   assert.deepEqual(creation.body.position, { beforeId: M });
   assert.equal('order' in creation.body, false);
   await createLesson({ moduleId: M, title: 'New lesson', order: 1 });
@@ -528,7 +551,7 @@ void test('SGK-054 clients use resource routes, relative positions and camelCase
   await askInterviewerAgent({ courseId: C, chatId: L, content: 'Next' });
   assert.equal(calls.at(-1)!.body.chat_id, L);
   await askModuleInterviewerAgent({ courseId: C, content: 'Module', order: 1 });
-  assert.equal(calls.at(-1)!.path, `/agents/modules/interviewer/${C}`);
+  assert.equal(calls.at(-1)!.path, '/agents/modules/interviewer/program');
   assert.deepEqual(calls.at(-1)!.body.position, { beforeId: M });
   await askLessonInterviewerAgent({
     courseId: C,
@@ -549,12 +572,27 @@ void test('SGK-054 clients use resource routes, relative positions and camelCase
   );
   await askMentorAgent({ courseId: C, content: 'Explain' });
   assert.equal(calls.at(-1)!.path, `/agents/mentor/${C}`);
-  await generateLessonTest(M, L);
-  await checkLessonTest(L, { practice: {}, answers: {} });
-  await generateLessonPractice(M, L);
-  await checkLessonPractice(L, {}, new Blob(['solution']));
-  assert.equal(calls.at(-1)!.path, `/agents/check/practices/${L}`);
-  assert(calls.at(-1)!.body instanceof FormData);
+  const test = await generateLessonTest(L);
+  assert.equal(
+    calls.at(-1)?.path,
+    '/attempts/unit/' + L + '/unit-type/lesson/assignment-type/test',
+  );
+  await checkLessonTest(test.practiceId, L, test.practice, { 0: 1 });
+  assert.deepEqual(calls.at(-1)?.body, {
+    type: 'test',
+    testType: 'multiple_choice',
+    responses: [{ questionIndex: 0, optionIndex: 1 }],
+  });
+  await generateLessonPractice(L);
+  await checkLessonPractice(L, L, new File(['solution'], 'code.py'));
+  assert.equal(
+    calls.at(-1)?.path,
+    '/attempts/' + L + '/unit/' + L + '/unit-type/lesson/submit',
+  );
+  assert.deepEqual(calls.at(-1)?.body, {
+    type: 'practice',
+    storedObjectId: 'stored-' + L,
+  });
   assert.equal(
     (await getGenerationSession('course-generation:key')).status,
     'completed',
@@ -587,6 +625,8 @@ void test('SGK-054 clients use resource routes, relative positions and camelCase
 void test('parallel numeric UI reorder requests are serialized and persist the intended rank order', async () => {
   let ids = ['a', 'b', 'c'];
   setResponder((path, method, body) => {
+    if (path.startsWith('/versions/courses/'))
+      return { items: [{ id: 'program' }] };
     if (method === 'GET')
       return {
         id: C,
@@ -632,6 +672,8 @@ void test('theory sessions use the progress router and PATCH; generation keys re
 void test('a failed move does not block later requests in the course queue', async () => {
   let moves = 0;
   setResponder((path, method) => {
+    if (path.startsWith('/versions/courses/'))
+      return { items: [{ id: 'program' }] };
     if (method === 'GET')
       return {
         modules: [
@@ -650,4 +692,95 @@ void test('a failed move does not block later requests in the course queue', asy
   assert.equal(result[0].status, 'rejected');
   assert.equal(result[1].status, 'fulfilled');
   assert.equal(moves, 2);
+});
+
+void test('course, working version and pinned program use independent identifiers and settings', async () => {
+  setResponder((path, method) => {
+    if (path === '/courses')
+      return {
+        course: { id: C, creatorId: L },
+        version: { id: M, title: 'Draft', status: 'draft' },
+      };
+    if (path === '/versions/courses/' + C)
+      return { items: [{ id: M, status: 'draft' }] };
+    if (path === '/courses/' + C + '/learning')
+      return {
+        id: L,
+        courseId: C,
+        modules: [{ id: 'pinned', lessons: [{ id: 'unit' }] }],
+      };
+    if (path === '/versions/' + M + '/basic-info')
+      return { id: M, modules: [] };
+    if (path === '/versions/' + M + '/publish')
+      return { id: M, status: 'published' };
+    if (method === 'PATCH') return { id: M };
+    return assert.fail(path);
+  });
+  const course = await createCourse({
+    title: 'Draft',
+    description: 'Text',
+    courseSettings: { visibility: 'unlisted', mentorEnabled: false },
+    assignmentSettings: { testsEnabled: false },
+  });
+  assert.equal(course.id, C);
+  assert.equal(course.versionId, M);
+  assert.deepEqual(
+    calls.map((c) => [c.method, c.path, c.body]),
+    [
+      [
+        'POST',
+        '/courses',
+        {
+          title: 'Draft',
+          description: 'Text',
+          difficulty: 'beginner',
+          tags: [],
+        },
+      ],
+      ['PATCH', '/versions/' + M + '/settings', { mentorEnabled: false }],
+      [
+        'PATCH',
+        '/versions/' + M + '/assignment-settings',
+        { testsEnabled: false },
+      ],
+      ['PATCH', '/courses/' + C + '/settings', { visibility: 'unlisted' }],
+    ],
+  );
+  const pinned = await getStudentProgram(C);
+  assert.equal(pinned.id, C);
+  assert.equal(pinned.versionId, L);
+  assert.equal(pinned.blocks[0].lessons[0].id, 'unit');
+  await updateCourse(C, { title: 'Edited' });
+  assert.equal(calls.at(-1)?.path, '/versions/' + M);
+  assert.equal(calls.at(-1)?.method, 'PATCH');
+  await publishCourse(C);
+  assert.equal(calls.at(-1)?.path, '/versions/' + M + '/publish');
+  assert.equal(calls.at(-1)?.method, 'POST');
+  await setCourseInviteOnly(C);
+  assert.deepEqual(calls.at(-1)?.body, { enrollmentMode: 'invite_only' });
+});
+void test('accepted submission waits for evaluation and uses server outcome rather than a fixed threshold', async () => {
+  const signal = new AbortController().signal;
+  setResponder(() => ({ items: [] }));
+  assert.equal(await getEvaluation(C, L, signal), null);
+  assert.equal(calls[0].path, '/courses/' + C + '/evaluations/my/attempt/' + L);
+  setResponder(() => ({ items: [{ status: 'processing' }] }));
+  assert.equal(await getEvaluation(C, L, signal), null);
+  setResponder(() => ({
+    items: [
+      { status: 'completed', score: 4, result: 'passed', feedback: 'ok' },
+    ],
+  }));
+  assert.equal((await getEvaluation(C, L, signal))?.is_passed, true);
+  setResponder(() => ({
+    items: [
+      {
+        status: 'completed',
+        score: 95,
+        result: 'needs_revision',
+        feedback: 'retry',
+      },
+    ],
+  }));
+  assert.equal((await getEvaluation(C, L, signal))?.is_passed, false);
 });
