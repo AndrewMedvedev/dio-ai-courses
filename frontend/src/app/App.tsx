@@ -1,3 +1,5 @@
+import { secondaryActionClass } from '@/shared/ui/form-controls';
+import { useCourseAccess } from '@/entities/session';
 import { useChatDockSpace } from '@/shared/ui/ai-chat';
 import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePersistenceScope } from '@/entities/session';
@@ -30,7 +32,6 @@ import {
   deleteLesson as deleteLessonApi,
   deleteModule as deleteModuleApi,
   fetchCoursesPage,
-  getCourse,
   getCachedCourseBasicInfo,
   getLessonBasicInfo,
   getModuleBasicInfo,
@@ -280,8 +281,8 @@ function AppContent() {
     canOpenCourse,
     canBrowseCourses,
     canViewCourseInfo,
-    canUpdateCourse,
-    canDeleteCourse,
+    canUpdateCourse: globalUpdate,
+    canDeleteCourse: globalDelete,
     canCreateOrganization,
     canReadOrganization,
     canReadOwnOrganization,
@@ -383,6 +384,17 @@ function AppContent() {
   const selectedCourseId = location.pathname.startsWith('/course/')
     ? getRouteState(location.pathname).courseId
     : storedSelectedCourseId;
+  const editingRemote =
+    !!selectedCourseId &&
+    isUuid(selectedCourseId) &&
+    location.pathname.startsWith('/course/' + selectedCourseId + '/edit');
+  const access = useCourseAccess(
+    editingRemote && accessToken && arePermissionsLoaded
+      ? selectedCourseId
+      : null,
+  );
+  const canUpdateCourse = editingRemote ? access.canEdit : globalUpdate;
+  const canDeleteCourse = editingRemote ? access.canDelete : globalDelete;
   const [selectedBlockId, setSelectedBlockId] = useState<
     string | null | undefined
   >(initialRouteState.blockId);
@@ -404,17 +416,30 @@ function AppContent() {
     document.documentElement.dataset.theme = appliedTheme;
   }, [appliedTheme]);
 
+  const [identityError, setIdentityError] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [retryIdentity, setRetryIdentity] = useState(0);
   useEffect(() => {
     if (!accessToken) {
+      setRetrying(false);
+      setIdentityError(false);
       resetPermissions();
       return;
     }
 
+    let active = true;
     void loadIdentity().then((identity) => {
+      if (!active) return;
+      setRetrying(false);
+      setIdentityError(!identity);
       setPermissionsFromIdentity(identity);
     });
     void loadCurrentUser();
+    return () => {
+      active = false;
+    };
   }, [
+    retryIdentity,
     accessToken,
     loadIdentity,
     loadCurrentUser,
@@ -488,7 +513,8 @@ function AppContent() {
 
     if (
       !canViewCourseInfo ||
-      !location.pathname.startsWith('/course/') ||
+      !canUpdateCourse ||
+      !/^\/course\/[^/]+\/edit(?:\/|$)/.test(location.pathname) ||
       !selectedCourseId ||
       hasLoadedBlocks ||
       (courseFromState && loadedCourseDetailsRef.current.has(selectedCourseId))
@@ -519,7 +545,13 @@ function AppContent() {
           setCoursesLoading(false);
         }
       });
-  }, [canViewCourseInfo, editableCourses, selectedCourseId, location.pathname]);
+  }, [
+    canViewCourseInfo,
+    canUpdateCourse,
+    editableCourses,
+    selectedCourseId,
+    location.pathname,
+  ]);
 
   const selectedCourse = getSelectedCourse(editableCourses, selectedCourseId);
   const isEditorCourseLoading =
@@ -809,40 +841,10 @@ function AppContent() {
     void navigate('/creator');
   };
 
-  const openCourse = async (courseId: string | null | undefined) => {
-    if (!canBrowseCourses || !courseId) {
-      return;
-    }
-
-    const requestId = courseRequestRef.current + 1;
-    courseRequestRef.current = requestId;
-    setCoursesLoading(true);
-    setCoursesError('');
-
-    try {
-      const localCourse = editableCourses.find(
-        (course) => course.id === courseId,
-      );
-      const nextCourse =
-        localCourse && !isUuid(courseId)
-          ? localCourse
-          : await getCourse(courseId);
-      if (courseRequestRef.current !== requestId) return;
-      setEditableCourses((prev) => mergeCourse(prev, nextCourse));
-      setSelectedCourseId(nextCourse.id);
-      setSelectedBlockId(nextCourse.blocks?.[0]?.id ?? null);
-      setSelectedLessonId(nextCourse.blocks?.[0]?.lessons?.[0]?.id ?? null);
-      setSelectedPracticeId(nextCourse.blocks?.[0]?.practice?.[0]?.id ?? null);
-      void navigate(`/course/${nextCourse.id}`);
-    } catch (error) {
-      if (courseRequestRef.current === requestId) {
-        setCoursesError(errorText(error, 'Не удалось загрузить курс.'));
-      }
-    } finally {
-      if (courseRequestRef.current === requestId) {
-        setCoursesLoading(false);
-      }
-    }
+  const openCourse = (courseId: string | null | undefined) => {
+    if (!canBrowseCourses || !courseId) return;
+    // The viewer resolves the public, pinned or editable version using the course ID.
+    void navigate('/course/' + encodeURIComponent(courseId));
   };
 
   const updateCourseStatus = async (
@@ -880,7 +882,11 @@ function AppContent() {
             : 'archived');
       setEditableCourses((prev) =>
         prev.map((course) =>
-          course.id === courseId ? { ...course, status: nextStatus } : course,
+          course.id === courseId
+            ? action === 'invite_only'
+              ? { ...course, enrollmentMode: 'invite_only' }
+              : { ...course, status: nextStatus }
+            : course,
         ),
       );
       return nextStatus;
@@ -1827,7 +1833,25 @@ function AppContent() {
             : 'tw:relative tw:z-[1] tw:[body.is-dnd-fullscreen_&]:z-[100] tw:min-w-0 tw:[--glass-shadow:none] tw:[--glass-inset:none] tw:[--glass-highlight:transparent] tw:[--glass-blur:0px] tw:[--glass-tint:var(--panel-bg)] tw:p-[24px_16px_16px] tw:max-760:p-[16px] tw:[&_.container]:w-full tw:[&_.container]:max-w-full tw:[&_.container]:mx-0'
         }
       >
-        {!arePermissionsLoaded || isEditorCourseLoading ? (
+        {accessToken && identityError ? (
+          <section role="alert" className="container section">
+            <p>
+              Не удалось загрузить права доступа. Проверьте подключение к
+              серверу.
+            </p>
+            <button
+              className={secondaryActionClass}
+              type="button"
+              disabled={retrying}
+              onClick={() => {
+                setRetrying(true);
+                setRetryIdentity((n) => n + 1);
+              }}
+            >
+              {retrying ? 'Проверяем…' : 'Повторить'}
+            </button>
+          </section>
+        ) : !arePermissionsLoaded || access.pending || isEditorCourseLoading ? (
           <section className="container section tw:relative tw:z-[1] tw:w-[min(1360px,_96vw)] tw:max-w-[100%] tw:mt-[64px] tw:m-[0_auto] tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)]">
             <article className="glass-card tw:border-solid tw:border-(--glass-border) tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:[border-width:1px] tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:[.page.is-home-page_&]:[background:transparent] tw:[.page.is-home-page_&]:[backdrop-filter:none] tw:[.page.is-home-page_&]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[.page.is-home-page_&]:[&::after]:absolute tw:[.page.is-home-page_&]:[&::after]:inset-[0] tw:[.page.is-home-page_&]:[&::after]:z-[-1] tw:[.page.is-home-page_&]:[&::after]:rounded-[inherit] tw:[.page.is-home-page_&]:[&::after]:pointer-events-none tw:[.page.is-home-page_&]:[&::after]:[content:''] tw:[.page.is-home-page_&]:[&::after]:[filter:url(#glass-distortion)] tw:[.page.is-home-page_&]:[&::after]:[-webkit-filter:url('#glass-distortion')] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
               <p className="course-details-text tw:m-[12px_0_0] tw:text-(--muted)">
@@ -1882,7 +1906,15 @@ function AppContent() {
 
               <Route
                 element={
-                  <ProtectedRoute permission={COURSE_PERMISSIONS.UPDATE} />
+                  editingRemote && accessToken && !canUpdateCourse ? (
+                    <p role="alert">
+                      {access.failed
+                        ? 'Не удалось проверить права на курс. Обновите страницу.'
+                        : 'Нет прав на редактирование этого курса.'}
+                    </p>
+                  ) : (
+                    <ProtectedRoute permission={COURSE_PERMISSIONS.UPDATE} />
+                  )
                 }
               >
                 <Route
@@ -1891,6 +1923,15 @@ function AppContent() {
                     <CoursePage
                       selectedCourse={selectedCourse}
                       selectedCourseLeaderboard={[]}
+                      onSettingsSaved={(changes) =>
+                        setEditableCourses((previous) =>
+                          previous.map((item) =>
+                            item.id === selectedCourse.id
+                              ? { ...item, ...changes }
+                              : item,
+                          ),
+                        )
+                      }
                       completedLessons={completedLessons}
                       completedPractices={completedPractices}
                       openCourses={openCourses}
@@ -2122,7 +2163,7 @@ function AppContent() {
         />
       ) : null}
       <TooltipLayer scope=".main-navigation, .course-nav-tree" />
-      <ContextualHelp />
+      {!identityError && <ContextualHelp />}
       <Toaster />
     </div>
   );

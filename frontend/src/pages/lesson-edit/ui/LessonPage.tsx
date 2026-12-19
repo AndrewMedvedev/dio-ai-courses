@@ -1,3 +1,5 @@
+import { lessonPolicy } from '@/entities/course';
+import { AssignmentEditor } from '@/features/lesson-assessment';
 // Страница отдельного урока с навигацией по курсу и блочным редактором контента
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -86,9 +88,16 @@ export function LessonPage({
         ?.contentBlocks,
   );
   const draftRevision = useEditorDraftStore((state) => state.revision);
-  const showStudentTabs = !isCourseEditMode;
-  const activeTab = showStudentTabs ? persistedActiveTab : 'theory';
-  const isChatAvailable = !isCourseEditMode && activeTab === 'theory';
+  const policy = lessonPolicy(selectedCourse);
+  const readOnly =
+    selectedCourse.status === 'published' ||
+    selectedCourse.status === 'archived';
+  const activeTab = policy.allows(persistedActiveTab)
+    ? persistedActiveTab
+    : 'theory';
+  const isChatAvailable = isCourseEditMode
+    ? activeTab !== 'theory' && !readOnly
+    : activeTab === 'theory' && policy.mentor;
   const lessonContentBlocks: RawApiRecord[] = Array.isArray(
     selectedLesson.contentBlocks,
   )
@@ -200,7 +209,9 @@ export function LessonPage({
           isCourseEditMode ? 'is-course-edit-layout' : 'is-learning-layout'
         }
         chatEnabled={isChatAvailable}
-        chatKey={selectedLesson.id}
+        chatKey={
+          isCourseEditMode ? 'author:' + selectedLesson.id : selectedLesson.id
+        }
         chatProps={{
           courseId: selectedCourse.id,
           lessonId: selectedLesson.id,
@@ -251,8 +262,8 @@ export function LessonPage({
               >
                 Теория
               </button>
-              {showStudentTabs && (
-                <>
+              <>
+                {policy.tests && (
                   <button
                     type="button"
                     className={`tw:[.lesson-mode-switch_&.is-active]:text-(--heading) tw:[.lesson-mode-switch_&.is-active]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[.page_.lesson-mode-switch_&.is-active]:text-[#ffffff] tw:dark:[.page_.lesson-mode-switch_&.is-active]:[background:rgba(255,_255,_255,_0.09)] ${activeTab === 'questions' ? 'is-active' : ''}`}
@@ -263,6 +274,8 @@ export function LessonPage({
                   >
                     Проверочные вопросы
                   </button>
+                )}
+                {policy.practice && (
                   <button
                     type="button"
                     className={`tw:[.lesson-mode-switch_&.is-active]:text-(--heading) tw:[.lesson-mode-switch_&.is-active]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[.page_.lesson-mode-switch_&.is-active]:text-[#ffffff] tw:dark:[.page_.lesson-mode-switch_&.is-active]:[background:rgba(255,_255,_255,_0.09)] ${activeTab === 'practice' ? 'is-active' : ''}`}
@@ -274,17 +287,27 @@ export function LessonPage({
                   >
                     Практика
                   </button>
-                </>
-              )}
+                )}
+              </>
             </div>
-            {showStudentTabs && activeTab === 'questions' ? (
+            {isCourseEditMode && activeTab !== 'theory' ? (
+              <AssignmentEditor
+                readOnly={readOnly}
+                manual={policy.manual}
+                key={selectedLesson.id + activeTab}
+                lessonId={selectedLesson.id}
+                kind={activeTab === 'questions' ? 'test' : 'practice'}
+              />
+            ) : activeTab === 'questions' ? (
               <LessonTestAgent
+                courseId={selectedCourse.id}
                 key={`${selectedBlock.id}:${selectedLesson.id}:test`}
                 moduleId={selectedBlock.id}
                 lessonId={selectedLesson.id}
               />
-            ) : showStudentTabs && activeTab === 'practice' ? (
+            ) : activeTab === 'practice' ? (
               <LessonPracticeAgent
+                courseId={selectedCourse.id}
                 key={`${selectedBlock.id}:${selectedLesson.id}:practice`}
                 moduleId={selectedBlock.id}
                 lessonId={selectedLesson.id}

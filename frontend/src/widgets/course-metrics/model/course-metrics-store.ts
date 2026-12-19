@@ -321,9 +321,13 @@ export const useCourseMetricsStore = create<CourseMetricsState>()(
       });
 
       try {
+        const memberId = get().students.find(
+          (student) => student.userId === userId,
+        )?.id;
+        if (!memberId) throw new Error('Участник курса не найден.');
         const sessions = await getTheorySessions(
           lessonId,
-          userId,
+          memberId,
           {
             createdFrom: filters.createdFrom,
             createdTo: filters.createdTo,
