@@ -1,6 +1,5 @@
 import logging
 
-from src.courses.ai.middlewares import ToolOutputCompressionMiddleware
 from src.courses.ai.middlewares.tool_limit import ToolCallLimitMiddleware
 from src.courses.ai.prompts.generation.planning import CRITIC_PROMPT, REASONER_PROMPT
 from src.courses.ai.prompts.generation.research import (
@@ -76,6 +75,12 @@ def format_research_result(
 
     sections = [result_header, summary]
 
+    if research.missing_information:
+        sections.append("Не подтверждено:\n" + "\n".join(research.missing_information))
+    if research.limitations:
+        sections.append("Ограничения поиска:\n" + "\n".join(research.limitations))
+    if research.candidate_urls:
+        sections.append("Ссылки для проверки, не факты:\n" + "\n".join(research.candidate_urls))
     if facts_content:
         sections.append(f"Факты:\n{facts_content}")
 
@@ -141,7 +146,6 @@ async def call_external_researcher_agent(
         },
         runtime=Runtime(context=runtime.context, state=runtime.state),
         middlewares=[
-            ToolOutputCompressionMiddleware(),
             ToolCallLimitMiddleware(
                 tool_limits={
                     "web_search": 4,
@@ -175,7 +179,6 @@ def reasoner_agent(runtime: Runtime[Context, None]) -> LLMTextService:
             "call_critique_agent": call_critique_agent,
         },
         middlewares=[
-            ToolOutputCompressionMiddleware(),
             ToolCallLimitMiddleware(
                 tool_limits={
                     "call_inner_researcher_agent": 2,

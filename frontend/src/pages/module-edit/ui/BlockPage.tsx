@@ -283,12 +283,11 @@ export function BlockPage({
                     {selectedCourse.title}
                   </p>
                   <p className="course-details-text tw:m-[12px_0_0] tw:text-(--muted)">
-                    {selectedBlock.description ||
-                      'Детальный блок курса с уроками и практикой. Используйте этот экран как тестовые данные для сценариев проваливания в контент.'}
+                    {selectedBlock.description || 'У модуля пока нет описания.'}
                   </p>
                   {(selectedBlock.learningObjectives?.length ?? 0) > 0 && (
-                    <div className="course-objectives-block tw:mt-[16px] tw:p-[14px] tw:rounded-[14px] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.26)] tw:[background:rgba(var(--accent-rgb),_0.07)] tw:[&_h3]:m-[0_0_10px] tw:[&_h3]:[font-family:'Unbounded',_sans-serif] tw:[&_h3]:text-[0.92rem] tw:[&_ul]:m-[0] tw:[&_ul]:pl-[18px] tw:[&_ul]:grid tw:[&_ul]:gap-[7px] tw:[&_ul]:text-(--muted) tw:[&_ul]:text-[0.9rem] tw:[&_ul]:leading-[1.45]">
-                      <h3>Цели блока</h3>
+                    <div className="course-objectives-block tw:mt-[16px] tw:p-[14px] tw:rounded-[14px] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.26)] tw:[background:rgba(var(--accent-rgb),_0.07)] tw:[&_h3]:m-[0_0_10px] tw:[&_h3]:[font-family:'Inter',_sans-serif] tw:[&_h3]:text-[0.92rem] tw:[&_ul]:m-[0] tw:[&_ul]:pl-[18px] tw:[&_ul]:grid tw:[&_ul]:gap-[7px] tw:[&_ul]:text-(--muted) tw:[&_ul]:text-[0.9rem] tw:[&_ul]:leading-[1.45]">
+                      <h3>Цели модуля</h3>
                       <ul>
                         {selectedBlock.learningObjectives?.map(
                           (objective, index) => (
@@ -302,7 +301,7 @@ export function BlockPage({
                   )}
                   <div className="block-progress-wrap tw:m-[14px_0_0]">
                     <div className="block-progress-head tw:flex tw:justify-between tw:items-center tw:gap-[12px] tw:text-[0.88rem] tw:text-(--muted) tw:[&_strong]:text-(--ink-accent)">
-                      <span>Прогресс блока</span>
+                      <span>Прогресс модуля</span>
                       <strong>
                         {completedInBlock}/{totalItemsInBlock} •{' '}
                         {blockProgressPercent}%
@@ -425,7 +424,7 @@ export function BlockPage({
 
             <article className="glass-card block-lessons-card tw:border-solid tw:border-(--glass-border) tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:p-[22px] tw:col-[1_/_-1] tw:[border-width:1px] tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:max-760:p-[18px] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1] tw:[&_ol]:m-[12px_0_0] tw:[&_ol]:pl-[18px]">
               <div className="block-lessons-head tw:flex tw:items-center tw:justify-between tw:gap-[12px] tw:flex-wrap tw:[&_.btn]:flex-[0_0_auto]">
-                <h3 className="tw:text-[clamp(1.08rem,_1.8vw,_1.35rem)] tw:leading-[1.38] tw:tracking-[-0.008em] tw:[font-family:'Unbounded',_sans-serif]">
+                <h3 className="tw:text-[clamp(1.08rem,_1.8vw,_1.35rem)] tw:leading-[1.38] tw:tracking-[-0.008em] tw:[font-family:'Inter',_sans-serif]">
                   Уроки
                 </h3>
                 {isCourseEditMode && (
@@ -454,7 +453,7 @@ export function BlockPage({
               </div>
               {selectedBlock.lessons.length === 0 && (
                 <div className="course-editor-panel block-empty-lessons tw:mt-[12px] tw:rounded-[14px] tw:p-[12px] tw:grid tw:gap-[10px] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)] tw:[justify-items:start]">
-                  <h4 className="tw:m-[0] tw:text-(--heading) tw:text-[0.95rem] tw:[font-family:'Unbounded',_sans-serif]">
+                  <h4 className="tw:m-[0] tw:text-(--heading) tw:text-[0.95rem] tw:[font-family:'Inter',_sans-serif]">
                     В этом модуле пока нет уроков
                   </h4>
                   <p className="tw:m-[0] tw:text-(--muted) tw:leading-[1.72] tw:text-[1rem] tw:tracking-[0.012em]">
@@ -605,7 +604,7 @@ export function BlockPage({
             </article>
 
             {!isCourseEditMode && (
-              <article className="glass-card block-practice-card tw:border-solid tw:border-(--glass-border) tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:p-[22px] tw:[border-width:1px] tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:max-760:p-[18px] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1] tw:[&_h3]:[font-family:'Unbounded',_sans-serif] tw:[&_h3]:text-[0.98rem] tw:[&_li]:mb-[10px] tw:[&_li]:text-(--muted) tw:[&_li]:leading-[1.4]">
+              <article className="glass-card block-practice-card tw:border-solid tw:border-(--glass-border) tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:p-[22px] tw:[border-width:1px] tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:max-760:p-[18px] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1] tw:[&_h3]:[font-family:'Inter',_sans-serif] tw:[&_h3]:text-[0.98rem] tw:[&_li]:mb-[10px] tw:[&_li]:text-(--muted) tw:[&_li]:leading-[1.4]">
                 <h3>Практика и задания</h3>
                 <ul className="practice-progress-list tw:m-[12px_0_0] tw:p-[0] tw:[.block-practice-card_&]:pl-[0] tw:[list-style:none] tw:[&_li_+_li]:mt-[8px]">
                   {selectedBlock.practice.map((task) => (

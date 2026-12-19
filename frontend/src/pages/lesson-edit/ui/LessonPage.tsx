@@ -181,7 +181,7 @@ export function LessonPage({
 
   return (
     <section
-      className={`container section lesson-view tw:relative tw:z-[1] tw:w-[min(1360px,_96vw)] tw:max-w-[100%] tw:mt-[8px] tw:m-[0_auto] tw:[&.is-course-edit-layout]:w-[min(1720px,_98vw)] tw:[&.is-learning-layout]:w-[min(1600px,_98vw)] tw:[--muted:#4f493f] tw:[--ink-accent:#564556] tw:[--glass-bg:rgba(250,_247,_241,_0.74)] tw:[--glass-bg-strong:rgba(252,_250,_246,_0.92)] tw:[--glass-blur:18px] tw:[--glass-backdrop:blur(var(--glass-blur))_saturate(140%)] tw:[--glass-fallback-bg:rgba(243,_239,_231,_0.94)] tw:dark:[--muted:#c4b9a7] tw:dark:[--eyebrow:#a0c4ff] tw:dark:[--ink-accent:#dfd2bf] tw:dark:[--info-text:#b7ab99] tw:dark:[--glass-bg:rgba(34,_34,_34,_0.74)] tw:dark:[--glass-bg-strong:rgba(44,_44,_44,_0.92)] tw:dark:[--glass-fallback-bg:rgba(31,_31,_31,_0.96)] tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)] tw:[&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg)] tw:no-backdrop-filter:[&_.glass-card]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[&_.glass-card]:[background:var(--glass-fallback-bg)] tw:[&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:var(--glass-backdrop)] tw:[&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&_.glass-card::after]:[content:none] ${
+      className={`container section lesson-view tw:relative tw:z-[1] tw:w-full! tw:[&:has(.lesson-draft-preview)>.section-top]:hidden! tw:[&:has(.lesson-draft-preview)_.course-editor-grid]:hidden! tw:[&:has(.lesson-draft-preview)_.lesson-mode-switch]:hidden! tw:[&:has(.lesson-draft-preview)_.lesson-editor-panel]:bg-transparent! tw:[&:has(.lesson-draft-preview)_.lesson-editor-panel]:border-0! tw:[&:has(.lesson-draft-preview)_.lesson-editor-panel]:p-0! tw:[&:has(.lesson-draft-preview)_.lesson-editor-panel]:mt-0! tw:max-w-[100%] tw:mt-[8px] tw:m-[0_auto]   tw:[--muted:#4f493f] tw:[--ink-accent:#564556] tw:[--glass-bg:rgba(250,_247,_241,_0.74)] tw:[--glass-bg-strong:rgba(252,_250,_246,_0.92)] tw:[--glass-blur:18px] tw:[--glass-backdrop:blur(var(--glass-blur))_saturate(140%)] tw:[--glass-fallback-bg:rgba(243,_239,_231,_0.94)] tw:dark:[--muted:#c4b9a7] tw:dark:[--eyebrow:#a0c4ff] tw:dark:[--ink-accent:#dfd2bf] tw:dark:[--info-text:#b7ab99] tw:dark:[--glass-bg:rgba(34,_34,_34,_0.74)] tw:dark:[--glass-bg-strong:rgba(44,_44,_44,_0.92)] tw:dark:[--glass-fallback-bg:rgba(31,_31,_31,_0.96)]  tw:[&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg)] tw:no-backdrop-filter:[&_.glass-card]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[&_.glass-card]:[background:var(--glass-fallback-bg)] tw:[&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:var(--glass-backdrop)] tw:[&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&_.glass-card::after]:[content:none] ${
         isCourseEditMode ? 'is-course-edit-layout' : 'is-learning-layout'
       }`}
     >
@@ -199,8 +199,7 @@ export function LessonPage({
         className={
           isCourseEditMode ? 'is-course-edit-layout' : 'is-learning-layout'
         }
-        chatEnabled={!isCourseEditMode}
-        chatAvailable={isChatAvailable}
+        chatEnabled={isChatAvailable}
         chatKey={selectedLesson.id}
         chatProps={{
           courseId: selectedCourse.id,
@@ -216,6 +215,7 @@ export function LessonPage({
         }}
       >
         <CourseNavigationTree
+          compact
           selectedCourse={selectedCourse}
           selectedBlock={selectedBlock}
           selectedLessonId={selectedLesson.id}
@@ -237,7 +237,7 @@ export function LessonPage({
             );
           }}
         >
-          <div className="lesson-scroll-frame tw:relative tw:isolate tw:overflow-visible tw:w-[100%] tw:min-w-[0] tw:p-[clamp(28px,_3vw,_42px)] tw:border-solid tw:border-(--glass-border) tw:rounded-[24px] tw:[border-width:1px] tw:dark:border-[rgba(233,_222,_203,_0.24)] tw:[background:var(--glass-bg-strong)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[-webkit-backdrop-filter:none] tw:[backdrop-filter:none] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:pointer-events-none tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[&::after]:[content:none] tw:[&_.glass-card]:[background:var(--glass-bg-strong)] tw:[&_.glass-card]:[backdrop-filter:none] tw:[&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
+          <div className="lesson-scroll-frame tw:[&:has(.lesson-draft-preview)]:p-0! tw:[&:has(.lesson-draft-preview)]:bg-(--panel-bg)! tw:[&:has(.lesson-draft-preview)]:shadow-none! tw:relative tw:isolate tw:overflow-visible tw:w-[100%] tw:min-w-[0] tw:p-[clamp(28px,_3vw,_42px)] tw:border-solid tw:border-(--glass-border) tw:rounded-[24px] tw:[border-width:1px] tw:dark:border-[rgba(233,_222,_203,_0.24)] tw:[background:var(--glass-bg-strong)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[-webkit-backdrop-filter:none] tw:[backdrop-filter:none] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:pointer-events-none tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[&::after]:[content:none] tw:[&_.glass-card]:[background:var(--glass-bg-strong)] tw:[&_.glass-card]:[backdrop-filter:none] tw:[&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
             <div
               className="lesson-mode-switch tw:inline-flex tw:items-center tw:gap-[4px] tw:mb-[14px] tw:p-[4px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.34)] tw:rounded-[10px] tw:[.generated-course-learning-grid_&]:mb-[0] tw:[border-width:1px] tw:dark:border-[rgba(var(--accent-rgb),_0.42)] tw:[background:var(--glass-bg-strong)] tw:[.generated-course-learning-grid_&]:[justify-self:start]"
               role="tablist"
@@ -378,15 +378,10 @@ export function LessonPage({
                   </article>
                 ) : !isCourseEditMode ? (
                   <div className="lesson-theory-content">
-                    <p className="course-category tw:m-[0] tw:text-[0.8rem] tw:uppercase tw:tracking-[0.08em] tw:text-(--accent) tw:font-[700]">
-                      {selectedCourse.title}
-                    </p>
-                    <p className="lesson-summary tw:m-[12px_0_0] tw:text-(--ink-accent) tw:font-[700] tw:[.page.is-inner-page_&]:mt-[16px] tw:[.page.is-inner-page_&]:text-[1.08rem] tw:[.page.is-inner-page_&]:leading-[1.68] tw:[.page.is-inner-page_&]:tracking-[0.01em]">
-                      {selectedLesson.summary}
-                    </p>
                     <ContentBlocks
+                      documentTitle={selectedLesson.title}
                       ref={theoryContentRef}
-                      blocks={visibleContentBlocks}
+                      blocks={editorContentBlocks}
                       lessonId={selectedLesson.id}
                     />
                   </div>

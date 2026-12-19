@@ -7,6 +7,12 @@ from contextlib import asynccontextmanager
 from pydantic import BaseModel, Field
 
 from src.core.database import session_factory
+from src.courses.ai.prompts.tools import (
+    GET_OUTLINE_DESCRIPTION,
+    LIST_DOCUMENTS_DESCRIPTION,
+    READ_SECTIONS_DESCRIPTION,
+    SEARCH_DOCUMENTS_DESCRIPTION,
+)
 from src.courses.ai.schemas.contexts import Context
 from src.courses.application.knowledge.document_reader import DocumentReader, ReadMode
 from src.courses.infra.knowledge.database.repos.document import SqlDocumentRepository
@@ -80,10 +86,7 @@ async def _reader(runtime: Runtime[Context, object]) -> AsyncIterator[DocumentRe
 
 @tool(
     name="list_documents",
-    description=(
-        "Каталог документов пользователя: [id] название · токены · темы или начало текста. "
-        "Не запрашивай повторно известный каталог. Для продолжения передай next_cursor."
-    ),
+    description=LIST_DOCUMENTS_DESCRIPTION,
 )
 async def list_documents(runtime: Runtime[Context, object], schema: CatalogInput) -> str:
     async with _reader(runtime) as documents:
@@ -102,10 +105,7 @@ async def list_documents(runtime: Runtime[Context, object], schema: CatalogInput
 
 @tool(
     name="get_outline",
-    description=(
-        "Оглавление нескольких документов или веток без текста. [id] заголовок · токены ветки, "
-        "+ есть подразделы, * есть собственный текст. Для продолжения сохрани параметры."
-    ),
+    description=GET_OUTLINE_DESCRIPTION,
 )
 async def get_outline(runtime: Runtime[Context, object], schema: OutlineInput) -> str:
     async with _reader(runtime) as documents:
@@ -114,15 +114,9 @@ async def get_outline(runtime: Runtime[Context, object], schema: OutlineInput) -
 
 @tool(
     name="read_sections",
-    description=(
-        "Принимает ID разделов и текстовых блоков. preview — ориентиры, не доказательства. "
-        "balanced — текст с отдельным next_cursor для каждой ветки. Для продолжения balanced "
-        "передай ID одной ветки и её курсор, sequential — исходный список. Сохрани recursive."
-    ),
+    description=READ_SECTIONS_DESCRIPTION,
 )
-async def read_sections(
-    runtime: Runtime[Context, object], schema: ReadSectionsInput
-) -> str:
+async def read_sections(runtime: Runtime[Context, object], schema: ReadSectionsInput) -> str:
     async with _reader(runtime) as documents:
         return await documents.read_sections(
             schema.node_ids,
@@ -134,11 +128,7 @@ async def read_sections(
 
 @tool(
     name="search_documents",
-    description=(
-        "Поиск слов по исходным заголовкам и тексту. node_ids=[] — все доступные документы, "
-        "иначе только выбранные ветки. Чтобы читать с найденного блока, передай read_cursor "
-        "как cursor в read_sections с одним указанным ID и recursive=true."
-    ),
+    description=SEARCH_DOCUMENTS_DESCRIPTION,
 )
 async def search_documents(runtime: Runtime[Context, object], schema: SearchInput) -> str:
     async with _reader(runtime) as documents:

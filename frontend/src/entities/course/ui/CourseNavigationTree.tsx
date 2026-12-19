@@ -31,6 +31,8 @@ export interface CourseNavigationTreeProps {
   openPractice: (practiceId: string) => void;
   mode?: string;
   onCollapse?: () => void;
+  compact?: boolean;
+  onOpenModuleOverview?: () => void;
   /** Пространство ключей вкладок для учебных уроков с локальными ID. */
   lessonTabScope?: string;
   /** Прогресс ученика с backend: { [lessonId]: LessonProgress | null }. */
@@ -110,6 +112,8 @@ export function CourseNavigationTree({
   openPractice,
   mode = 'theory',
   onCollapse,
+  compact = false,
+  onOpenModuleOverview,
   lessonTabScope,
   lessonProgressById = null,
   progressSummary = null,
@@ -193,10 +197,10 @@ export function CourseNavigationTree({
     return () => window.cancelAnimationFrame(frame);
   }, [activeId, activeBlockId]);
 
-  const button =
-    'tw:w-full tw:min-w-0 tw:rounded-[12px] tw:border tw:border-solid tw:border-transparent tw:bg-transparent tw:p-[12px] tw:text-left tw:[font-family:inherit] tw:text-[16px] tw:font-semibold tw:leading-[1.5] tw:text-(--text) tw:cursor-pointer tw:hover:bg-(--surface) tw:focus-visible:outline-2 tw:focus-visible:outline-(--contrast)';
-  const active =
-    'tw:border-(--navigation-active-border)! tw:bg-(--navigation-active)!';
+  const button = `tw:w-full tw:min-w-0 tw:rounded-[12px] tw:border tw:border-solid tw:border-transparent tw:bg-transparent tw:text-left tw:[font-family:inherit] tw:font-semibold tw:leading-[1.5] tw:text-(--text) tw:cursor-pointer tw:hover:bg-(--surface) tw:focus-visible:outline-2 tw:focus-visible:outline-(--contrast) ${compact ? 'tw:p-[10px_12px] tw:text-[14px] tw:font-medium! tw:leading-[1.4]! tw:rounded-[9px]!' : 'tw:p-[12px] tw:text-[16px]'}`;
+  const active = compact
+    ? 'tw:border-[color-mix(in_srgb,var(--line)_65%,var(--contrast))]! tw:bg-[color-mix(in_srgb,var(--panel-bg)_88%,var(--contrast))]!'
+    : 'tw:border-(--navigation-active-border)! tw:bg-(--navigation-active)!';
   return (
     <aside
       aria-label="Навигация по курсу"
@@ -204,6 +208,15 @@ export function CourseNavigationTree({
     >
       {onCollapse && (
         <div className="tw:px-[4px] tw:pt-[8px] tw:pb-[12px] tw:flex tw:items-center tw:justify-end tw:gap-[12px]">
+          {onOpenModuleOverview && (
+            <button
+              type="button"
+              onClick={onOpenModuleOverview}
+              className="tw:mr-auto tw:inline-flex tw:min-w-0 tw:cursor-pointer tw:items-center tw:gap-[6px] tw:rounded-[8px] tw:border-0 tw:bg-transparent tw:px-[4px] tw:py-[8px] tw:text-left tw:text-[14px] tw:font-semibold tw:text-(--ink-accent) tw:hover:underline"
+            >
+              <Chevron />К обзору модуля
+            </button>
+          )}
           <button
             type="button"
             onClick={onCollapse}
@@ -218,7 +231,7 @@ export function CourseNavigationTree({
       )}
       <div
         ref={treeRef}
-        className={`${themedScrollbarClass} course-nav-tree-scroll tw:max-h-[calc(100dvh_-_164px)] tw:overflow-y-auto tw:overflow-x-hidden tw:px-[4px] tw:py-[8px] tw:[overscroll-behavior:contain] tw:[scrollbar-gutter:stable] tw:max-760:max-h-[314px]`}
+        className={`${themedScrollbarClass} course-nav-tree-scroll ${compact ? 'tw:px-[8px]! tw:pt-0! tw:[&_strong]:leading-[1.35] tw:[&_[role=progressbar]]:h-[4px] tw:[&_.course-nav-block]:border-t! tw:[&_.course-nav-block]:border-solid! tw:[&_.course-nav-block]:border-(--line)! tw:[&_.course-nav-block>ul]:ml-0 tw:[&_.course-nav-block>ul]:pl-0 tw:[&_.course-nav-block>ul]:border-0 tw:[&_.course-nav-block>ul]:mt-[4px]' : ''} tw:max-h-[calc(100dvh_-_164px)] tw:overflow-y-auto tw:overflow-x-hidden tw:px-[4px] tw:py-[8px] tw:[overscroll-behavior:contain] tw:[scrollbar-gutter:stable] tw:max-760:max-h-[314px]`}
       >
         <strong
           data-tip={selectedCourse.title}
@@ -229,7 +242,7 @@ export function CourseNavigationTree({
         <div className="tw:my-[14px]">
           <p className="tw:m-0 tw:text-[14px] tw:text-(--muted)">
             {isMetrics
-              ? 'Метрики курса'
+              ? 'Статистика курса'
               : `${completed} из ${total} ${isPractice ? 'заданий' : 'уроков'} пройдено · ${percent}%`}
           </p>
           {!isMetrics && (
@@ -282,7 +295,7 @@ export function CourseNavigationTree({
                       else openBlock(block.id);
                     }
                   }}
-                  className={`${button} course-nav-block-btn tw:border-(--line)! tw:bg-(--surface)!`}
+                  className={`${button} course-nav-block-btn ${compact ? 'tw:px-[5px]! tw:pt-[14px]! tw:font-semibold! tw:[&>span:first-child]:text-(--ink-accent) tw:[&>span:first-child]:tracking-wider' : 'tw:border-(--line)! tw:bg-(--surface)!'}`}
                 >
                   <span className="tw:mb-[8px] tw:block tw:text-[11px] tw:uppercase tw:text-(--muted)">
                     Модуль {String(blockIndex + 1).padStart(2, '0')}
@@ -333,25 +346,36 @@ export function CourseNavigationTree({
                             }
                             className={`${button} course-nav-item-btn ${selected ? `is-active ${active}` : 'tw:py-[8px]! tw:text-[14px]!'}`}
                           >
-                            {selected && (
+                            {selected && !compact && (
                               <span className="tw:mb-[8px] tw:block tw:text-[11px] tw:uppercase tw:text-(--muted)">
                                 Текущий урок
                               </span>
                             )}
                             <span className="tw:flex tw:min-w-0 tw:items-start tw:gap-[12px]">
-                              {!selected && (
-                                <span className="tw:flex tw:h-[21px] tw:w-[14px] tw:shrink-0 tw:items-center tw:justify-center tw:text-(--muted)">
-                                  {status === 'not_started' ? (
-                                    <TreeIcon name="next" />
-                                  ) : (
-                                    <ProgressDot status={status} />
-                                  )}
+                              {compact && status === 'not_started' ? (
+                                <span
+                                  aria-hidden="true"
+                                  className="tw:w-[18px] tw:shrink-0 tw:text-[12px] tw:leading-[20px] tw:tabular-nums tw:text-(--muted)"
+                                >
+                                  {String(index + 1).padStart(2, '0')}
                                 </span>
+                              ) : (
+                                (!selected || status !== 'not_started') && (
+                                  <span className="tw:flex tw:h-[21px] tw:w-[14px] tw:shrink-0 tw:items-center tw:justify-center tw:text-(--muted)">
+                                    {status === 'not_started' ? (
+                                      <TreeIcon name="next" />
+                                    ) : (
+                                      <ProgressDot status={status} />
+                                    )}
+                                  </span>
+                                )
                               )}
                               <span
-                                className={`tw:min-w-0 tw:[overflow-wrap:anywhere] tw:[text-wrap:pretty] ${selected ? 'tw:line-clamp-3' : 'tw:line-clamp-2'}`}
+                                className={`tw:min-w-0 tw:[overflow-wrap:anywhere] tw:[text-wrap:pretty] ${compact ? '' : selected ? 'tw:line-clamp-3' : 'tw:line-clamp-2'}`}
                               >
-                                {index + 1}. {item.title}
+                                {(!compact || status !== 'not_started') &&
+                                  `${index + 1}. `}
+                                {item.title}
                               </span>
                             </span>
                           </button>
@@ -380,12 +404,17 @@ export function CourseNavigationTree({
                                         part.id,
                                       )
                                     }
-                                    className={`${button} course-nav-lesson-part tw:flex tw:min-h-[54px] tw:items-center tw:gap-[10px] tw:text-[14px]! ${activeTab === part.id ? active : ''}`}
+                                    className={`${button} course-nav-lesson-part tw:flex tw:items-center tw:gap-[10px] tw:text-[14px]! ${compact ? 'tw:min-h-[36px] tw:py-[6px]! tw:border-transparent! tw:relative tw:aria-pressed:before:absolute tw:aria-pressed:before:left-0 tw:aria-pressed:before:h-[18px] tw:aria-pressed:before:w-[3px] tw:aria-pressed:before:rounded-full tw:aria-pressed:before:bg-(--contrast) ' : 'tw:min-h-[54px]'} ${activeTab === part.id ? active : ''}`}
                                   >
                                     <span
                                       className={`tw:flex tw:w-[14px] tw:shrink-0 tw:items-center tw:justify-center ${activeTab === part.id ? 'tw:text-(--eyebrow)' : 'tw:text-(--muted)'}`}
                                     >
-                                      {partDone || part.id === 'questions' ? (
+                                      {compact && !partDone ? (
+                                        <span
+                                          className={`tw:size-[6px] tw:rounded-full ${activeTab === part.id ? 'tw:bg-(--contrast)' : 'tw:bg-(--muted)'}`}
+                                        />
+                                      ) : partDone ||
+                                        part.id === 'questions' ? (
                                         <ProgressDot status={partStatus} />
                                       ) : (
                                         <TreeIcon

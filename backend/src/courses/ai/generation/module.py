@@ -15,7 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import session_factory
 from src.courses.ai.generation.lesson import LessonAgentState
-from src.courses.ai.prompts.generation.structure import MODULE_STRUCTURE_PROMPT
+from src.courses.ai.prompts.generation.structure import (
+    MODULE_STRUCTURE_PROMPT,
+    MODULE_STRUCTURE_REQUEST,
+)
 from src.courses.ai.prompts.models import ModuleStructure
 from src.courses.ai.schemas.contexts import Context
 from src.courses.ai.serialization import typed_node
@@ -75,44 +78,11 @@ class ModuleAgent:
             system_prompt=MODULE_STRUCTURE_PROMPT,
             output_strategy=ToolOutputStrategy(ModuleStructure),
         )
-        prompt_template = f"""\
-        Спроектируй структуру текущего учебного модуля.
-
-        ## Контекст курса
-
-        Целевая аудитория:
-        {state["audience_description"]}
-
-        Конечные цели обучения курса:
-        {state["learning_objectives"]}
-
-        ## Текущий модуль
-
-        ВАЖНО:
-        порядковый номер места модуля не используется в образовательной траектории.
-
-        Не добавляй номер в title.
-        Не используй названия вида "Модуль 1. ...".
-
-        Описание и требования к содержанию модуля:
-        {state["module_description"]}
-
-        ## Задача
-
-        Определи структуру модуля так, чтобы он:
-        - соответствовал уровню целевой аудитории;
-        - выполнял свою роль в общей программе;
-        - достигал заявленных образовательных результатов;
-        - состоял из последовательных уроков;
-        - не требовал знаний, которые появятся только позже;
-        - не дублировал материал соседних этапов;
-        - содержал минимально достаточное количество уроков.
-
-        Каждый урок должен представлять отдельный логический шаг
-        в освоении материала.
-
-        Верни результат строго по переданной JSON Schema.
-        """
+        prompt_template = MODULE_STRUCTURE_REQUEST.format(
+            audience=state["audience_description"],
+            objectives=", ".join(state["learning_objectives"]),
+            description=state["module_description"],
+        )
         logger.info(
             "Planning module structure by description: '%s ...'",
             state["module_description"][:100],

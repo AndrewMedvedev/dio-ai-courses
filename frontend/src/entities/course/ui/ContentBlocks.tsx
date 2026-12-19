@@ -18,6 +18,7 @@ import {
 } from '@/shared/ui/content-preview';
 import { MermaidDiagram } from '@/shared/ui/mermaid-diagram';
 import { SyntaxHighlightedCode } from '@/shared/ui/syntax-highlighted-code';
+import { formatLessonMarkdown } from '../lib/format-lesson-markdown';
 import { normalizeQuizQuestions } from '../lib/quiz';
 import { ContentBlockSources } from './ContentBlockSources';
 import { hasSources } from './content-block-sources';
@@ -33,13 +34,243 @@ interface BlockProps {
   index: number;
 }
 
+export function LessonTheoryTitle({ title }: { title: string }) {
+  return (
+    <h1 className="tw:m-[0_0_20px] tw:wrap-anywhere tw:text-balance tw:text-[clamp(23px,2.85vw,41px)] tw:leading-[1.24] tw:text-(--heading) tw:[font-family:Inter,sans-serif]">
+      {title.replace(/(\s)([а-яёa-z])\s+/giu, '$1$2\u00a0')}
+    </h1>
+  );
+}
+
 export interface ContentBlocksProps {
-  presentation?: 'cards' | 'document';
+  startIndex?: number;
+  documentTitle?: string;
   blocks: BlockData[] | null | undefined;
   /** Владелец картинок курса: из его папки в хранилище берутся изображения. */
   ownerUserId?: string | null;
   lessonId?: string | null;
 }
+
+const documentLayout = [
+  'is-document',
+  'tw:min-w-0',
+  'tw:wrap-anywhere',
+  'tw:grid-cols-[minmax(0,1fr)]',
+  'tw:[&_.content-block-card]:border-0!',
+  'tw:[&_.content-block-card]:[background:transparent]!',
+  'tw:[&_.content-block-card]:p-0!',
+  'tw:[&_.content-block-card]:shadow-none!',
+  'tw:[&_.content-block-card_>_.course-viewer-eyebrow]:hidden!',
+  'course-viewer-card',
+  'theory-section',
+  'tw:border-none',
+  'tw:border-[currentcolor]',
+  'tw:rounded-[0]',
+  'tw:p-[0]',
+  'tw:grid',
+  'tw:gap-[16px]',
+  'tw:w-[100%]',
+  'tw:[border-width:0]',
+  'tw:[background:transparent]',
+  'tw:[box-shadow:none]',
+  'tw:[-webkit-backdrop-filter:var(--glass-backdrop)]',
+  'tw:[backdrop-filter:none]',
+  'tw:[&_h1]:m-[0]',
+].join(' ');
+
+const proseStyles = [
+  'tw:[&_.lesson-markdown>ul>li]:marker:text-(--ink-accent)',
+  'tw:@container',
+  'tw:[&_.content-blocks-list]:[counter-reset:lesson-section]',
+  'tw:[&_[data-section]]:[counter-increment:lesson-section]',
+  'tw:[&_[data-section]>.lesson-reading-row-number:empty]:before:content-[counter(lesson-section,decimal-leading-zero)]',
+  'tw:[&_.lesson-markdown]:[background:transparent]!',
+  'tw:[&_.lesson-markdown]:p-0!',
+  'tw:[&_.lesson-markdown]:mt-0!',
+  'tw:[&_.lesson-markdown]:shadow-none!',
+  'tw:[&_.lesson-markdown]:text-(--heading)',
+  'tw:[&_.lesson-markdown_:is(h2,h3,h4)]:text-balance',
+  'tw:[&_.lesson-markdown_:is(h2,h3,h4)]:text-(--heading)',
+  'tw:[&_.lesson-markdown_:is(h2,h3)]:[font-family:Inter,sans-serif]',
+  'tw:[&_.lesson-markdown_h2]:text-[clamp(20px,2.1vw,26px)]',
+  'tw:[&_.lesson-markdown_h2]:leading-[1.34]',
+  'tw:[&_.lesson-markdown_h2]:m-[0_0_16px]',
+  'tw:[&_.lesson-markdown_h2:not(:first-child)]:mt-[clamp(32px,3vw,44px)]',
+  'tw:[&_.lesson-markdown_h3]:text-[clamp(18px,1.55vw,21px)]',
+  'tw:[&_.lesson-markdown_h3]:leading-[1.42]',
+  'tw:[&_.lesson-markdown_h3]:m-[0_0_12px]',
+  'tw:[&_.lesson-markdown_h3:not(:first-child)]:mt-[30px]',
+  'tw:[&_.lesson-markdown_h4]:text-[length:var(--lesson-title-size)]',
+  'tw:[&_.lesson-markdown_h4]:leading-[1.4]',
+  'tw:[&_.lesson-markdown_h4]:m-[0_0_8px]',
+  'tw:[&_.lesson-markdown_h4:not(:first-child)]:mt-[24px]',
+  'tw:[&_.lesson-markdown_p]:m-0',
+  'tw:[&_.lesson-markdown_p]:text-pretty',
+  'tw:[&_.lesson-markdown>p:not(:last-child,.lesson-reading-lead)]:mb-[1.1em]',
+  'tw:[&_.lesson-markdown_blockquote]:m-[24px_0]',
+  'tw:[&_.lesson-markdown_blockquote]:[border-left:3px_solid_var(--contrast)]',
+  'tw:[&_.lesson-markdown_blockquote]:rounded-[0_12px_12px_0]',
+  'tw:[&_.lesson-markdown_blockquote]:py-[16px]',
+  'tw:[&_.lesson-markdown_blockquote]:px-[clamp(14px,2vw,24px)]',
+  'tw:[&_.lesson-markdown_blockquote_p+p]:mt-[0.8em]',
+  'tw:[&_.lesson-markdown_blockquote]:bg-[color-mix(in_srgb,var(--panel-bg)_89%,var(--contrast))]',
+  'tw:[&_.lesson-markdown_pre]:bg-(--code-bg)!',
+  'tw:[&_.lesson-markdown_pre]:p-[20px]!',
+  'tw:[&_.lesson-markdown_pre]:rounded-[16px]!',
+  'tw:[&_.lesson-markdown_pre]:border-(--line)!',
+  'tw:[--lesson-copy:clamp(18px,1.12vw,19px)]',
+  'tw:[--lesson-title-size:clamp(21px,1.35vw,23px)]',
+  'tw:max-760:[--lesson-copy:17px]',
+  'tw:max-760:[--lesson-title-size:20px]',
+  'tw:[--lesson-key:var(--ink-accent)]',
+  'tw:dark:[--lesson-key:var(--success-text)]',
+  'tw:[&_.lesson-markdown_:is(p,li,td)]:text-(--heading)!',
+  'tw:[&_.lesson-markdown_:is(p,li)]:text-[length:var(--lesson-copy)]!',
+  'tw:[&_.lesson-markdown_:is(p,li)]:leading-[1.72]!',
+  'tw:[&_.lesson-markdown_:is(p,li)]:font-medium',
+  'tw:[&_.lesson-markdown_:is(p,li)]:tracking-normal',
+  'tw:[&_.lesson-markdown_:is(p,li)_em]:text-(--eyebrow)!',
+  'tw:[&_.lesson-markdown_:is(td,th)]:text-[1rem]!',
+  'tw:[&_.lesson-markdown_strong]:font-bold',
+  'tw:[&_.lesson-markdown_strong]:text-(--lesson-key)!',
+  'tw:[&_.lesson-markdown_p>strong]:bg-[color-mix(in_srgb,var(--contrast)_15%,transparent)]',
+  'tw:[&_.lesson-markdown_p>strong]:rounded-[4px]',
+  'tw:[&_.lesson-markdown_p>strong]:box-decoration-clone',
+  'tw:[&_.lesson-markdown_p>strong]:px-[3px]',
+  'tw:[&_.lesson-markdown_blockquote_strong]:bg-transparent!',
+  'tw:[&_.lesson-markdown_blockquote_strong]:px-0!',
+  'tw:[&_.lesson-markdown_.lesson-reading-lead]:text-[clamp(18px,1.35vw,21px)]!',
+  'tw:[&_.lesson-reading-lead]:border-0',
+  'tw:[&_.lesson-reading-lead]:border-l-[3px]',
+  'tw:[&_.lesson-reading-lead]:border-solid',
+  'tw:[&_.lesson-reading-lead]:border-(--contrast)',
+  'tw:[&_.lesson-reading-lead]:pl-[20px]',
+  'tw:max-760:[&_.lesson-reading-lead]:pl-[14px]',
+  'tw:[&_.lesson-reading-lead]:not-last:mb-[26px]!',
+].join(' ');
+
+const sectionStyles = [
+  'tw:[&_.lesson-markdown_.lesson-reading-rows_.lesson-reading-row-title]:text-[length:var(--lesson-title-size)]!',
+  'tw:[&_.lesson-reading-rows_.lesson-reading-row-body>:is(h1,h2).lesson-reading-row-title]:text-[length:var(--lesson-title-size)]!',
+  'tw:[&_.lesson-reading-rows_.lesson-reading-row-body>:is(h1,h2).lesson-reading-row-title]:m-[0_0_6px]!',
+  'tw:[&_.lesson-reading-rows_.lesson-reading-row-body>:is(h1,h2).lesson-reading-row-title]:[font-family:inherit]!',
+  'tw:[&_.lesson-reading-row-body]:min-w-0',
+  'tw:[&_.lesson-reading-row-body]:leading-[1.72]',
+  'tw:[&_.lesson-reading-row-body]:tracking-normal',
+  'tw:[&_.lesson-reading-row-title]:font-bold',
+  'tw:[&_.lesson-reading-rows]:my-[14px]!',
+  'tw:[&_.lesson-reading-rows]:list-none',
+  'tw:[&_.lesson-reading-rows]:p-0!',
+  'tw:[&_.lesson-reading-row]:m-0!',
+  'tw:[&_.lesson-reading-row]:grid',
+  'tw:[&_.lesson-reading-row]:grid-cols-[34px_minmax(0,1fr)]',
+  'tw:[&_.lesson-reading-row]:gap-[12px]',
+  'tw:[&_.lesson-reading-row]:border-0',
+  'tw:[&_.lesson-reading-row+li]:border-t',
+  'tw:[&_.lesson-reading-row+li]:border-solid',
+  'tw:[&_.lesson-reading-row+li]:border-(--line)',
+  'tw:[&_.lesson-reading-row]:p-[24px_0]!',
+  'tw:[&_.lesson-markdown>ul.lesson-reading-rows>.lesson-reading-row]:py-[8px]!',
+  'tw:[&_.lesson-reading-row-number]:font-bold',
+  'tw:[&_.lesson-reading-row-title]:m-[0_0_10px]!',
+  'tw:[&_.lesson-reading-row-title]:[font-family:inherit]!',
+  'tw:[&_.lesson-reading-row-body>p]:m-0!',
+  'tw:[&_.lesson-reading-row-body>p+p]:mt-[0.9em]!',
+  'tw:[&_.lesson-reading-row-body>.lesson-reading-rows]:my-[12px]!',
+  'tw:[&_.lesson-reading-row-body>.lesson-reading-rows:last-child]:mb-0!',
+  'tw:[&_.lesson-reading-row-body>.lesson-reading-rows>.lesson-reading-row]:border-0!',
+  'tw:[&_.lesson-reading-row-body>.lesson-reading-rows>.lesson-reading-row]:py-[5px]!',
+  'tw:[&_.lesson-reading-row-body>ul.lesson-reading-rows>.lesson-reading-row]:grid-cols-[8px_minmax(0,1fr)]',
+  'tw:[&_.lesson-reading-row-number]:text-(--lesson-key)',
+  'tw:[&_.lesson-reading-row-number]:text-[14px]',
+  'tw:[&_.lesson-reading-row-number]:tabular-nums',
+  'tw:[&_ol.lesson-reading-rows>.lesson-reading-row>.lesson-reading-row-number]:grid',
+  'tw:[&_ol.lesson-reading-rows>.lesson-reading-row>.lesson-reading-row-number]:place-items-center',
+  'tw:[&_ol.lesson-reading-rows>.lesson-reading-row>.lesson-reading-row-number]:h-[32px]',
+  'tw:[&_ol.lesson-reading-rows>.lesson-reading-row>.lesson-reading-row-number]:rounded-[9px]',
+  'tw:[&_ol.lesson-reading-rows>.lesson-reading-row>.lesson-reading-row-number]:bg-[color-mix(in_srgb,var(--contrast)_20%,transparent)]',
+  'tw:[&_.lesson-reading-row-body>strong:first-child]:text-(--eyebrow)!',
+  'tw:[&_.lesson-reading-row-body>.lesson-reading-definition]:mt-[4px]!',
+  'tw:[&_.lesson-reading-row-title]:leading-[1.38]!',
+  'tw:[&_.lesson-reading-row-title]:text-(--heading)!',
+  'tw:[&_ul.lesson-reading-rows>.lesson-reading-row]:grid-cols-[9px_minmax(0,1fr)]',
+  'tw:[&_ul.lesson-reading-rows>.lesson-reading-row>.lesson-reading-row-number]:text-[length:var(--lesson-copy)]',
+  'tw:[&_ul.lesson-reading-rows>.lesson-reading-row>.lesson-reading-row-number]:text-(--eyebrow)',
+  'tw:max-760:[&_ol.lesson-reading-rows>.lesson-reading-row]:grid-cols-[28px_minmax(0,1fr)]',
+  'tw:max-760:[&_.lesson-reading-row]:gap-[9px]',
+].join(' ');
+
+const flowStyles = [
+  'tw:[&_.lesson-markdown>ol:not(.lesson-reading-rows,.lesson-flow)>li]:marker:font-bold',
+  'tw:[&_.lesson-markdown>ol:not(.lesson-reading-rows,.lesson-flow)>li]:marker:text-(--ink-accent)',
+  'tw:[&_.lesson-flow]:my-[18px]!',
+  'tw:[&_.lesson-flow]:grid',
+  'tw:[&_.lesson-flow]:auto-cols-fr',
+  'tw:[&_.lesson-flow]:grid-flow-col',
+  'tw:[&_.lesson-flow]:gap-[72px]',
+  'tw:[&_.lesson-flow]:rounded-[12px]',
+  'tw:[&_.lesson-flow]:bg-(--surface)',
+  'tw:[&_.lesson-flow]:p-[20px_24px]!',
+  'tw:[&_.lesson-flow]:list-none',
+  'tw:[&_.lesson-flow-step]:relative',
+  'tw:[&_.lesson-flow-step]:flex',
+  'tw:[&_.lesson-flow-step]:items-center',
+  'tw:[&_.lesson-flow-step]:justify-center',
+  'tw:[&_.lesson-flow-step]:gap-[10px]',
+  'tw:[&_.lesson-flow-step]:m-0!',
+  'tw:[&_.lesson-flow-step]:p-0!',
+  'tw:[&_.lesson-markdown_.lesson-flow-step]:leading-[1.5]!',
+  'tw:[&_.lesson-markdown_.lesson-flow-step]:font-bold',
+  'tw:[&_.lesson-flow-step]:before:size-[6px]',
+  'tw:[&_.lesson-flow-step]:before:shrink-0',
+  'tw:[&_.lesson-flow-step]:before:rounded-full',
+  'tw:[&_.lesson-flow-step]:before:bg-(--contrast)',
+  'tw:[&_.lesson-flow-step]:wrap-anywhere',
+  'tw:[&_.lesson-flow-step:not(:last-child)]:after:absolute',
+  'tw:[&_.lesson-flow-step:not(:last-child)]:after:left-full',
+  'tw:[&_.lesson-flow-step:not(:last-child)]:after:w-[72px]',
+  'tw:[&_.lesson-flow-step:not(:last-child)]:after:text-center',
+  'tw:[&_.lesson-flow-step:not(:last-child)]:after:text-(--ink-accent)',
+  'tw:dark:[&_.lesson-flow-step:not(:last-child)]:after:text-(--contrast)',
+  'tw:[&_.lesson-flow-step:not(:last-child)]:after:text-[20px]',
+  "tw:[&_.lesson-flow-step:not(:last-child)]:after:content-['→']",
+  'tw:[&_.lesson-markdown_blockquote:has(>.lesson-flow)]:bg-transparent!',
+  'tw:[&_.lesson-markdown_blockquote:has(>.lesson-flow)]:border-0!',
+  'tw:[&_.lesson-markdown_blockquote:has(>.lesson-flow)]:p-0!',
+  'tw:[&_.lesson-markdown_td>.lesson-flow]:flex',
+  'tw:[&_.lesson-markdown_td>.lesson-flow]:flex-col',
+  'tw:[&_.lesson-markdown_td>.lesson-flow]:gap-[44px]!',
+  'tw:[&_.lesson-markdown_td>.lesson-flow>.lesson-flow-step:not(:last-child)]:after:left-0!',
+  'tw:[&_.lesson-markdown_td>.lesson-flow>.lesson-flow-step:not(:last-child)]:after:top-full',
+  'tw:[&_.lesson-markdown_td>.lesson-flow>.lesson-flow-step:not(:last-child)]:after:w-[20px]!',
+  'tw:[&_.lesson-markdown_td>.lesson-flow>.lesson-flow-step:not(:last-child)]:after:leading-[44px]!',
+  "tw:[&_.lesson-markdown_td>.lesson-flow>.lesson-flow-step:not(:last-child)]:after:content-['↓']!",
+  'tw:@max-[760px]:[&_.lesson-flow]:grid-flow-row!',
+  'tw:@max-[760px]:[&_.lesson-flow]:grid-cols-1!',
+  'tw:@max-[760px]:[&_.lesson-flow]:gap-[44px]!',
+  'tw:@max-[760px]:[&_.lesson-flow>.lesson-flow-step]:justify-start!',
+  'tw:@max-[760px]:[&_.lesson-flow>.lesson-flow-step:not(:last-child)]:after:left-0!',
+  'tw:@max-[760px]:[&_.lesson-flow>.lesson-flow-step:not(:last-child)]:after:top-full',
+  'tw:@max-[760px]:[&_.lesson-flow>.lesson-flow-step:not(:last-child)]:after:w-[20px]!',
+  'tw:@max-[760px]:[&_.lesson-flow>.lesson-flow-step:not(:last-child)]:after:leading-[44px]!',
+  "tw:@max-[760px]:[&_.lesson-flow>.lesson-flow-step:not(:last-child)]:after:content-['↓']!",
+  'tw:[&_.lesson-flow-long]:grid-flow-row!',
+  'tw:[&_.lesson-flow-long]:grid-cols-1!',
+  'tw:[&_.lesson-flow-long]:gap-[44px]!',
+  'tw:[&_.lesson-flow-long>.lesson-flow-step]:justify-start!',
+  'tw:[&_.lesson-flow-long>.lesson-flow-step:not(:last-child)]:after:left-0!',
+  'tw:[&_.lesson-flow-long>.lesson-flow-step:not(:last-child)]:after:top-full',
+  'tw:[&_.lesson-flow-long>.lesson-flow-step:not(:last-child)]:after:w-[20px]!',
+  'tw:[&_.lesson-flow-long>.lesson-flow-step:not(:last-child)]:after:leading-[44px]!',
+  "tw:[&_.lesson-flow-long>.lesson-flow-step:not(:last-child)]:after:content-['↓']!",
+].join(' ');
+
+const lessonDocumentClass = [
+  documentLayout,
+  proseStyles,
+  sectionStyles,
+  flowStyles,
+].join(' ');
 
 const allowedImageDataUrl =
   /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i;
@@ -111,7 +342,12 @@ function TextBlock({
   index,
   onPreview,
   lessonId,
-}: BlockProps & { onPreview: OnPreview; lessonId?: string | null }) {
+  documentTitle,
+}: BlockProps & {
+  onPreview: OnPreview;
+  lessonId?: string | null;
+  documentTitle?: string;
+}) {
   const text = getTextContent(block);
 
   return (
@@ -119,13 +355,19 @@ function TextBlock({
       <div className="course-viewer-eyebrow tw:text-(--ink-accent) tw:text-[0.78rem] tw:font-[700] tw:tracking-[0.08em] tw:uppercase tw:dark:text-[#f7dca8]">
         Блок {index + 1} · текст
       </div>
-      {toText(block.title && <h3>{toText(block.title)}</h3>)}
+      {toText(block.title) && <h3>{toText(block.title)}</h3>}
       {text ? (
-        <div className="lesson-markdown content-block-markdown tw:border-none tw:border-[rgba(var(--accent-rgb),_0.38)] tw:p-[clamp(20px,_2.6vw,_32px)] tw:mt-[18px] tw:rounded-[18px] tw:w-[100%] tw:min-w-[0] tw:max-w-[100%] tw:overflow-x-clip tw:overflow-y-visible tw:[border-width:0] tw:[background:linear-gradient(145deg,_rgba(255,_255,_255,_0.35),_rgba(255,_255,_255,_0.12))] tw:dark:[background:linear-gradient(145deg,_rgba(255,_255,_255,_0.07),_rgba(255,_255,_255,_0.025))] tw:dark:[box-shadow:none] tw:[.lesson-editor-block-select_&_>_:first-child]:mt-[0] tw:[.lesson-editor-block-select_&_>_:last-child]:mb-[0] tw:[&_>_:first-child]:mt-[0] tw:[&_>_:last-child]:mb-[0] tw:[&_p]:max-w-[100%] tw:[&_p]:text-(--muted) tw:[&_p]:leading-[1.5] tw:[&_p]:wrap-anywhere tw:dark:[.page_&_p]:text-[#e9decb] tw:[.page.is-inner-page_&_p]:text-(--text) tw:[.page.is-inner-page_&_p]:text-[clamp(1rem,_1.15vw,_1.08rem)] tw:[.page.is-inner-page_&_p]:leading-[1.82] tw:[.page.is-inner-page_&_p]:tracking-[0.014em] tw:[.page.is-inner-page_&_p]:m-[0_0_18px] tw:[.generated-course-learning-grid_&_pre]:[border:1px_solid_rgba(255,_255,_255,_0.14)] tw:[.generated-course-learning-grid_&_pre]:[background:#0b1020] tw:[.generated-course-learning-grid_&_pre]:text-[#f8fafc] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:border-[rgba(247,_220,_168,_0.28)] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:[background:#050816] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:text-[#f8fafc] tw:[&_pre]:m-[10px_0] tw:[&_pre]:p-[12px] tw:[&_pre]:rounded-[12px] tw:[&_pre]:[background:rgba(0,_0,_0,_0.08)] tw:[&_pre]:overflow-x-auto tw:dark:[.page_&_pre]:[background:rgba(10,_10,_10,_0.72)] tw:dark:[.page_&_pre]:[border:1px_solid_rgba(var(--accent-rgb),_0.32)] tw:dark:[.page_&_pre]:text-[#f2e7d4] tw:[.page.is-inner-page_&_pre]:w-[100%] tw:[.page.is-inner-page_&_pre]:max-w-[100%] tw:[.page.is-inner-page_&_pre]:m-[24px_0] tw:[.page.is-inner-page_&_pre]:p-[20px] tw:[.page.is-inner-page_&_pre]:[border:1px_solid_rgba(91,_111,_138,_0.44)] tw:[.page.is-inner-page_&_pre]:rounded-[14px] tw:[.page.is-inner-page_&_pre]:[background:#202631] tw:[.page.is-inner-page_&_pre]:text-[#d8dee9] tw:[.page.is-inner-page_&_pre]:[box-shadow:0_14px_32px_rgba(31,_38,_49,_0.16),_inset_0_1px_0_rgba(255,_255,_255,_0.05)] tw:[.page.is-inner-page_&_pre]:overflow-x-auto tw:[.page.is-inner-page_&_pre]:overflow-y-hidden tw:[.page.is-inner-page_&_pre]:[overscroll-behavior-inline:contain] tw:[.page.is-inner-page_&_pre]:[tab-size:4] tw:[&_h2]:m-[0_0_10px] tw:[&_h2]:[font-family:'Unbounded',_sans-serif] tw:[&_h2]:text-[0.98rem] tw:[&_h2]:text-(--heading) tw:[.page.is-inner-page_&_h2]:[font-family:'Unbounded',_sans-serif] tw:[.page.is-inner-page_&_h2]:m-[34px_0_16px] tw:[.page.is-inner-page_&_h2]:text-(--heading) tw:[.page.is-inner-page_&_h2]:text-[clamp(1.3rem,_2vw,_1.65rem)] tw:[.page.is-inner-page_&_h2]:leading-[1.38] tw:[.page.is-inner-page_&_ul]:m-[14px_0_22px] tw:[.page.is-inner-page_&_ul]:pl-[28px] tw:[&_li]:max-w-[100%] tw:[&_li]:text-(--muted) tw:[&_li]:leading-[1.5] tw:[&_li]:wrap-anywhere tw:dark:[.page_&_li]:text-[#e9decb] tw:[.page.is-inner-page_&_li]:text-(--text) tw:[.page.is-inner-page_&_li]:text-[clamp(1rem,_1.15vw,_1.08rem)] tw:[.page.is-inner-page_&_li]:leading-[1.82] tw:[.page.is-inner-page_&_li]:tracking-[0.014em] tw:[.page.is-inner-page_&_li]:pl-[5px] tw:[.page.is-inner-page_&_li::marker]:text-(--info-text) tw:[.page.is-inner-page_&_li::marker]:font-[800] tw:[&_h3]:m-[0_0_10px] tw:[&_h3]:[font-family:'Unbounded',_sans-serif] tw:[&_h3]:text-[0.98rem] tw:[&_h3]:text-(--heading) tw:[&_:not(pre)_>_code]:rounded-[7px] tw:[&_:not(pre)_>_code]:[background:rgba(var(--accent-rgb),_0.14)] tw:[&_:not(pre)_>_code]:p-[2px_5px] tw:[&_:not(pre)_>_code]:text-(--ink-accent) tw:[&_:not(pre)_>_code]:whitespace-normal tw:[&_:not(pre)_>_code]:wrap-anywhere tw:dark:[.page_&_td]:text-[#e9decb] tw:dark:[.page_&_:not(pre)_>_code]:[background:rgba(255,_255,_255,_0.09)] tw:dark:[.page_&_:not(pre)_>_code]:text-[#f7dca8] tw:[&_table]:w-[100%] tw:[&_table]:[border-collapse:collapse] tw:[&_table]:m-[12px_0] tw:[&_th]:[border:1px_solid_rgba(var(--accent-rgb),_0.36)] tw:[&_th]:p-[8px_10px] tw:[&_th]:text-left tw:[&_th]:text-[0.86rem] tw:[&_th]:text-(--text) tw:[&_td]:[border:1px_solid_rgba(var(--accent-rgb),_0.36)] tw:[&_td]:p-[8px_10px] tw:[&_td]:text-left tw:[&_td]:text-[0.86rem] tw:[&_td]:text-(--text) tw:[&_th]:[background:rgba(var(--accent-rgb),_0.12)] tw:dark:[.page_&_table]:[background:rgba(12,_12,_12,_0.42)] tw:dark:[.page_&_th]:border-[rgba(var(--accent-rgb),_0.5)] tw:dark:[.page_&_td]:border-[rgba(var(--accent-rgb),_0.5)] tw:dark:[.page_&_th]:[background:rgba(var(--accent-rgb),_0.22)] tw:dark:[.page_&_th]:text-[#fff2df] tw:[&_a]:text-(--ink-accent) tw:[&_a]:font-[700] tw:[&_img]:block tw:[&_img]:max-w-[100%] tw:[&_img]:h-[auto] tw:[&_img]:m-[12px_0] tw:[&_img]:[border:1px_solid_rgba(var(--accent-rgb),_0.28)] tw:[&_img]:rounded-[12px] tw:[&_img]:[background:rgba(255,_255,_255,_0.34)] tw:[.content-preview-image-trigger_&_img]:m-[0] tw:dark:[.page_&_img]:border-[rgba(var(--accent-rgb),_0.46)] tw:dark:[.page_&_img]:[background:rgba(255,_255,_255,_0.08)] tw:[.page.is-inner-page_&_h3]:[font-family:'Unbounded',_sans-serif] tw:[.page.is-inner-page_&_h4]:[font-family:'Unbounded',_sans-serif] tw:[.page.is-inner-page_&_h3]:m-[28px_0_13px] tw:[.page.is-inner-page_&_h3]:text-(--ink-accent) tw:[.page.is-inner-page_&_h3]:text-[clamp(1.08rem,_1.5vw,_1.28rem)] tw:[.page.is-inner-page_&_h3]:leading-[1.45] tw:[.page.is-inner-page_&_h4]:m-[24px_0_11px] tw:[.page.is-inner-page_&_h4]:text-(--info-text) tw:[.page.is-inner-page_&_h4]:text-[1.04rem] tw:[.page.is-inner-page_&_h4]:leading-[1.48] tw:[.page.is-inner-page_&_ol]:m-[14px_0_22px] tw:[.page.is-inner-page_&_ol]:pl-[28px] tw:[.page.is-inner-page_&_li_+_li]:mt-[8px] tw:[.page.is-inner-page_&_em]:text-(--info-text) tw:[.page.is-inner-page_&_a]:text-[#456fa8] tw:[.page.is-inner-page_&_a]:[text-decoration-thickness:1.5px] tw:[.page.is-inner-page_&_a]:[text-underline-offset:3px] tw:[.page.is-inner-page_&_blockquote]:m-[22px_0] tw:[.page.is-inner-page_&_blockquote]:[border-left:4px_solid_#c98245] tw:[.page.is-inner-page_&_blockquote]:rounded-[0_12px_12px_0] tw:[.page.is-inner-page_&_blockquote]:[background:rgba(201,_130,_69,_0.11)] tw:[.page.is-inner-page_&_blockquote]:p-[14px_18px] tw:[.page.is-inner-page_&_blockquote_p]:m-[0] tw:[.page.is-inner-page_&_blockquote_p]:text-[#79502f] tw:[.page.is-inner-page_&_blockquote_strong]:text-[#9a5f2d] tw:[.page.is-inner-page_&_hr]:h-[1px] tw:[.page.is-inner-page_&_hr]:m-[30px_0] tw:[.page.is-inner-page_&_hr]:[border:0] tw:[.page.is-inner-page_&_hr]:[background:linear-gradient(_90deg,_transparent,_rgba(var(--accent-rgb),_0.7),_transparent_)] tw:[.page.is-inner-page_&_table]:w-[100%] tw:[.page.is-inner-page_&_table]:max-w-[100%] tw:[.page.is-inner-page_&_table]:m-[22px_0] tw:[.page.is-inner-page_&_table]:[border-collapse:separate] tw:[.page.is-inner-page_&_table]:[border-spacing:0] tw:[.page.is-inner-page_&_table]:[table-layout:fixed] tw:[.page.is-inner-page_&_th]:p-[12px_14px] tw:[.page.is-inner-page_&_th]:text-[0.96rem] tw:[.page.is-inner-page_&_th]:leading-[1.58] tw:[.page.is-inner-page_&_th]:wrap-anywhere tw:[.page.is-inner-page_&_th]:[word-break:normal] tw:[.page.is-inner-page_&_td]:p-[12px_14px] tw:[.page.is-inner-page_&_td]:text-[0.96rem] tw:[.page.is-inner-page_&_td]:leading-[1.58] tw:[.page.is-inner-page_&_td]:wrap-anywhere tw:[.page.is-inner-page_&_td]:[word-break:normal] tw:[.page.is-inner-page_&_th]:text-(--ink-accent) tw:[.page.is-inner-page_&_th]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[.page.is-inner-page_&_h3]:text-[#e5c07b] tw:dark:[.page.is-inner-page_&_h4]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_em]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_a]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_blockquote_p]:text-[#e5c5a7] tw:dark:[.page.is-inner-page_&_blockquote]:[border-left-color:#d0935f] tw:dark:[.page.is-inner-page_&_blockquote]:[background:rgba(208,_147,_95,_0.12)] tw:dark:[.page.is-inner-page_&_blockquote_strong]:text-[#e0a66c] tw:dark:[.page.is-inner-page_&&&_pre]:border-[rgba(143,_155,_170,_0.3)] tw:dark:[.page.is-inner-page_&&&_pre]:[background:#171c24]">
+        <div className="lesson-markdown content-block-markdown tw:border-none tw:border-[rgba(var(--accent-rgb),_0.38)] tw:p-[clamp(20px,_2.6vw,_32px)] tw:mt-[18px] tw:rounded-[18px] tw:w-[100%] tw:min-w-[0] tw:max-w-[100%] tw:overflow-x-clip tw:overflow-y-visible tw:[border-width:0] tw:[background:linear-gradient(145deg,_rgba(255,_255,_255,_0.35),_rgba(255,_255,_255,_0.12))] tw:dark:[background:linear-gradient(145deg,_rgba(255,_255,_255,_0.07),_rgba(255,_255,_255,_0.025))] tw:dark:[box-shadow:none] tw:[.lesson-editor-block-select_&_>_:first-child]:mt-[0] tw:[.lesson-editor-block-select_&_>_:last-child]:mb-[0] tw:[&_>_:first-child]:mt-[0] tw:[&_>_:last-child]:mb-[0] tw:[.generated-course-learning-grid_&_pre]:[border:1px_solid_rgba(255,_255,_255,_0.14)] tw:[.generated-course-learning-grid_&_pre]:[background:#0b1020] tw:[.generated-course-learning-grid_&_pre]:text-[#f8fafc] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:border-[rgba(247,_220,_168,_0.28)] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:[background:#050816] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:text-[#f8fafc] tw:[&_pre]:m-[10px_0] tw:[&_pre]:p-[12px] tw:[&_pre]:rounded-[12px] tw:[&_pre]:[background:rgba(0,_0,_0,_0.08)] tw:[&_pre]:overflow-x-auto tw:dark:[.page_&_pre]:[background:rgba(10,_10,_10,_0.72)] tw:dark:[.page_&_pre]:[border:1px_solid_rgba(var(--accent-rgb),_0.32)] tw:dark:[.page_&_pre]:text-[#f2e7d4] tw:[.page.is-inner-page_&_pre]:w-[100%] tw:[.page.is-inner-page_&_pre]:max-w-[100%] tw:[.page.is-inner-page_&_pre]:m-[24px_0] tw:[.page.is-inner-page_&_pre]:p-[20px] tw:[.page.is-inner-page_&_pre]:[border:1px_solid_rgba(91,_111,_138,_0.44)] tw:[.page.is-inner-page_&_pre]:rounded-[14px] tw:[.page.is-inner-page_&_pre]:[background:#202631] tw:[.page.is-inner-page_&_pre]:text-[#d8dee9] tw:[.page.is-inner-page_&_pre]:[box-shadow:0_14px_32px_rgba(31,_38,_49,_0.16),_inset_0_1px_0_rgba(255,_255,_255,_0.05)] tw:[.page.is-inner-page_&_pre]:overflow-x-auto tw:[.page.is-inner-page_&_pre]:overflow-y-hidden tw:[.page.is-inner-page_&_pre]:[overscroll-behavior-inline:contain] tw:[.page.is-inner-page_&_pre]:[tab-size:4] tw:[.page.is-inner-page_&_ul]:m-[14px_0_22px] tw:[.page.is-inner-page_&_ul]:pl-[28px] tw:[&_li]:max-w-[100%] tw:[&_li]:text-(--muted) tw:[&_li]:leading-[1.5] tw:[&_li]:wrap-anywhere tw:dark:[.page_&_li]:text-[#e9decb] tw:[.page.is-inner-page_&_li]:text-(--text) tw:[.page.is-inner-page_&_li]:text-[clamp(1rem,_1.15vw,_1.08rem)] tw:[.page.is-inner-page_&_li]:leading-[1.82] tw:[.page.is-inner-page_&_li]:pl-[5px] tw:[.page.is-inner-page_&_li::marker]:text-(--info-text) tw:[.page.is-inner-page_&_li::marker]:font-[800] tw:[&_:not(pre)_>_code]:rounded-[7px] tw:[&_:not(pre)_>_code]:[background:rgba(var(--accent-rgb),_0.14)] tw:[&_:not(pre)_>_code]:p-[2px_5px] tw:[&_:not(pre)_>_code]:text-(--ink-accent) tw:[&_:not(pre)_>_code]:whitespace-normal tw:[&_:not(pre)_>_code]:wrap-anywhere tw:dark:[.page_&_td]:text-[#e9decb] tw:dark:[.page_&_:not(pre)_>_code]:[background:rgba(255,_255,_255,_0.09)] tw:dark:[.page_&_:not(pre)_>_code]:text-[#f7dca8] tw:[&_table]:w-[100%] tw:[&_table]:[border-collapse:collapse] tw:[&_table]:m-[12px_0] tw:[&_th]:[border:1px_solid_rgba(var(--accent-rgb),_0.36)] tw:[&_th]:p-[8px_10px] tw:[&_th]:text-left tw:[&_th]:text-[0.86rem] tw:[&_th]:text-(--text) tw:[&_td]:[border:1px_solid_rgba(var(--accent-rgb),_0.36)] tw:[&_td]:p-[8px_10px] tw:[&_td]:text-left tw:[&_td]:text-[0.86rem] tw:[&_td]:text-(--text) tw:[&_th]:[background:rgba(var(--accent-rgb),_0.12)] tw:dark:[.page_&_table]:[background:rgba(12,_12,_12,_0.42)] tw:dark:[.page_&_th]:border-[rgba(var(--accent-rgb),_0.5)] tw:dark:[.page_&_td]:border-[rgba(var(--accent-rgb),_0.5)] tw:dark:[.page_&_th]:[background:rgba(var(--accent-rgb),_0.22)] tw:dark:[.page_&_th]:text-[#fff2df] tw:[&_a]:text-(--ink-accent) tw:[&_a]:font-[700] tw:[&_img]:block tw:[&_img]:max-w-[100%] tw:[&_img]:h-[auto] tw:[&_img]:m-[12px_0] tw:[&_img]:[border:1px_solid_rgba(var(--accent-rgb),_0.28)] tw:[&_img]:rounded-[12px] tw:[&_img]:[background:rgba(255,_255,_255,_0.34)] tw:[.content-preview-image-trigger_&_img]:m-[0] tw:dark:[.page_&_img]:border-[rgba(var(--accent-rgb),_0.46)] tw:dark:[.page_&_img]:[background:rgba(255,_255,_255,_0.08)] tw:[.page.is-inner-page_&_ol]:m-[14px_0_22px] tw:[.page.is-inner-page_&_ol]:pl-[28px] tw:[.page.is-inner-page_&_li_+_li]:mt-[8px] tw:[.page.is-inner-page_&_a]:text-[#456fa8] tw:[.page.is-inner-page_&_a]:[text-decoration-thickness:1.5px] tw:[.page.is-inner-page_&_a]:[text-underline-offset:3px] tw:[.page.is-inner-page_&_hr]:h-[1px] tw:[.page.is-inner-page_&_hr]:m-[30px_0] tw:[.page.is-inner-page_&_hr]:[border:0] tw:[.page.is-inner-page_&_hr]:[background:linear-gradient(_90deg,_transparent,_rgba(var(--accent-rgb),_0.7),_transparent_)] tw:[.page.is-inner-page_&_table]:w-[100%] tw:[.page.is-inner-page_&_table]:max-w-[100%] tw:[.page.is-inner-page_&_table]:m-[22px_0] tw:[.page.is-inner-page_&_table]:[border-collapse:separate] tw:[.page.is-inner-page_&_table]:[border-spacing:0] tw:[.page.is-inner-page_&_table]:[table-layout:fixed] tw:[.page.is-inner-page_&_th]:p-[12px_14px] tw:[.page.is-inner-page_&_th]:text-[0.96rem] tw:[.page.is-inner-page_&_th]:leading-[1.58] tw:[.page.is-inner-page_&_th]:wrap-anywhere tw:[.page.is-inner-page_&_th]:[word-break:normal] tw:[.page.is-inner-page_&_td]:p-[12px_14px] tw:[.page.is-inner-page_&_td]:text-[0.96rem] tw:[.page.is-inner-page_&_td]:leading-[1.58] tw:[.page.is-inner-page_&_td]:wrap-anywhere tw:[.page.is-inner-page_&_td]:[word-break:normal] tw:[.page.is-inner-page_&_th]:text-(--ink-accent) tw:[.page.is-inner-page_&_th]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[.page.is-inner-page_&_a]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&&&_pre]:border-[rgba(143,_155,_170,_0.3)] tw:dark:[.page.is-inner-page_&&&_pre]:[background:#171c24]">
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
             components={createMarkdownComponents(onPreview, lessonId, index)}
             urlTransform={safeMarkdownUrl}
+            rehypePlugins={[
+              [
+                formatLessonMarkdown,
+                { documentTitle, firstBlock: index === 0 },
+              ],
+            ]}
           >
             {text}
           </ReactMarkdown>
@@ -349,7 +591,7 @@ function MermaidBlock({
       <div className="course-viewer-eyebrow tw:text-(--ink-accent) tw:text-[0.78rem] tw:font-[700] tw:tracking-[0.08em] tw:uppercase tw:dark:[.page_.generated-course-learning-grid_.content-block-card_&]:text-[#f7dca8]">
         Блок {index + 1} · mermaid
       </div>
-      {toText(block.title && <h3>{toText(block.title)}</h3>)}
+      {toText(block.title) && <h3>{toText(block.title)}</h3>}
       {block.md_content ? (
         <button
           type="button"
@@ -423,7 +665,7 @@ function CodeBlock({ block, index }: BlockProps) {
         Блок {index + 1} · код
         {block.language ? ` · ${toText(block.language)}` : ''}
       </div>
-      {toText(block.title && <h3>{toText(block.title)}</h3>)}
+      {toText(block.title) && <h3>{toText(block.title)}</h3>}
       {code ? (
         <pre className="content-block-code tw:rounded-[16px] tw:block tw:leading-[1.65] tw:m-[14px_0_0] tw:max-h-[520px] tw:overflow-auto tw:p-[16px] tw:whitespace-pre-wrap tw:text-[#e5e7eb] tw:text-[0.92rem] tw:[word-break:break-word] tw:[background:#111827] tw:[.generated-course-learning-grid_&]:text-[#f8fafc] tw:[font-family:'SFMono-Regular',_Consolas,_'Liberation_Mono',_monospace] tw:[.generated-course-learning-grid_&]:border-solid tw:[.generated-course-learning-grid_&]:border-[rgba(255,_255,_255,_0.14)] tw:[.generated-course-learning-grid_&]:[background:#0b1020] tw:dark:[.page_.generated-course-learning-grid_&]:text-[#f8fafc] tw:[.generated-course-learning-grid_&]:[border-width:1px] tw:dark:[.page_.generated-course-learning-grid_&]:border-[rgba(247,_220,_168,_0.28)] tw:dark:[.page_.generated-course-learning-grid_&]:[background:#050816] tw:[.generated-course-learning-grid_&_code]:text-[inherit]">
           {code}
@@ -487,6 +729,7 @@ function renderContentBlock(
   onPreview: OnPreview,
   ownerUserId: string | null | undefined,
   lessonId: string | null | undefined,
+  documentTitle?: string,
 ) {
   const normalizedBlock = {
     ...block,
@@ -502,6 +745,7 @@ function renderContentBlock(
           index={index}
           onPreview={onPreview}
           lessonId={lessonId}
+          documentTitle={documentTitle}
         />
       );
     case 'video':
@@ -589,7 +833,7 @@ function renderContentBlock(
 /** Теория урока: контент-блоки всех типов (текст, код, Mermaid, квиз…). */
 export const ContentBlocks = forwardRef<HTMLElement, ContentBlocksProps>(
   function ContentBlocks(
-    { blocks, ownerUserId, lessonId, presentation = 'cards' },
+    { blocks, ownerUserId, lessonId, startIndex = 0, documentTitle },
     ref,
   ) {
     const [preview, setPreview] = useState<ContentPreview | null>(null);
@@ -598,9 +842,9 @@ export const ContentBlocks = forwardRef<HTMLElement, ContentBlocksProps>(
       return (
         <article
           ref={ref}
-          className="course-viewer-card theory-section tw:border-solid tw:border-[rgba(114,_121,_156,_0.22)] tw:rounded-[24px] tw:p-[24px] tw:grid tw:gap-[16px] tw:[border-width:1px] tw:[.generated-course-learning-grid_&]:border-none tw:[.generated-course-learning-grid_&]:border-[currentcolor] tw:[.generated-course-learning-grid_&]:rounded-[0] tw:[background:rgba(255,_255,_255,_0.72)] tw:[box-shadow:0_20px_60px_rgba(27,_35,_68,_0.08)] tw:[.generated-course-learning-grid_&]:p-[0] tw:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[backdrop-filter:var(--glass-backdrop)] tw:[.generated-course-learning-grid_&]:w-[100%] tw:[.generated-course-learning-grid_&]:[border-width:0] tw:dark:[*_&]:border-[rgba(255,_255,_255,_0.12)] tw:[.generated-course-learning-grid_&]:[background:transparent] tw:[.generated-course-learning-grid_&]:[box-shadow:none] tw:[.generated-course-learning-grid_&]:[backdrop-filter:none] tw:dark:[*_&]:[background:rgba(19,_24,_42,_0.72)] tw:[&_h1]:m-[0]"
+          className="theory-section tw:min-w-0"
+          aria-label="Теория урока"
         >
-          <h2>Теория урока</h2>
           <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
             В уроке пока нет теоретических блоков.
           </p>
@@ -609,40 +853,35 @@ export const ContentBlocks = forwardRef<HTMLElement, ContentBlocksProps>(
     }
 
     return (
-      <section
-        className={`${presentation === 'document' ? 'is-document tw:[&_.content-block-card]:border-0! tw:[&_.content-block-card]:[background:transparent]! tw:[&_.content-block-card]:p-0! tw:[&_.content-block-card]:shadow-none! tw:[&_.content-block-card_>_.course-viewer-eyebrow]:hidden! tw:[&_.lesson-markdown]:[background:transparent]! tw:[&_.lesson-markdown]:p-0! tw:[&_.lesson-markdown]:mt-0! tw:[&_.lesson-markdown]:shadow-none! tw:[&_.lesson-markdown_h2]:text-[24px]! tw:[&_.lesson-markdown_h2]:text-(--heading)! tw:[&_.lesson-markdown_h3]:text-[24px]! tw:[&_.lesson-markdown_h3]:text-(--heading)! tw:[&_.lesson-markdown_pre]:bg-(--code-bg)! tw:[&_.lesson-markdown_pre]:p-[20px]! tw:[&_.lesson-markdown_pre]:rounded-[16px]! tw:[&_.lesson-markdown_pre]:border-(--line)!' : ''} course-viewer-card theory-section tw:border-none tw:border-[currentcolor] tw:rounded-[0] tw:p-[0] tw:grid tw:gap-[16px] tw:w-[100%] tw:[border-width:0] tw:[background:transparent] tw:[box-shadow:none] tw:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[backdrop-filter:none] tw:[&_h1]:m-[0]`}
-        aria-labelledby={
-          presentation === 'document' ? undefined : 'theory-title'
-        }
-        aria-label={presentation === 'document' ? 'Теория урока' : undefined}
-      >
-        {presentation !== 'document' && <h2 id="theory-title">Теория урока</h2>}
+      <section className={lessonDocumentClass} aria-label="Теория урока">
         <div
           ref={ref as Ref<HTMLDivElement>}
-          className="content-blocks-list tw:grid tw:gap-[16px] tw:w-[100%] tw:min-w-[0] tw:max-w-[100%]"
+          className="content-blocks-list tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-[16px] tw:w-[100%] tw:min-w-[0] tw:max-w-[100%]"
         >
           {blocks.map((block, index) =>
             hasSources(block?.sources) ? (
               <div
                 key={`content-${index}`}
-                className="content-block-with-sources tw:grid tw:gap-[8px]"
+                className="content-block-with-sources tw:min-w-0 tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-[8px]"
               >
                 {renderContentBlock(
                   block,
-                  index,
+                  index + startIndex,
                   setPreview,
                   ownerUserId,
                   lessonId,
+                  documentTitle,
                 )}
                 <ContentBlockSources sources={block.sources} />
               </div>
             ) : (
               renderContentBlock(
                 block,
-                index,
+                index + startIndex,
                 setPreview,
                 ownerUserId,
                 lessonId,
+                documentTitle,
               )
             ),
           )}

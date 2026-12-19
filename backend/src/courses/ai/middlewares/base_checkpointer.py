@@ -22,15 +22,12 @@ class BaseSqlCheckpointer[EntityT, SchemaT: BaseModel | None = None](BaseAgentMi
         self.session = session
 
     async def _create(self, entity: EntityT) -> None:
-        """Выполняет внутренний шаг `_create`, чтобы скрыть детали реализации от публичного API."""
         await self.repo.create(entity)
         await self.session.commit()
 
     async def _read(self, *args, **kwargs) -> EntityT | None:
-        """Выполняет внутренний шаг `_read`, чтобы скрыть детали реализации от публичного API."""
         return await self.repo.read(*args, **kwargs)
 
-    async def _update(self, *args, **kwargs) -> None:
-        """Выполняет внутренний шаг `_update`, чтобы скрыть детали реализации от публичного API."""
-        await self.repo.update(*args, **kwargs)
+    async def _update(self, entity: EntityT) -> None:
+        await self.repo.update(entity)
         await self.session.commit()

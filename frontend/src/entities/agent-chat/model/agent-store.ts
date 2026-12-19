@@ -125,7 +125,7 @@ function getPublicError(rawError: unknown): string {
     | null
     | undefined;
   const statusMessages: Record<number, string> = {
-    401: 'Сессия истекла. Войдите заново.',
+    401: 'Войдите снова, чтобы продолжить.',
     403: 'Недостаточно прав для обращения к этому ИИ-агенту.',
     422: 'Запрос содержит некорректные данные. Обновите страницу и попробуйте снова.',
     429: 'Слишком много запросов. Подождите и попробуйте снова.',
@@ -412,7 +412,7 @@ export const useAgentStore = create<AgentState>()(
         content,
         contentBlocks = [],
         editorPayload = {},
-        emptyResponseMessage = 'Агент вернул пустой ответ. Попробуйте ещё раз.',
+        emptyResponseMessage = 'ИИ не ответил. Попробуйте ещё раз.',
         responseDisplayMessage,
       }) => {
         const normalizedContent = normalizeUserContent(content);

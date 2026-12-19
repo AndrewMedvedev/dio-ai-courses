@@ -1,5 +1,5 @@
 import { toText } from '@/shared/lib/text';
-import { useMemo, useState, type ChangeEvent } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CodeEditor } from '@/shared/ui/code-editor';
@@ -22,6 +22,48 @@ import type {
 
 const PASSING_SCORE = 61;
 
+const TEXT_EXTENSIONS = [
+  '.txt',
+  '.md',
+  '.py',
+  '.js',
+  '.ts',
+  '.tsx',
+  '.jsx',
+  '.java',
+  '.kt',
+  '.go',
+  '.rs',
+  '.c',
+  '.h',
+  '.cpp',
+  '.hpp',
+  '.cs',
+  '.php',
+  '.rb',
+  '.swift',
+  '.sql',
+  '.json',
+  '.html',
+  '.css',
+  '.sh',
+  '.yaml',
+  '.yml',
+  '.xml',
+  '.vue',
+  '.scala',
+  '.r',
+  '.dart',
+];
+
+function hasChoices(question: TestQuestion, testType?: string) {
+  return (
+    testType !== 'detailed_answer' &&
+    Array.isArray(question.options) &&
+    question.options.length > 0
+  );
+}
+
 function createAnswersPayload(
   questions: TestQuestion[],
   answers: TestAnswers,
@@ -30,10 +72,9 @@ function createAnswersPayload(
   return Object.fromEntries(
     questions.map((question, index) => {
       const answer = answers[index];
-      const value =
-        testType === 'multiple_choice'
-          ? (question.options?.[Number(answer)] ?? String(answer ?? ''))
-          : String(answer ?? '').trim();
+      const value = hasChoices(question, testType)
+        ? (question.options?.[Number(answer)] ?? String(answer ?? ''))
+        : String(answer ?? '').trim();
       return [question.id || question.text || String(index + 1), value];
     }),
   );
@@ -65,6 +106,12 @@ function ResultCard({
   passingScore?: number;
 }) {
   if (!result) return null;
+  if (result.score == null)
+    return (
+      <article role="status" className={card}>
+        {result.ai_feedback || 'Оценка пока недоступна.'}
+      </article>
+    );
   const passed = Number(result.score) >= passingScore;
   return (
     <article
@@ -122,8 +169,164 @@ export interface LessonAssessmentProps {
 }
 
 const assessmentButton =
-  'tw:inline-flex tw:items-center tw:justify-center tw:rounded-full tw:border tw:border-solid tw:border-transparent tw:bg-(--contrast) tw:px-[28px] tw:py-[12px] tw:text-[14px] tw:font-semibold tw:leading-[1.5] tw:text-(--text-solid) tw:cursor-pointer tw:disabled:cursor-default tw:disabled:opacity-50';
+  'tw:inline-flex tw:items-center tw:justify-center tw:rounded-full tw:border tw:border-solid tw:border-transparent tw:bg-(--contrast) tw:px-[28px] tw:py-[12px] tw:text-[14px] tw:font-semibold tw:leading-[1.5] tw:text-(--text-solid) tw:cursor-pointer tw:enabled:hover:brightness-105 tw:disabled:cursor-default tw:disabled:opacity-50';
 
+const inset = 'tw:px-[clamp(16px,2.4vw,32px)]';
+const card =
+  'tw:min-w-0 tw:rounded-[16px] tw:border tw:border-solid tw:border-(--line) tw:p-[clamp(14px,1.5vw,20px)] tw:bg-[color-mix(in_srgb,var(--bg)_65%,white)] tw:dark:bg-[color-mix(in_srgb,var(--panel-bg)_89%,black)]';
+const badge =
+  'tw:rounded-[8px] tw:bg-(--surface) tw:px-[12px] tw:py-[8px] tw:text-[13px] tw:font-medium tw:text-(--muted)';
+const secondary =
+  'tw:rounded-full tw:border tw:border-solid tw:border-(--line) tw:bg-transparent tw:px-[18px] tw:py-[10px] tw:text-[14px] tw:font-semibold tw:text-(--heading) tw:cursor-pointer tw:hover:border-(--ink-accent) tw:disabled:opacity-50';
+const markdown =
+  'tw:leading-[1.6] tw:[&_*]:max-w-full tw:[&_pre]:overflow-auto tw:[&_table]:block tw:[&_table]:overflow-auto tw:[&_li]:mb-[8px] tw:[&_ol]:pl-[24px] tw:[&_ul]:pl-[24px] tw:[&_li]:marker:font-bold tw:[&_li]:marker:text-(--ink-accent) tw:[&_p]:my-[10px] tw:[&>:first-child]:mt-0 tw:[&>:last-child]:mb-0';
+const icons = {
+  clock: 'M12 7v5l3 2 M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
+  arrow: 'M3 12h18m-6-6 6 6-6 6',
+  check: 'm5 12 4 4L19 6',
+  upload: 'M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6',
+  file: 'M5 2h9l5 5v15H5z M14 2v6h5M9 12h6m-6 4h6',
+  close: 'M6 6l12 12M18 6 6 18',
+  list: 'M9 5h12M9 12h12M9 19h12M3 5h1M3 12h1M3 19h1',
+};
+function Glyph({ name }: { name: keyof typeof icons }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="18"
+      height="18"
+      className="tw:shrink-0"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      viewBox="0 0 24 24"
+    >
+      <path d={icons[name]} />
+    </svg>
+  );
+}
+
+interface PanelProps {
+  kind: string;
+  title: string;
+  instructions: string;
+  minutes?: number;
+  passingScore?: number;
+  children: ReactNode;
+  status: string;
+  ready: boolean;
+  busy: boolean;
+  error: string;
+  result: AssessmentResult | null;
+  submitLabel: string;
+  onSubmit: () => void;
+  retryLabel: string;
+  onRetry: () => void;
+  onBack?: () => void;
+}
+function AssessmentPanel({
+  kind,
+  title,
+  instructions,
+  minutes,
+  passingScore = PASSING_SCORE,
+  children,
+  status,
+  ready,
+  busy,
+  error,
+  result,
+  submitLabel,
+  onSubmit,
+  retryLabel,
+  onRetry,
+  onBack,
+}: PanelProps) {
+  return (
+    <section className="lesson-agent-panel tw:@container tw:min-w-0 tw:wrap-anywhere tw:text-(--heading) tw:text-[16px] tw:leading-[1.5]">
+      <div className={inset + ' tw:pt-[clamp(18px,2.4vw,32px)] tw:pb-[18px]'}>
+        <header className="tw:mb-[24px] tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:pb-[24px]">
+          <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[10px]">
+            <span className="tw:text-[12px] tw:font-bold tw:uppercase tw:text-(--ink-accent)">
+              {kind}
+            </span>
+            {minutes != null && minutes > 0 && (
+              <span className="tw:inline-flex tw:items-center tw:gap-[9px] tw:rounded-full tw:bg-(--surface) tw:px-[16px] tw:py-[8px] tw:text-[13px] tw:font-semibold">
+                <Glyph name="clock" />
+                Около {minutes} мин.
+              </span>
+            )}
+          </div>
+          <h2 className="tw:m-[16px_0_10px] tw:text-[clamp(23px,2.15vw,32px)] tw:leading-[1.22] tw:text-balance">
+            {title}
+          </h2>
+          <p className="tw:m-0 tw:text-(--muted)">{instructions}</p>
+          <div className="tw:mt-[20px] tw:flex tw:flex-wrap tw:gap-[10px]">
+            <span className={badge}>Проходной балл: {passingScore} из 100</span>
+          </div>
+        </header>
+        <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-[22px]">
+          {children}
+          {error && (
+            <p
+              role="alert"
+              className="tw:m-0 tw:font-medium tw:text-[#a32a39] tw:dark:text-[#ffacac]"
+            >
+              {error}
+            </p>
+          )}
+          {result && <ResultCard result={result} passingScore={passingScore} />}
+        </div>
+      </div>
+      <footer
+        className={
+          inset +
+          ' tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[16px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:py-[22px] tw:rounded-b-[23px]'
+        }
+      >
+        <div role="status">
+          <div className="tw:flex tw:items-center tw:gap-[8px] tw:font-semibold tw:text-[15px]">
+            {ready && !result && (
+              <span className="tw:flex tw:text-[#287447] tw:dark:text-[#85d7a4]">
+                <Glyph name="check" />
+              </span>
+            )}
+            {result ? 'Проверка завершена' : status}
+          </div>
+          {!result && (
+            <div className="tw:mt-[6px] tw:text-[13px] tw:text-(--muted)">
+              После отправки изменить ответ нельзя.
+            </div>
+          )}
+        </div>
+        <div className="lesson-agent-actions tw:flex tw:flex-wrap tw:items-center tw:gap-[10px] tw:@max-[520px]:w-full tw:@max-[520px]:[&_button]:w-full">
+          <BackToTheory onBack={onBack} />
+          <button
+            type="button"
+            className={assessmentButton + ' tw:gap-[24px] tw:min-h-[48px]'}
+            disabled={!ready || busy || Boolean(result)}
+            onClick={onSubmit}
+          >
+            {submitLabel}
+            {!result && !busy && <Glyph name="arrow" />}
+          </button>
+          {result && (
+            <button
+              type="button"
+              className={assessmentButton}
+              disabled={busy}
+              onClick={onRetry}
+            >
+              {retryLabel}
+            </button>
+          )}
+        </div>
+      </footer>
+    </section>
+  );
+}
 function BackToTheory({ onBack }: { onBack?: () => void }) {
   if (!onBack) return null;
   return (
@@ -146,13 +349,11 @@ export function LessonTestAgent({
 }: LessonAssessmentProps) {
   const { state, setField, start, finish, isLoading, isChecking, error } =
     useAssessmentState('test', moduleId, lessonId);
-  const { test, practiceId, answers, questionIndex, result } = state;
+  const { test, practiceId, answers, result } = state;
   const setError = (value: string) => setField('error', value);
   const setAnswers = (
     value: TestAnswers | ((previous: TestAnswers) => TestAnswers),
   ) => setField('answers', value);
-  const setQuestionIndex = (value: number | ((previous: number) => number)) =>
-    setField('questionIndex', value);
 
   const startTest = async () => {
     if (!moduleId || !lessonId || !start('generate')) return;
@@ -163,10 +364,14 @@ export function LessonTestAgent({
       setField('practiceId', response.practiceId);
       setField('result', null);
       setAnswers({});
-      setQuestionIndex(0);
-      if (!response.practiceId) {
+
+      if (
+        !response.practiceId ||
+        !(response.practice as LessonTest)?.questions?.length
+      ) {
+        setField('test', null);
         setError(
-          'Backend не вернул идентификатор практики для проверки теста.',
+          'Не удалось подготовить проверочные вопросы. Попробуйте ещё раз.',
         );
       }
     } catch (error) {
@@ -206,7 +411,7 @@ export function LessonTestAgent({
       setError(
         getErrorMessage(
           error,
-          'Не удалось проверить тест. Попробуйте ещё раз.',
+          'Не удалось проверить ответы. Попробуйте ещё раз.',
         ),
       );
     } finally {
@@ -218,7 +423,7 @@ export function LessonTestAgent({
     return (
       <section className="lesson-agent-panel lesson-agent-start tw:grid tw:gap-[18px] tw:min-h-[260px] tw:p-[clamp(18px,_2.5vw,_28px)] tw:rounded-[18px] tw:[align-content:start] tw:[justify-items:start] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.18)] tw:[background:rgba(255,_255,_255,_0.18)] tw:[&_.btn]:rounded-[999px] tw:[&_.btn]:p-[11px_18px] tw:[&_.btn]:min-w-[170px] tw:[&_.btn]:flex-[0_0_auto] tw:[&_.btn]:whitespace-normal tw:[&_.btn]:w-[auto] tw:[&_.btn]:h-[auto] tw:[&_.btn]:min-h-[44px]">
         <div className="lesson-agent-head tw:grid tw:gap-[6px] tw:max-w-[680px]">
-          <h2 className="tw:text-[clamp(1.42rem,_2.4vw,_2rem)] tw:leading-[1.28] tw:tracking-[-0.016em] tw:[font-family:'Unbounded',_sans-serif]">
+          <h2 className="tw:text-[clamp(1.42rem,_2.4vw,_2rem)] tw:leading-[1.28] tw:tracking-[-0.016em] tw:[font-family:'Inter',_sans-serif]">
             Проверочные вопросы
           </h2>
           <span className="tw:text-(--muted) tw:text-[0.86rem]">
@@ -237,7 +442,7 @@ export function LessonTestAgent({
             onClick={startTest}
             disabled={isLoading || !moduleId || !lessonId}
           >
-            {isLoading ? 'Готовим вопросы...' : 'Подготовить вопросы'}
+            {isLoading ? 'Готовим вопросы...' : 'Получить вопросы'}
           </button>
           <BackToTheory onBack={onBackToTheory} />
         </div>
@@ -245,67 +450,106 @@ export function LessonTestAgent({
     );
   }
 
+  const choiceCount = questions.filter((q) =>
+    hasChoices(q, test.test_type),
+  ).length;
+  const allChoices = choiceCount === questions.length;
+  const mixed = choiceCount > 0 && !allChoices;
+  const answered = questions.filter((_, index) =>
+    String(answers[index] ?? '').trim(),
+  ).length;
+  const locked = isSubmitted || isChecking || isLoading;
   return (
-    <section className="lesson-agent-panel tw:grid tw:gap-[18px]">
-      <div className="lesson-agent-head tw:grid tw:gap-[6px] tw:[.lesson-agent-start_&]:max-w-[680px]">
-        <h2 className="tw:text-[clamp(1.42rem,_2.4vw,_2rem)] tw:leading-[1.28] tw:tracking-[-0.016em] tw:[font-family:'Unbounded',_sans-serif]">
-          Проверочные вопросы
-        </h2>
-        {test?.estimated_time_minutes && (
-          <span>Ориентировочное время: {test.estimated_time_minutes} мин.</span>
-        )}
-      </div>
-
-      {error && (
-        <p className="lesson-ai-error" role="alert">
-          {error}
-        </p>
-      )}
-
-      <div className="lesson-agent-question-list tw:grid tw:gap-[14px]">
-        <span className="tw:justify-self-start tw:rounded-full tw:border tw:border-solid tw:border-(--navigation-active-border) tw:bg-(--navigation-active) tw:px-[12px] tw:py-[5px] tw:text-[12px] tw:text-(--eyebrow)">
-          Вопрос {questionIndex + 1} из {questions.length}
-        </span>
-        {questions.map((question, index) => (
-          <article
-            style={{ display: questionIndex === index ? 'grid' : 'none' }}
-            className="lesson-agent-question tw:min-w-0 tw:gap-[20px]"
-            key={`${question.text}-${index}`}
-          >
-            <div className="lesson-agent-question-title tw:grid tw:grid-cols-[minmax(0,_1fr)_auto] tw:gap-[10px] tw:[align-items:start]">
-              <h3 className="tw:text-[clamp(1.08rem,_1.8vw,_1.35rem)] tw:leading-[1.38] tw:tracking-[-0.008em]">
-                {question.text}
-              </h3>
-              {question.points && (
-                <small className="tw:text-(--muted) tw:text-[0.86rem]">
-                  {question.points} балл.
-                </small>
-              )}
+    <AssessmentPanel
+      kind={
+        mixed
+          ? 'Тест · Смешанные вопросы'
+          : allChoices
+            ? 'Тест · Выбор ответа'
+            : 'Тест · Развёрнутые ответы'
+      }
+      title={test.title || 'Проверочные вопросы'}
+      instructions={
+        mixed
+          ? 'Выберите вариант или напишите ответ под каждым вопросом.'
+          : allChoices
+            ? 'Выберите один вариант ответа в каждом вопросе.'
+            : 'Ответьте на вопросы своими словами. Объясните ход мысли.'
+      }
+      minutes={test.estimated_time_minutes}
+      status={'Ответы заполнены: ' + answered + ' из ' + questions.length}
+      ready={canSubmit && Boolean(practiceId)}
+      busy={isLoading || isChecking}
+      error={error}
+      result={result}
+      onSubmit={submitTest}
+      submitLabel={
+        isChecking
+          ? 'Проверяем…'
+          : result && result.score == null
+            ? 'Готово'
+            : isSubmitted
+              ? isPassed
+                ? 'Зачтено'
+                : 'Не зачтено'
+              : 'Отправить ответы'
+      }
+      onRetry={startTest}
+      retryLabel={isLoading ? 'Готовим вопросы...' : 'Получить новые вопросы'}
+      onBack={onBackToTheory}
+    >
+      {questions.map((question, index) => {
+        const choice = hasChoices(question, test.test_type);
+        const answer = answers[index] ?? '';
+        const update = (value: string | number) =>
+          setAnswers((prev) => ({ ...prev, [index]: value }));
+        return (
+          <article key={index} className={card}>
+            <div className="tw:mb-[20px] tw:flex tw:items-start tw:gap-[14px]">
+              <span
+                aria-hidden="true"
+                className="tw:rounded-[8px] tw:bg-(--surface) tw:px-[8px] tw:py-[5px] tw:text-[13px] tw:font-bold tw:tabular-nums tw:text-(--ink-accent)"
+              >
+                {String(index + 1).padStart(2, '0')}
+              </span>
+              <div className="tw:min-w-0">
+                <h3 className="tw:m-0 tw:text-[18px] tw:leading-[1.4] tw:whitespace-pre-line">
+                  {question.text}
+                </h3>
+                <div className="tw:mt-[6px] tw:text-[14px] tw:text-(--muted)">
+                  {choice ? 'Выберите один ответ.' : 'Дайте развёрнутый ответ.'}
+                  {question.points != null && ' Баллы: ' + question.points}
+                </div>
+                {question.hint && (
+                  <details className="tw:mt-[8px] tw:text-[14px]">
+                    <summary className="tw:cursor-pointer tw:font-semibold tw:text-(--eyebrow)">
+                      Подсказка
+                    </summary>
+                    {question.hint}
+                  </details>
+                )}
+              </div>
             </div>
-
-            {test?.test_type === 'multiple_choice' ? (
-              <div className="lesson-agent-options tw:grid tw:gap-[10px]">
+            {choice ? (
+              <div
+                role="radiogroup"
+                aria-label={question.text}
+                className="tw:grid tw:gap-[8px]"
+              >
                 {(Array.isArray(question.options) ? question.options : []).map(
-                  (option, optionIndex) => (
+                  (option, i) => (
                     <label
-                      className={`tw:flex tw:min-h-[54px] tw:items-center tw:gap-[12px] tw:rounded-[14px] tw:border tw:border-solid tw:px-[16px] tw:py-[14px] tw:text-(--text) tw:cursor-pointer ${String(answers[index] ?? '') === String(optionIndex) ? 'tw:border-(--navigation-active-border) tw:bg-(--navigation-active)' : 'tw:border-(--line) tw:bg-(--surface)'}`}
-                      key={`${option}-${optionIndex}`}
+                      key={i}
+                      className="tw:flex tw:items-center tw:gap-[13px] tw:min-h-[46px] tw:px-[15px] tw:py-[10px] tw:bg-(--panel-bg) tw:rounded-[11px] tw:border tw:border-solid tw:border-(--line) tw:cursor-pointer tw:has-disabled:cursor-default tw:hover:border-(--ink-accent) tw:has-checked:border-(--ink-accent) tw:dark:has-checked:border-(--contrast) tw:has-checked:bg-[color-mix(in_srgb,var(--contrast)_20%,var(--panel-bg))] tw:has-checked:font-semibold tw:has-focus-visible:outline-2 tw:has-focus-visible:outline-(--eyebrow)"
                     >
                       <input
-                        className="tw:mt-[4px] tw:accent-[rgb(var(--accent-rgb))] tw:text-[0.96rem] tw:leading-[1.45]"
                         type="radio"
-                        name={`lesson-test-${lessonId}-${index}`}
-                        value={optionIndex}
-                        disabled={isSubmitted || isChecking}
-                        checked={
-                          String(answers[index] ?? '') === String(optionIndex)
-                        }
-                        onChange={() =>
-                          setAnswers((prev) => ({
-                            ...prev,
-                            [index]: optionIndex,
-                          }))
-                        }
+                        name={'lesson-test-' + lessonId + '-' + index}
+                        value={i}
+                        disabled={locked}
+                        checked={String(answer) === String(i)}
+                        onChange={() => update(i)}
+                        className="tw:m-0 tw:size-[19px] tw:shrink-0 tw:accent-(--ink-accent) tw:cursor-inherit"
                       />
                       <span>{option}</span>
                     </label>
@@ -313,86 +557,34 @@ export function LessonTestAgent({
                 )}
               </div>
             ) : (
-              <div className="lesson-agent-detailed-answer tw:grid tw:gap-[10px] tw:[&_textarea]:w-[100%] tw:[&_textarea]:min-h-[120px] tw:[&_textarea]:resize-y tw:[&_textarea]:[border:1px_solid_rgba(var(--accent-rgb),_0.25)] tw:[&_textarea]:rounded-[12px] tw:[&_textarea]:[background:rgba(255,_255,_255,_0.56)] tw:[&_textarea]:text-(--text) tw:[&_textarea]:p-[12px] tw:[&_textarea]:[font:inherit] tw:[&_details]:text-(--muted)">
-                {question.hint && (
-                  <details>
-                    <summary>Подсказка</summary>
-                    <p>{question.hint}</p>
-                  </details>
-                )}
-                <textarea
-                  aria-label={`Ответ на вопрос ${index + 1}`}
-                  value={answers[index] || ''}
-                  disabled={isSubmitted || isChecking}
-                  onChange={(event) =>
-                    setAnswers((prev) => ({
-                      ...prev,
-                      [index]: event.target.value,
-                    }))
-                  }
-                  placeholder="Введите развёрнутый ответ"
-                />
-              </div>
+              <label className="tw:block tw:text-[14px] tw:font-semibold">
+                Ваш ответ
+                <span className="tw:relative tw:mt-[9px] tw:block">
+                  <textarea
+                    aria-label={'Ответ на вопрос ' + (index + 1)}
+                    value={answer}
+                    disabled={locked}
+                    onChange={(event) => update(event.target.value)}
+                    placeholder="Введите развёрнутый ответ"
+                    className="tw:block tw:w-full tw:min-h-[128px] tw:resize-y tw:rounded-[12px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:text-(--heading) tw:p-[14px_16px_34px] tw:text-[16px] tw:font-normal tw:leading-[1.55] tw:focus:outline-2 tw:focus:outline-(--eyebrow) tw:placeholder:text-(--muted)"
+                  />
+                  <span className="tw:absolute tw:bottom-[10px] tw:right-[19px] tw:text-[12px] tw:font-normal tw:text-(--muted) tw:pointer-events-none">
+                    Символов: {String(answer).length}
+                  </span>
+                </span>
+              </label>
             )}
           </article>
-        ))}
-      </div>
-
-      <div className="lesson-agent-actions tw:mt-[24px] tw:flex tw:flex-wrap tw:items-center tw:justify-start tw:gap-[12px]">
-        {questionIndex > 0 && (
-          <button
-            type="button"
-            className="tw:rounded-full tw:border tw:border-solid tw:border-(--line) tw:bg-transparent tw:px-[24px] tw:py-[12px] tw:text-(--text) tw:cursor-pointer"
-            disabled={isChecking}
-            onClick={() => setQuestionIndex((value) => value - 1)}
-          >
-            Предыдущий вопрос
-          </button>
-        )}
-        {questionIndex < questions.length - 1 ? (
-          <button
-            type="button"
-            className={assessmentButton}
-            disabled={
-              answers[questionIndex] === undefined ||
-              !String(answers[questionIndex]).trim() ||
-              isChecking
-            }
-            onClick={() => setQuestionIndex((value) => value + 1)}
-          >
-            Следующий вопрос
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={assessmentButton}
-            onClick={submitTest}
-            disabled={!practiceId || !canSubmit || isChecking || isSubmitted}
-          >
-            {isChecking
-              ? 'Проверяем...'
-              : isSubmitted
-                ? isPassed
-                  ? 'Тест сдан'
-                  : 'Тест не сдан'
-                : 'Проверить ответы'}
-          </button>
-        )}
-        {result && (
-          <button
-            type="button"
-            className={assessmentButton}
-            onClick={startTest}
-            disabled={isLoading || isChecking}
-          >
-            {isLoading ? 'Готовим вопросы...' : 'Новое задание'}
-          </button>
-        )}
-        <BackToTheory onBack={onBackToTheory} />
-      </div>
-
-      <ResultCard result={result} />
-    </section>
+        );
+      })}
+      {!result && (
+        <p className="tw:m-0 tw:text-[14px] tw:text-(--muted)">
+          {canSubmit
+            ? 'Проверьте ответы перед отправкой.'
+            : 'Чтобы отправить тест, ответьте на все вопросы.'}
+        </p>
+      )}
+    </AssessmentPanel>
   );
 }
 
@@ -406,11 +598,12 @@ export function LessonPracticeAgent({
   const { state, setField, key, start, finish, isLoading, isChecking, error } =
     useAssessmentState('practice', moduleId, lessonId);
   const { assignment, solution, entryMode, practiceId, result } = state;
-  const [files, setFiles, filesReady] = useStoredFiles<{
+  type StoredSolution = {
     data: Blob;
     name: string;
     lastModified: number;
-  }>(key);
+  };
+  const [files, setFiles, filesReady] = useStoredFiles<StoredSolution>(key);
   const setFile = (value: File | null) =>
     setFiles(
       value
@@ -431,13 +624,13 @@ export function LessonPracticeAgent({
       setField('practiceId', response.practiceId);
       setField('result', null);
       setField('solution', '');
+      setField('solutionExtension', undefined);
       setEntryMode(null);
       setFile(null);
       setFileError('');
       if (!response.practiceId) {
-        setError(
-          'Backend не вернул идентификатор практики для проверки задания.',
-        );
+        setField('assignment', null);
+        setError('Не удалось подготовить задание. Попробуйте ещё раз.');
       }
     } catch (error) {
       setError(
@@ -459,23 +652,24 @@ export function LessonPracticeAgent({
   const accept = acceptsAnyFile
     ? undefined
     : allowedExtensions.map(normalizeExtension).join(',');
-  const textExtensions = [
-    '.py',
-    '.txt',
-    '.md',
-    '.ts',
-    '.js',
-    '.json',
-    '.html',
-    '.css',
-    '.sql',
-  ];
-  const textExtension = acceptsAnyFile
-    ? '.txt'
-    : allowedExtensions
-        .map(normalizeExtension)
-        .find((extension) => textExtensions.includes(extension));
-  const textMode = Boolean(textExtension) && entryMode !== 'file';
+  const textExtensions = acceptsAnyFile
+    ? TEXT_EXTENSIONS
+    : [
+        ...new Set(
+          allowedExtensions
+            .map(normalizeExtension)
+            .filter((ext) => TEXT_EXTENSIONS.includes(ext)),
+        ),
+      ];
+  const textExtension =
+    textExtensions.find((ext) => ext === state.solutionExtension) ??
+    textExtensions[0];
+  const textMode =
+    Boolean(textExtension) &&
+    (entryMode === 'text' ||
+      (entryMode === null &&
+        (Boolean(solution) ||
+          (!acceptsAnyFile && allowedExtensions.length === 1))));
   const file = useMemo(
     () =>
       textMode
@@ -499,12 +693,14 @@ export function LessonPracticeAgent({
     setFileError('');
   };
 
-  const pickFile = (event: ChangeEvent<HTMLInputElement>) => {
-    const nextFile = event.target.files?.[0] || null;
+  const pickFile = (selection: FileList) => {
+    if (selection.length > 1) {
+      setFileError('Выберите один файл.');
+      return;
+    }
+    const nextFile = selection[0] || null;
     if (!nextFile) return;
-    setFile(null);
     setFileError('');
-    setEntryMode('file');
 
     if (!acceptsAnyFile) {
       const fileName = (nextFile.name || '').toLowerCase();
@@ -515,10 +711,11 @@ export function LessonPracticeAgent({
         setFileError(
           `Недопустимый тип файла. Разрешены: ${allowedExtensions.join(', ')}.`,
         );
-        event.target.value = '';
+
         return;
       }
     }
+    setEntryMode('file');
     setFile(nextFile);
   };
 
@@ -543,7 +740,7 @@ export function LessonPracticeAgent({
     return (
       <section className="lesson-agent-panel lesson-agent-start tw:grid tw:gap-[18px] tw:min-h-[260px] tw:p-[clamp(18px,_2.5vw,_28px)] tw:rounded-[18px] tw:[align-content:start] tw:[justify-items:start] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.18)] tw:[background:rgba(255,_255,_255,_0.18)] tw:[&_.btn]:rounded-[999px] tw:[&_.btn]:p-[11px_18px] tw:[&_.btn]:min-w-[170px] tw:[&_.btn]:flex-[0_0_auto] tw:[&_.btn]:whitespace-normal tw:[&_.btn]:w-[auto] tw:[&_.btn]:h-[auto] tw:[&_.btn]:min-h-[44px]">
         <div className="lesson-agent-head tw:grid tw:gap-[6px] tw:max-w-[680px]">
-          <h2 className="tw:text-[clamp(1.42rem,_2.4vw,_2rem)] tw:leading-[1.28] tw:tracking-[-0.016em] tw:[font-family:'Unbounded',_sans-serif]">
+          <h2 className="tw:text-[clamp(1.42rem,_2.4vw,_2rem)] tw:leading-[1.28] tw:tracking-[-0.016em] tw:[font-family:'Inter',_sans-serif]">
             Практика
           </h2>
           <span className="tw:text-(--muted) tw:text-[0.86rem]">
@@ -562,7 +759,7 @@ export function LessonPracticeAgent({
             onClick={startPractice}
             disabled={isLoading || !filesReady || !moduleId || !lessonId}
           >
-            {isLoading ? 'Готовим задание...' : 'Подготовить задание'}
+            {isLoading ? 'Готовим задание...' : 'Получить задание'}
           </button>
           <BackToTheory onBack={onBackToTheory} />
         </div>
@@ -570,160 +767,211 @@ export function LessonPracticeAgent({
     );
   }
 
+  const criteria = Array.isArray(assignment.evaluation_criteria)
+    ? assignment.evaluation_criteria
+    : [];
+  const locked = isChecking || isLoading || Boolean(result) || !filesReady;
   return (
-    <section className="lesson-agent-panel tw:grid tw:gap-[18px]">
-      <div className="lesson-agent-head tw:grid tw:gap-[6px] tw:[.lesson-agent-start_&]:max-w-[680px]">
-        <h2 className="tw:mb-[24px] tw:text-[24px]">Практика</h2>
-        <h3 className="tw:text-[20px]">
-          {assignment?.title || 'Практическое задание'}
-        </h3>
-      </div>
-
-      {error && (
-        <p className="lesson-ai-error" role="alert">
-          {error}
-        </p>
-      )}
-
-      {assignment?.description && (
-        <div className="lesson-markdown lesson-agent-description tw:mt-[16px] tw:leading-[1.7] tw:text-(--text) tw:wrap-anywhere tw:[&_p]:my-[14px] tw:[&_pre]:overflow-x-auto tw:[&_pre]:rounded-[14px] tw:[&_pre]:bg-(--code-bg) tw:[&_pre]:p-[18px] tw:[&_table]:w-full">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-            {normalizeAssignmentText(assignment.description)}
-          </ReactMarkdown>
-        </div>
-      )}
-
-      {Array.isArray(assignment?.evaluation_criteria) &&
-        assignment.evaluation_criteria.length > 0 && (
-          <div className="lesson-agent-meta-card tw:rounded-[16px] tw:p-[16px] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.22)] tw:[background:rgba(255,_255,_255,_0.34)] tw:[box-shadow:inset_0_1px_0_rgba(255,_255,_255,_0.46)] tw:dark:[.page_&]:[background:rgba(255,_255,_255,_0.06)] tw:[&_h3]:text-(--heading) tw:[&_h3]:mb-[8px] tw:[&_ul]:m-[0] tw:[&_ul]:pl-[20px] tw:[&_ul]:text-(--text)">
-            <h3>Критерии оценки</h3>
-            <ul>
-              {assignment.evaluation_criteria.map((item) => (
-                <li key={item}>{normalizeAssignmentText(item)}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-      <div className="lesson-agent-meta-grid tw:grid tw:grid-cols-[repeat(2,_minmax(0,_1fr))] tw:gap-[12px] tw:[&_span]:text-(--muted) tw:[&_span]:text-[0.86rem] tw:[&_>_div]:[border:1px_solid_rgba(var(--accent-rgb),_0.22)] tw:[&_>_div]:rounded-[16px] tw:[&_>_div]:[background:rgba(255,_255,_255,_0.34)] tw:[&_>_div]:[box-shadow:inset_0_1px_0_rgba(255,_255,_255,_0.46)] tw:[&_>_div]:p-[12px_14px] tw:[&_>_div]:grid tw:[&_>_div]:gap-[4px] tw:[&_strong]:text-(--heading) tw:dark:[.page_&_>_div]:[background:rgba(255,_255,_255,_0.06)]">
-        <div>
-          <span>Проходной балл</span>
-          <strong>{assignment?.passing_score ?? PASSING_SCORE}</strong>
-        </div>
-        <div>
-          <span>Форматы</span>
-          <strong>
-            {acceptsAnyFile ? 'Любой файл' : allowedExtensions.join(', ')}
-          </strong>
-        </div>
-      </div>
-
-      {assignment?.submission_instructions && (
-        <div className="lesson-markdown lesson-agent-instructions tw:text-(--muted) tw:leading-[1.5] tw:mt-[12px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.3)] tw:rounded-[14px] tw:p-[14px] tw:w-[100%] tw:min-w-[0] tw:max-w-[100%] tw:overflow-x-clip tw:overflow-y-visible tw:[border-width:1px] tw:[background:rgba(255,_255,_255,_0.2)] tw:dark:[.page_&]:border-[rgba(var(--accent-rgb),_0.42)] tw:dark:[.page_&]:[background:rgba(255,_255,_255,_0.045)] tw:dark:[.page_&]:[box-shadow:none] tw:[.lesson-editor-block-select_&_>_:first-child]:mt-[0] tw:[.lesson-editor-block-select_&_>_:last-child]:mb-[0] tw:[&_>_:first-child]:mt-[0] tw:[&_>_:last-child]:mb-[0] tw:[&_p]:max-w-[100%] tw:[&_p]:text-(--muted) tw:[&_p]:leading-[1.5] tw:[&_p]:wrap-anywhere tw:dark:[.page_&_p]:text-[#e9decb] tw:[.page.is-inner-page_&_p]:text-(--text) tw:[.page.is-inner-page_&_p]:text-[clamp(1rem,_1.15vw,_1.08rem)] tw:[.page.is-inner-page_&_p]:leading-[1.82] tw:[.page.is-inner-page_&_p]:tracking-[0.014em] tw:[.page.is-inner-page_&_p]:m-[0_0_18px] tw:[.generated-course-learning-grid_&_pre]:[border:1px_solid_rgba(255,_255,_255,_0.14)] tw:[.generated-course-learning-grid_&_pre]:[background:#0b1020] tw:[.generated-course-learning-grid_&_pre]:text-[#f8fafc] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:border-[rgba(247,_220,_168,_0.28)] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:[background:#050816] tw:dark:[.page_.generated-course-learning-grid_&&&_pre]:text-[#f8fafc] tw:[&_pre]:m-[10px_0] tw:[&_pre]:p-[12px] tw:[&_pre]:rounded-[12px] tw:[&_pre]:[background:rgba(0,_0,_0,_0.08)] tw:[&_pre]:overflow-x-auto tw:dark:[.page_&_pre]:[background:rgba(10,_10,_10,_0.72)] tw:dark:[.page_&_pre]:[border:1px_solid_rgba(var(--accent-rgb),_0.32)] tw:dark:[.page_&_pre]:text-[#f2e7d4] tw:[.page.is-inner-page_&_pre]:w-[100%] tw:[.page.is-inner-page_&_pre]:max-w-[100%] tw:[.page.is-inner-page_&_pre]:m-[24px_0] tw:[.page.is-inner-page_&_pre]:p-[20px] tw:[.page.is-inner-page_&_pre]:[border:1px_solid_rgba(91,_111,_138,_0.44)] tw:[.page.is-inner-page_&_pre]:rounded-[14px] tw:[.page.is-inner-page_&_pre]:[background:#202631] tw:[.page.is-inner-page_&_pre]:text-[#d8dee9] tw:[.page.is-inner-page_&_pre]:[box-shadow:0_14px_32px_rgba(31,_38,_49,_0.16),_inset_0_1px_0_rgba(255,_255,_255,_0.05)] tw:[.page.is-inner-page_&_pre]:overflow-x-auto tw:[.page.is-inner-page_&_pre]:overflow-y-hidden tw:[.page.is-inner-page_&_pre]:[overscroll-behavior-inline:contain] tw:[.page.is-inner-page_&_pre]:[tab-size:4] tw:[&_h2]:m-[0_0_10px] tw:[&_h2]:[font-family:'Unbounded',_sans-serif] tw:[&_h2]:text-[0.98rem] tw:[&_h2]:text-(--heading) tw:[.page.is-inner-page_&_h2]:[font-family:'Unbounded',_sans-serif] tw:[.page.is-inner-page_&_h2]:m-[34px_0_16px] tw:[.page.is-inner-page_&_h2]:text-(--heading) tw:[.page.is-inner-page_&_h2]:text-[clamp(1.3rem,_2vw,_1.65rem)] tw:[.page.is-inner-page_&_h2]:leading-[1.38] tw:[.page.is-inner-page_&_ul]:m-[14px_0_22px] tw:[.page.is-inner-page_&_ul]:pl-[28px] tw:[&_li]:max-w-[100%] tw:[&_li]:text-(--muted) tw:[&_li]:leading-[1.5] tw:[&_li]:wrap-anywhere tw:dark:[.page_&_li]:text-[#e9decb] tw:[.page.is-inner-page_&_li]:text-(--text) tw:[.page.is-inner-page_&_li]:text-[clamp(1rem,_1.15vw,_1.08rem)] tw:[.page.is-inner-page_&_li]:leading-[1.82] tw:[.page.is-inner-page_&_li]:tracking-[0.014em] tw:[.page.is-inner-page_&_li]:pl-[5px] tw:[.page.is-inner-page_&_li::marker]:text-(--info-text) tw:[.page.is-inner-page_&_li::marker]:font-[800] tw:[&_p]:mt-[0] tw:[&_p]:mb-[0.85em] tw:[&_ul]:mt-[0] tw:[&_ul]:mb-[0.85em] tw:[&_ol]:mt-[0] tw:[&_ol]:mb-[0.85em] tw:[&_p:last-child]:mb-[0] tw:[&_ul:last-child]:mb-[0] tw:[&_ol:last-child]:mb-[0] tw:[&_h3]:m-[0_0_10px] tw:[&_h3]:[font-family:'Unbounded',_sans-serif] tw:[&_h3]:text-[0.98rem] tw:[&_h3]:text-(--heading) tw:[&_:not(pre)_>_code]:rounded-[7px] tw:[&_:not(pre)_>_code]:[background:rgba(var(--accent-rgb),_0.14)] tw:[&_:not(pre)_>_code]:p-[2px_5px] tw:[&_:not(pre)_>_code]:text-(--ink-accent) tw:[&_:not(pre)_>_code]:whitespace-normal tw:[&_:not(pre)_>_code]:wrap-anywhere tw:dark:[.page_&_td]:text-[#e9decb] tw:dark:[.page_&_:not(pre)_>_code]:[background:rgba(255,_255,_255,_0.09)] tw:dark:[.page_&_:not(pre)_>_code]:text-[#f7dca8] tw:[&_table]:w-[100%] tw:[&_table]:[border-collapse:collapse] tw:[&_table]:m-[12px_0] tw:[&_th]:[border:1px_solid_rgba(var(--accent-rgb),_0.36)] tw:[&_th]:p-[8px_10px] tw:[&_th]:text-left tw:[&_th]:text-[0.86rem] tw:[&_th]:text-(--text) tw:[&_td]:[border:1px_solid_rgba(var(--accent-rgb),_0.36)] tw:[&_td]:p-[8px_10px] tw:[&_td]:text-left tw:[&_td]:text-[0.86rem] tw:[&_td]:text-(--text) tw:[&_th]:[background:rgba(var(--accent-rgb),_0.12)] tw:dark:[.page_&_table]:[background:rgba(12,_12,_12,_0.42)] tw:dark:[.page_&_th]:border-[rgba(var(--accent-rgb),_0.5)] tw:dark:[.page_&_td]:border-[rgba(var(--accent-rgb),_0.5)] tw:dark:[.page_&_th]:[background:rgba(var(--accent-rgb),_0.22)] tw:dark:[.page_&_th]:text-[#fff2df] tw:[&_a]:text-(--ink-accent) tw:[&_a]:font-[700] tw:[&_img]:block tw:[&_img]:max-w-[100%] tw:[&_img]:h-[auto] tw:[&_img]:m-[12px_0] tw:[&_img]:[border:1px_solid_rgba(var(--accent-rgb),_0.28)] tw:[&_img]:rounded-[12px] tw:[&_img]:[background:rgba(255,_255,_255,_0.34)] tw:[.content-preview-image-trigger_&_img]:m-[0] tw:dark:[.page_&_img]:border-[rgba(var(--accent-rgb),_0.46)] tw:dark:[.page_&_img]:[background:rgba(255,_255,_255,_0.08)] tw:[.page.is-inner-page_&_h3]:[font-family:'Unbounded',_sans-serif] tw:[.page.is-inner-page_&_h4]:[font-family:'Unbounded',_sans-serif] tw:[.page.is-inner-page_&_h3]:m-[28px_0_13px] tw:[.page.is-inner-page_&_h3]:text-(--ink-accent) tw:[.page.is-inner-page_&_h3]:text-[clamp(1.08rem,_1.5vw,_1.28rem)] tw:[.page.is-inner-page_&_h3]:leading-[1.45] tw:[.page.is-inner-page_&_h4]:m-[24px_0_11px] tw:[.page.is-inner-page_&_h4]:text-(--info-text) tw:[.page.is-inner-page_&_h4]:text-[1.04rem] tw:[.page.is-inner-page_&_h4]:leading-[1.48] tw:[.page.is-inner-page_&_ol]:m-[14px_0_22px] tw:[.page.is-inner-page_&_ol]:pl-[28px] tw:[.page.is-inner-page_&_li_+_li]:mt-[8px] tw:[.page.is-inner-page_&_em]:text-(--info-text) tw:[.page.is-inner-page_&_a]:text-[#456fa8] tw:[.page.is-inner-page_&_a]:[text-decoration-thickness:1.5px] tw:[.page.is-inner-page_&_a]:[text-underline-offset:3px] tw:[.page.is-inner-page_&_blockquote]:m-[22px_0] tw:[.page.is-inner-page_&_blockquote]:[border-left:4px_solid_#c98245] tw:[.page.is-inner-page_&_blockquote]:rounded-[0_12px_12px_0] tw:[.page.is-inner-page_&_blockquote]:[background:rgba(201,_130,_69,_0.11)] tw:[.page.is-inner-page_&_blockquote]:p-[14px_18px] tw:[.page.is-inner-page_&_blockquote_p]:m-[0] tw:[.page.is-inner-page_&_blockquote_p]:text-[#79502f] tw:[.page.is-inner-page_&_blockquote_strong]:text-[#9a5f2d] tw:[.page.is-inner-page_&_hr]:h-[1px] tw:[.page.is-inner-page_&_hr]:m-[30px_0] tw:[.page.is-inner-page_&_hr]:[border:0] tw:[.page.is-inner-page_&_hr]:[background:linear-gradient(_90deg,_transparent,_rgba(var(--accent-rgb),_0.7),_transparent_)] tw:[.page.is-inner-page_&_table]:w-[100%] tw:[.page.is-inner-page_&_table]:max-w-[100%] tw:[.page.is-inner-page_&_table]:m-[22px_0] tw:[.page.is-inner-page_&_table]:[border-collapse:separate] tw:[.page.is-inner-page_&_table]:[border-spacing:0] tw:[.page.is-inner-page_&_table]:[table-layout:fixed] tw:[.page.is-inner-page_&_th]:p-[12px_14px] tw:[.page.is-inner-page_&_th]:text-[0.96rem] tw:[.page.is-inner-page_&_th]:leading-[1.58] tw:[.page.is-inner-page_&_th]:wrap-anywhere tw:[.page.is-inner-page_&_th]:[word-break:normal] tw:[.page.is-inner-page_&_td]:p-[12px_14px] tw:[.page.is-inner-page_&_td]:text-[0.96rem] tw:[.page.is-inner-page_&_td]:leading-[1.58] tw:[.page.is-inner-page_&_td]:wrap-anywhere tw:[.page.is-inner-page_&_td]:[word-break:normal] tw:[.page.is-inner-page_&_th]:text-(--ink-accent) tw:[.page.is-inner-page_&_th]:[background:rgba(var(--accent-rgb),_0.16)] tw:dark:[.page.is-inner-page_&_h3]:text-[#e5c07b] tw:dark:[.page.is-inner-page_&_h4]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_em]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_a]:text-[#8fc7ff] tw:dark:[.page.is-inner-page_&_blockquote_p]:text-[#e5c5a7] tw:dark:[.page.is-inner-page_&_blockquote]:[border-left-color:#d0935f] tw:dark:[.page.is-inner-page_&_blockquote]:[background:rgba(208,_147,_95,_0.12)] tw:dark:[.page.is-inner-page_&_blockquote_strong]:text-[#e0a66c] tw:dark:[.page.is-inner-page_&&&_pre]:border-[rgba(143,_155,_170,_0.3)] tw:dark:[.page.is-inner-page_&&&_pre]:[background:#171c24]">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-            {normalizeAssignmentText(assignment.submission_instructions)}
-          </ReactMarkdown>
-        </div>
-      )}
-
-      <div className="tw:grid tw:gap-[14px]">
-        {textExtension && (
-          <div className="tw:flex tw:flex-wrap tw:gap-[12px]">
-            <button
-              type="button"
-              disabled={isChecking || Boolean(result)}
-              onClick={() => {
-                setEntryMode('text');
-                updateSolution(solution);
-              }}
-              aria-pressed={textMode}
-              className="tw:rounded-full tw:border tw:border-solid tw:border-(--line) tw:bg-transparent tw:px-[18px] tw:py-[10px] tw:text-(--text) tw:cursor-pointer"
-            >
-              Написать решение
-            </button>
-            <button
-              type="button"
-              disabled={isChecking || Boolean(result)}
-              onClick={() => {
-                setEntryMode('file');
-                setFile(null);
-                setFileError('');
-              }}
-              aria-pressed={!textMode}
-              className="tw:rounded-full tw:border tw:border-solid tw:border-(--line) tw:bg-transparent tw:px-[18px] tw:py-[10px] tw:text-(--text) tw:cursor-pointer"
-            >
-              Загрузить файл
-            </button>
-          </div>
-        )}
-        {textMode ? (
-          <>
-            <span className="tw:text-[13px] tw:text-(--muted)">
-              Ваше решение
-            </span>
-            <CodeEditor
-              value={solution}
-              onChange={updateSolution}
-              language={solutionLanguage}
-              label="Решение практического задания"
-              disabled={isChecking || Boolean(result)}
-            />
-          </>
-        ) : (
-          <label className="tw:grid tw:gap-[12px] tw:text-[14px]">
-            <span>Файл решения</span>
-            <input
-              type="file"
-              accept={accept}
-              disabled={isChecking || Boolean(result)}
-              onChange={pickFile}
-            />
-            {file && <strong>{file.name}</strong>}
-          </label>
-        )}
-      </div>
-      {fileError && (
-        <p className="lesson-ai-error" role="alert">
-          {fileError}
-        </p>
-      )}
-
-      <div className="lesson-agent-actions tw:mt-[24px] tw:flex tw:flex-wrap tw:items-center tw:justify-start tw:gap-[12px]">
-        <button
-          type="button"
-          className={assessmentButton}
-          onClick={submitPractice}
-          disabled={
-            !practiceId ||
-            !file ||
-            Boolean(fileError) ||
-            isChecking ||
-            Boolean(result)
+    <AssessmentPanel
+      kind={textMode ? 'Практика · Текст' : 'Практика · Файл'}
+      title={assignment.title || 'Практическое задание'}
+      instructions={
+        textMode
+          ? 'Напишите решение в редакторе или приложите готовый файл.'
+          : 'Приложите файл с решением и отправьте его на проверку.'
+      }
+      passingScore={assignment.passing_score}
+      status={
+        textMode
+          ? file
+            ? 'Решение заполнено'
+            : 'Введите решение'
+          : file
+            ? 'Файл прикреплён'
+            : 'Прикрепите файл'
+      }
+      ready={Boolean(file && practiceId && !fileError)}
+      busy={isChecking || isLoading || !filesReady}
+      error={fileError || error}
+      result={result}
+      onSubmit={submitPractice}
+      submitLabel={
+        isChecking ? 'Отправляем…' : result ? 'Отправлено' : 'Отправить работу'
+      }
+      onRetry={startPractice}
+      retryLabel={isLoading ? 'Готовим задание...' : 'Получить новое задание'}
+      onBack={onBackToTheory}
+    >
+      {(assignment.description || criteria.length > 0) && (
+        <div
+          className={
+            'tw:grid tw:gap-[20px] tw:grid-cols-[minmax(0,1fr)] ' +
+            (assignment.description && criteria.length
+              ? 'tw:@min-[760px]:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]'
+              : '')
           }
         >
-          {isChecking
-            ? 'Отправляем...'
-            : result
-              ? 'Отправлено'
-              : 'Проверить решение'}
-        </button>
-        {result && (
-          <button
-            type="button"
-            className={assessmentButton}
-            onClick={startPractice}
-            disabled={isLoading || isChecking || !filesReady}
+          {assignment.description && (
+            <article className={card}>
+              <h3 className="tw:m-[0_0_14px] tw:text-[19px]">
+                Что нужно сделать
+              </h3>
+              <div className={'lesson-agent-description ' + markdown}>
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                  {normalizeAssignmentText(assignment.description)}
+                </ReactMarkdown>
+              </div>
+            </article>
+          )}
+          {criteria.length > 0 && (
+            <aside className={card + ' tw:bg-(--surface)!'}>
+              <h3 className="tw:m-[0_0_20px] tw:flex tw:items-center tw:gap-[12px] tw:text-[18px]">
+                <Glyph name="list" />
+                Критерии оценки
+              </h3>
+              <ul className="tw:m-0 tw:p-0 tw:grid tw:gap-[15px] tw:list-none tw:text-[15px]">
+                {criteria.map((item, i) => (
+                  <li className="tw:flex tw:items-start tw:gap-[10px]" key={i}>
+                    <span className="tw:mt-[3px] tw:flex">
+                      <Glyph name="check" />
+                    </span>
+                    <div className={markdown + ' tw:min-w-0'}>
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                        {normalizeAssignmentText(item)}
+                      </ReactMarkdown>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </aside>
+          )}
+        </div>
+      )}
+      <section className={card}>
+        <div className="tw:flex tw:items-center tw:justify-between tw:gap-[12px] tw:flex-wrap">
+          <h3 className="tw:m-0 tw:text-[19px]">Ваше решение</h3>
+          {textExtension && (
+            <div className="tw:flex tw:flex-wrap tw:gap-[6px] tw:[&_button[aria-pressed=true]]:bg-(--surface) tw:[&_button[aria-pressed=true]]:border-(--ink-accent)">
+              {(['text', 'file'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={secondary}
+                  disabled={locked}
+                  aria-pressed={mode === 'text' ? textMode : !textMode}
+                  onClick={() => {
+                    setEntryMode(mode);
+                    setFileError('');
+                  }}
+                >
+                  {mode === 'text' ? 'Написать решение' : 'Загрузить файл'}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {assignment.submission_instructions && (
+          <div
+            className={
+              markdown + ' tw:text-[14px] tw:text-(--muted) tw:mt-[10px]'
+            }
           >
-            {isLoading ? 'Готовим задание...' : 'Новое задание'}
-          </button>
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              {normalizeAssignmentText(assignment.submission_instructions)}
+            </ReactMarkdown>
+          </div>
         )}
-        <BackToTheory onBack={onBackToTheory} />
-      </div>
-
-      <ResultCard
-        result={result}
-        passingScore={assignment?.passing_score ?? PASSING_SCORE}
-      />
-    </section>
+        <div className="tw:mt-[16px]">
+          {textMode ? (
+            <>
+              {textExtensions.length > 1 && (
+                <label className="tw:flex tw:flex-wrap tw:items-center tw:gap-[10px] tw:mb-[12px] tw:text-[15px]">
+                  Формат решения
+                  <select
+                    className="tw:rounded-[10px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:text-(--heading) tw:px-[12px] tw:py-[8px]"
+                    value={textExtension}
+                    disabled={locked}
+                    onChange={(event) =>
+                      setField('solutionExtension', event.target.value)
+                    }
+                  >
+                    {textExtensions.map((ext) => (
+                      <option key={ext} value={ext}>
+                        {'solution' + ext}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <CodeEditor
+                value={solution}
+                onChange={updateSolution}
+                language={solutionLanguage}
+                label="Решение практического задания"
+                disabled={locked}
+              />
+            </>
+          ) : (
+            <>
+              <label
+                className="tw:flex tw:flex-wrap tw:items-center tw:gap-[14px] tw:rounded-[12px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:p-[15px] tw:cursor-pointer tw:has-disabled:cursor-default tw:hover:border-(--ink-accent) tw:focus-within:outline-2 tw:focus-within:outline-(--eyebrow)"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = locked ? 'none' : 'copy';
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (!locked) pickFile(e.dataTransfer.files);
+                }}
+              >
+                <Glyph name="upload" />
+                <span className="tw:flex-1 tw:min-w-[140px]">
+                  <strong className="tw:block tw:text-[15px]">
+                    Перетащите файл сюда
+                  </strong>
+                </span>
+                <span className={secondary}>
+                  {file ? 'Заменить файл' : 'Выбрать файл'}
+                </span>
+                <input
+                  type="file"
+                  className="tw:sr-only"
+                  aria-label="Файл решения"
+                  accept={accept}
+                  disabled={locked}
+                  onChange={(e) => {
+                    if (e.target.files) pickFile(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              {file && (
+                <div className="tw:mt-[12px] tw:flex tw:items-center tw:gap-[12px] tw:rounded-[10px] tw:p-[10px_16px] tw:bg-[#deefdf] tw:dark:bg-[#293f32] tw:text-[#205634] tw:dark:text-[#9ae1af]">
+                  <Glyph name="file" />
+                  <span className="tw:min-w-0 tw:flex-1 tw:text-(--heading) tw:text-[14px]">
+                    <strong className="tw:block">{file.name}</strong>
+                    {Math.ceil(file.size / 1024)} КБ · Файл прикреплён
+                  </span>
+                  <Glyph name="check" />
+                  {!locked && (
+                    <button
+                      type="button"
+                      aria-label="Удалить файл"
+                      className="tw:grid tw:place-items-center tw:size-[36px] tw:rounded-full tw:border-0 tw:bg-transparent tw:text-(--heading) tw:cursor-pointer tw:hover:bg-(--surface)"
+                      onClick={() => {
+                        setFile(null);
+                        setFileError('');
+                      }}
+                    >
+                      <Glyph name="close" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+    </AssessmentPanel>
   );
 }

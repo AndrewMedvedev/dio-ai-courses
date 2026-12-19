@@ -213,7 +213,7 @@ export function ProfilePage() {
 
   return (
     <section className="profile-view tw:w-full tw:text-(--text)">
-      <h1 className="tw:mb-[26px] tw:text-[clamp(1.25rem,3vw,2.5rem)] tw:leading-[1.3] tw:[font-family:Unbounded,sans-serif] tw:max-480:mb-[20px]">
+      <h1 className="tw:mb-[26px] tw:text-[clamp(1.25rem,3vw,2.5rem)] tw:leading-[1.3] tw:[font-family:Inter,sans-serif] tw:max-480:mb-[20px]">
         Профиль
       </h1>
       <div className="profile-layout tw:grid tw:grid-cols-[clamp(300px,34%,440px)_minmax(0,1fr)] tw:items-start tw:gap-[24px] tw:max-980:grid-cols-1 tw:max-480:gap-[18px]">

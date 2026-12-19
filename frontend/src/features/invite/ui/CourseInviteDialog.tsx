@@ -190,7 +190,7 @@ export function CourseInviteDialog({
     [courseId],
   );
 
-  // Отзыв в два клика: первый — «Отозвать?», второй — запрос.
+  // Перед отменой приглашения требуется подтверждение.
   const revoke = async (invitationId: string, onRevoked?: () => void) => {
     if (!invitationId || revokingId) return;
     if (confirmRevokeId !== invitationId) {
@@ -210,10 +210,10 @@ export function CourseInviteDialog({
     } catch (error) {
       setRevokeError(
         statusOf(error) === 409
-          ? 'Приглашение уже принято — отозвать его нельзя.'
+          ? 'Приглашение уже принято. Отменить его нельзя.'
           : statusOf(error) === 403
-            ? 'Недостаточно прав, чтобы отозвать это приглашение.'
-            : errorText(error, 'Не удалось отозвать приглашение.'),
+            ? 'Недостаточно прав, чтобы отменить это приглашение.'
+            : errorText(error, 'Не удалось отменить приглашение.'),
       );
     } finally {
       setRevokingId('');
@@ -488,6 +488,11 @@ export function CourseInviteDialog({
                               ? ` · действует до ${formatDate(toText(item.expires_at))}`
                               : ''}
                           </small>
+                          {confirmRevokeId === item.id && (
+                            <small>
+                              После отмены ссылка перестанет действовать.
+                            </small>
+                          )}
                         </span>
                         <button
                           type="button"
@@ -496,10 +501,10 @@ export function CourseInviteDialog({
                           disabled={Boolean(revokingId)}
                         >
                           {revokingId === item.id
-                            ? 'Отзываем…'
+                            ? 'Отменяем…'
                             : confirmRevokeId === item.id
-                              ? 'Точно отозвать?'
-                              : 'Отозвать'}
+                              ? 'Подтвердить отмену'
+                              : 'Отменить приглашение'}
                         </button>
                       </li>
                     ))}

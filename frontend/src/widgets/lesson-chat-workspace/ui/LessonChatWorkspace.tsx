@@ -16,7 +16,6 @@ export interface LessonChatWorkspaceProps {
   className?: string;
   children?: ReactNode;
   chatEnabled?: boolean;
-  chatAvailable?: boolean;
   chatKey?: string;
   chatProps: LessonChatProps;
 }
@@ -26,7 +25,6 @@ export function LessonChatWorkspace({
   className = '',
   children,
   chatEnabled,
-  chatAvailable,
   chatKey,
   chatProps,
 }: LessonChatWorkspaceProps) {
@@ -72,7 +70,7 @@ export function LessonChatWorkspace({
 
       {chatEnabled && (
         <>
-          {chatAvailable && !isChatOpen && (
+          {!isChatOpen && (
             <button
               ref={openButtonRef}
               type="button"
@@ -112,7 +110,7 @@ export function LessonChatWorkspace({
             key={chatKey}
             {...chatProps}
             panelId={chatPanelId}
-            isOpen={Boolean(chatAvailable && isChatOpen)}
+            isOpen={isChatOpen}
             onClose={closeChat}
             onAssistantResponse={markResponseAsUnread}
           />

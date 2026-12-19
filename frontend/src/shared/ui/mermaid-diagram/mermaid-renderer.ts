@@ -72,7 +72,7 @@ const lightThemeVariables = {
   noteBkgColor: '#f1dfcf',
   noteTextColor: '#654329',
   noteBorderColor: '#c98245',
-  fontFamily: '"Manrope", Arial, sans-serif',
+  fontFamily: '"Inter", Arial, sans-serif',
 };
 
 const darkThemeVariables = {
@@ -457,14 +457,30 @@ const repairCommonErrors = (source: unknown) => {
 };
 
 /* -------------------------------------------------------------------------- */
-/* Render candidates — ТОЛЬКО исправленная версия */
+/* Render candidates */
 /* -------------------------------------------------------------------------- */
+// In sequence notes Mermaid reads a literal semicolon as a statement break.
+// Only retry after the original candidate fails: a break may be intentional.
+function escapeNoteSemicolons(source: string) {
+  return source.replace(
+    /^([ \t]*note[ \t]+(?:(?:right|left)[ \t]+of|over)[ \t]+[^:\n]+:)([^\n]*)$/gim,
+    (_, prefix: string, message: string) =>
+      prefix +
+      message.replace(/#(?:\d+|[a-zA-Z]+);|;(?=[ \t]*\S)/g, (token) =>
+        token === ';' ? '#59;' : token,
+      ),
+  );
+}
+
 export const createRenderCandidates = (source: unknown): string[] => {
   const normalized = normalizeMermaidSource(source);
   const repaired = repairCommonErrors(normalized);
   const candidates: string[] = [];
 
   if (repaired) candidates.push(repaired);
+  if (/^sequenceDiagram\b/i.test(repaired)) {
+    candidates.push(escapeNoteSemicolons(repaired));
+  }
   if (repaired && !hasDiagramType(repaired)) {
     candidates.push(`flowchart TD\n${repaired}`);
   }

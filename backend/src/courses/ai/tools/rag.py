@@ -102,8 +102,8 @@ async def save_knowledge(
 
 class KnowledgeSearchInput(BaseModel):
     search_query: str = Field(description="Запрос для поиска информации")
-    category: Literal["data", "web_research", "theory"] | None = Field(
-        default=None, description="Тип информации, который нужно найти"
+    category: Literal["all", "data", "web_research", "theory"] = Field(
+        default="all", description="Категория материалов. all — все категории курса"
     )
 
 
@@ -115,8 +115,8 @@ async def knowledge_search(
     runtime: Runtime[CourseContext, list[dict[str, Any]]],
     schema: KnowledgeSearchInput,
 ) -> str:
-    meta_filter = {"course_id": str(runtime.context.course_version_id)}
-    if schema.category is not None:
+    meta_filter = {"course_version_id": str(runtime.context.course_version_id)}
+    if schema.category != "all":
         logger.info(
             "Searching knowledge by category - `%s` and query: '%s ...'",
             schema.category,
@@ -134,7 +134,7 @@ async def knowledge_search(
         ).read(query=schema.search_query, metadata_filters=meta_filter)
         if not docs:
             return (
-                f"По запросу '{schema.search_query}' (категория: {schema.category or 'любая'}) "
+                f"По запросу '{schema.search_query}' (категория: {schema.category}) "
                 "в базе знаний ничего не найдено. Не повторяй этот запрос с похожей "
                 "формулировкой — либо измени категорию, либо переходи к следующему "
                 "шагу плана без этой информации."

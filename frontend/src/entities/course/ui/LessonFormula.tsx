@@ -14,8 +14,32 @@ function displayMath(latex: string, indent = '') {
     .join('\n');
 }
 
+// Generated formula blocks can contain loose TeX rows between display equations.
+function normalizeMathRows(source: string) {
+  let display = false;
+  let environment = false;
+  return source
+    .split('\n')
+    .map((line) => {
+      const row = line.trim();
+      if (row === '$$') {
+        display = !display;
+        return line;
+      }
+      if (display) return line;
+      if (/\\begin\{/.test(row)) environment = true;
+      if (environment) {
+        if (/\\end\{/.test(row)) environment = false;
+        return line;
+      }
+      if (!/^\\[a-zA-Z]+/.test(row) || /[$\x60]/.test(row)) return line;
+      return displayMath(row.replace(/\\\\\s*$/, ''));
+    })
+    .join('\n');
+}
+
 function normalizeDelimiters(markdown: string) {
-  return markdown.replace(
+  const converted = markdown.replace(
     inlineCodeOrMath,
     (
       match: string,
@@ -39,6 +63,11 @@ function normalizeDelimiters(markdown: string) {
       );
     },
   );
+  return converted !== markdown ||
+    markdown.includes('\\\\') ||
+    markdown.includes('$$')
+    ? normalizeMathRows(converted)
+    : converted;
 }
 
 function formulaMarkdown(source: string) {
@@ -81,7 +110,7 @@ function formulaMarkdown(source: string) {
 
 export default function LessonFormula({ source }: { source: string }) {
   return (
-    <div className="lesson-formula tw:mt-[14px] tw:min-w-0 tw:rounded-[14px] tw:bg-(--surface) tw:px-[16px] tw:py-[10px] tw:text-(--text) tw:[&_.katex-display]:overflow-x-auto tw:[&_.katex-display]:overflow-y-hidden tw:[&_.katex-display]:py-[4px] tw:[&_:is(p,li)]:wrap-anywhere">
+    <div className="lesson-formula tw:mt-[14px] tw:min-w-0 tw:rounded-[14px] tw:bg-(--surface) tw:px-[16px] tw:py-[10px] tw:text-(--text) tw:max-w-full tw:overflow-hidden tw:[&_.katex-display]:m-[12px_0] tw:[&_.katex-display]:overflow-x-auto tw:[&_.katex-display>.katex]:w-max tw:[&_.katex-display>.katex]:min-w-full tw:[&_.katex]:text-[1.12em] tw:[&_.katex_.cyrillic_fallback]:[font-family:Inter,sans-serif] tw:[&_.katex-display]:overflow-y-hidden tw:[&_.katex-display]:py-[4px] tw:[&_:is(p,li)]:wrap-anywhere">
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[

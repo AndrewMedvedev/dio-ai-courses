@@ -36,7 +36,7 @@ export function LessonBasicInfo({
   if (compact) {
     return (
       <header className="lesson-basic-info tw:mb-[24px] tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:pb-[24px]">
-        <h1 className="tw:min-w-0 tw:max-w-full tw:[overflow-wrap:anywhere] tw:[text-wrap:pretty] tw:text-[28px] tw:leading-[1.35] tw:[font-family:Unbounded,sans-serif] tw:max-760:text-[22px]">
+        <h1 className="tw:min-w-0 tw:max-w-full tw:[overflow-wrap:anywhere] tw:[text-wrap:pretty] tw:text-[28px] tw:leading-[1.35] tw:[font-family:Inter,sans-serif] tw:max-760:text-[22px]">
           {lesson.title}
         </h1>
         <p className="tw:mt-[14px] tw:mb-0 tw:text-[12px] tw:text-(--muted)">

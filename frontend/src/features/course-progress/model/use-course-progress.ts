@@ -214,10 +214,12 @@ export function useCourseProgress(
       if (!targetCourseId || !lessonId) return;
       if (lessonProgressRef.current[lessonId]?.theoryCompletedAt) return;
       if (theoryRequestsRef.current.has(lessonId)) return;
-      theoryRequestsRef.current.add(lessonId);
+      const pending = theoryRequestsRef.current;
+      pending.add(lessonId);
 
       try {
-        await trackLesson(moduleId, lessonId);
+        const current = await trackLesson(moduleId, lessonId);
+        if (!isActive(targetCourseId) || current?.theoryCompletedAt) return;
         const progress = await markLessonTheoryCompleted(lessonId);
         if (!isActive(targetCourseId) || !progress) return;
         setLessonProgress(lessonId, progress);
@@ -226,7 +228,8 @@ export function useCourseProgress(
         }
       } catch {
         // Не получилось — дадим ещё одну попытку при следующей прокрутке до конца.
-        theoryRequestsRef.current.delete(lessonId);
+      } finally {
+        pending.delete(lessonId);
       }
     },
     [isActive, setLessonProgress, syncPercent, trackLesson],

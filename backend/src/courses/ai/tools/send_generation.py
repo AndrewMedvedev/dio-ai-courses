@@ -4,6 +4,11 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel
 
 from src.core.database import session_factory
+from src.courses.ai.prompts.tools import (
+    SEND_COURSE_FOR_GENERATION_DESCRIPTION,
+    SEND_LESSON_FOR_GENERATION_DESCRIPTION,
+    SEND_MODULE_FOR_GENERATION_DESCRIPTION,
+)
 from src.courses.ai.schemas.contexts import (
     Context,
     GenerationContext,
@@ -30,13 +35,7 @@ class State(RuntimeContext):
 
 @tool(
     name="send_course_for_generation",
-    description=(
-        "Отправляет курс на генерацию после завершения интервью. Вызывай инструмент "
-        "ровно один раз, только когда собраны требования к теме, целевой аудитории, "
-        "уровню сложности, целям обучения и содержанию курса. Передай в prompt "
-        "полное и непротиворечивое техническое задание на русском языке. После "
-        "успешного вызова не вызывай другие инструменты и заверши диалог."
-    ),
+    description=SEND_COURSE_FOR_GENERATION_DESCRIPTION,
 )
 async def send_course_for_generation(
     prompt: str,
@@ -85,13 +84,7 @@ class GenerationInput(BaseModel):
 
 @tool(
     name="send_module_for_generation",
-    description=(
-        "Отправляет модуль курса на генерацию после завершения интервью. Вызывай "
-        "инструмент ровно один раз, когда определены целевая аудитория, цели обучения "
-        "и подробное описание модуля. "
-        "Все текстовые поля заполняй на русском "
-        "языке. После успешного вызова не вызывай другие инструменты и заверши диалог."
-    ),
+    description=SEND_MODULE_FOR_GENERATION_DESCRIPTION,
 )
 async def send_module_for_generation(
     structure: GenerationInput,
@@ -137,14 +130,7 @@ async def send_module_for_generation(
 
 @tool(
     name="send_lesson_for_generation",
-    description=(
-        "Отправляет урок на генерацию после завершения интервью. Вызывай инструмент "
-        "ровно один раз, когда определены целевая аудитория, цели обучения и подробное "
-        "описание урока. "
-        "Все текстовые поля заполняй "
-        "на русском языке. После успешного вызова не вызывай другие инструменты и "
-        "заверши диалог."
-    ),
+    description=SEND_LESSON_FOR_GENERATION_DESCRIPTION,
 )
 async def send_lesson_for_generation(
     structure: GenerationInput,

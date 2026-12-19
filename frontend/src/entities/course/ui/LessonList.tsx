@@ -46,7 +46,7 @@ export function LessonList({
       className={`course-viewer-document lesson-list tw:min-w-0 tw:w-full tw:text-(--text) tw:[&_h1]:m-0 ${presentation === 'default' ? 'tw:mt-[28px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:pt-[24px]' : ''}`}
     >
       <h2
-        className={`tw:mb-[14px] tw:text-[clamp(1.42rem,_2.4vw,_2rem)] tw:leading-[1.28] tw:tracking-[-0.016em] ${isOverview ? 'tw:mt-0 tw:[font-family:Unbounded,sans-serif]' : ''}`}
+        className={`tw:mb-[14px] tw:text-[clamp(1.42rem,_2.4vw,_2rem)] tw:leading-[1.28] tw:tracking-[-0.016em] ${isOverview ? 'tw:mt-0 tw:[font-family:Inter,sans-serif]' : ''}`}
       >
         Уроки модуля
       </h2>

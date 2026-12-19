@@ -139,8 +139,7 @@ export function AgentInterviewDialog({
           order,
           ...(kind === 'lesson' ? { module_id: moduleId } : {}),
         },
-        emptyResponseMessage:
-          'Агент вернул пустой ответ. Попробуйте переформулировать.',
+        emptyResponseMessage: 'ИИ не ответил. Попробуйте ещё раз.',
         responseDisplayMessage: (result) =>
           getResponseText(result, texts.started),
       });

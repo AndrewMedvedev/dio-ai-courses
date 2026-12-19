@@ -5,26 +5,22 @@ export function useRefreshOnReturn(enabled = true): number {
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (!enabled) return;
-    let lastRefresh = 0;
-    const refresh = () => {
-      if (document.visibilityState === 'hidden') return;
-      const now = Date.now();
-      // focus и visibilitychange могут приходить вместе при одном возвращении.
-      if (now - lastRefresh < 250) return;
-      lastRefresh = now;
-      setRevision((current) => current + 1);
+    // Снимок экрана и диалоги выбора файла забирают фокус, но не скрывают вкладку.
+    let hiddenAt: number | null = null;
+    const refresh = () => setRevision((current) => current + 1);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt !== null && Date.now() - hiddenAt >= 5000) refresh();
+      hiddenAt = null;
     };
-    const onOnline = () => {
-      lastRefresh = 0;
-      refresh();
-    };
-    window.addEventListener('focus', refresh);
-    window.addEventListener('online', onOnline);
-    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('online', onOnline);
-      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [enabled]);
   return revision;
