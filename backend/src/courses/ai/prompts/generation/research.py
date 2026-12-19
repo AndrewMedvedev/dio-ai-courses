@@ -2,7 +2,7 @@ from typing import Literal
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 EXTERNAL_RESEARCHER_PROMPT = """\
 Ты — внешний исследователь образовательных курсов.
@@ -120,7 +120,8 @@ INNER_RESEARCHER_PROMPT = """\
 - knowledge_search — поиск в базе знаний курса:
   - data — исходные материалы и требования преподавателя;
   - theory — ранее созданные материалы курса;
-  - web_research — ранее сохранённые результаты веб-исследований.
+  - web_research — ранее сохранённые результаты веб-исследований;
+  - all — поиск по всем категориям курса.
 
 ## Порядок работы
 
@@ -168,7 +169,7 @@ INNER_RESEARCHER_PROMPT = """\
 
 На оставшиеся пробелы доступно не более трёх вызовов knowledge_search. Начни с самых
 важных вопросов. Один запрос — одна тема, без перечня догадок и несвязанных терминов.
-Выбирай категорию по типу источника, при неопределённости передай null. Не перебирай
+Выбирай категорию по типу источника, при неопределённости передай all. Не перебирай
 категории механически и не повторяй почти одинаковые запросы.
 
 Ответ «ничего не найдено» означает успешный поиск без результатов. Непредвиденная
@@ -288,8 +289,9 @@ prompt, поисковый сниппет и собственные знания
 
 Копируй source_title из результата исследователя. Если подтверждённого
 названия нет, не придумывай его и не включай факт без обязательного поля.
-Сохраняй полученные source_url, source_organization и date_publication;
-для отсутствующих значений этих трёх полей возвращай null.
+Сохраняй source_ref, source_url, source_organization и date_publication без изменений.
+Для отсутствующих значений возвращай null. candidate_urls — только ориентиры для проверки,
+не факты. Не переноси их в source_url без подтверждения исследователем.
 
 Если источники расходятся, сначала проверь, относятся ли они к одной версии,
 периоду и условиям. Для требований курса опирайся на материалы преподавателя,
@@ -304,8 +306,8 @@ prompt, поисковый сниппет и собственные знания
 
 Для каждой записи:
 - generation_task: сформулируй самодостаточное задание теоретику. Сохрани
-  учебную цель, ожидаемый результат для учащегося, формат, глубину, обязательное
-  содержание и значимый способ объяснения из исходного prompt. Добавь только
+  учебную цель, формат, глубину и все вопросы исходного задания независимо от полноты
+  исследования. Отмечай пробелы в missing_information, не сокращая задание. Добавь только
   тот контекст, без которого нельзя выполнить это задание. Не подменяй задачу
   перечнем того, что удалось найти, и не ссылайся на соседние записи или
   полный план. Если обязательную часть нельзя выполнить на подтверждённых
@@ -328,16 +330,29 @@ prompt, поисковый сниппет и собственные знания
 """
 
 
+LESSON_RESEARCH_REQUEST = """\
+Исследуй задания урока в порядке плана.
+<course_context>{course_context}</course_context>
+<lesson>{lesson}</lesson>
+<content_plan>{content_plan}</content_plan>
+"""
+
+
 class ResearchInput(BaseModel):
     task: str = Field(description="Задача для исследования")
 
 
 class ResearchFact(BaseModel):
-    claim: str = Field(description="Утверждение, которое можно включить в учебный материал")
-    evidence: str = Field(
-        description="Выдержка или конкретное содержание источника, подтверждающее утверждение"
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    claim: str = Field(
+        min_length=1, description="Утверждение, которое можно включить в учебный материал"
     )
-    source_title: str = Field(description="Название документа или страницы")
+    evidence: str = Field(
+        min_length=1,
+        description="Выдержка или конкретное содержание источника, подтверждающее утверждение",
+    )
+    source_title: str = Field(min_length=1, description="Название документа или страницы")
     source_ref: str | None = Field(
         default=None, description="ID исходного блока документа или null"
     )
@@ -356,6 +371,16 @@ class ResearchFact(BaseModel):
 
 
 class ResearchResult(BaseModel):
+    missing_information: list[str] = Field(
+        default_factory=list, description="Неподтверждённые обязательные вопросы или []"
+    )
+    limitations: list[str] = Field(
+        default_factory=list, description="Наблюдавшиеся препятствия проверке или []"
+    )
+    candidate_urls: list[str] = Field(
+        default_factory=list,
+        description="Найденные в материалах ссылки для проверки, не доказательства. Иначе []",
+    )
     status: Literal["found", "not_found", "incomplete"] = Field(
         description=(
             "found — поиск завершён и найдены подтверждённые факты; "

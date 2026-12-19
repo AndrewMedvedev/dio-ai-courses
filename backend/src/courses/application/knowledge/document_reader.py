@@ -105,6 +105,8 @@ class DocumentReader:
             for i, extra in enumerate(extras):
                 if extra:
                     lines[i] += " · " + self._clip(self._label(extra, 400), share - 3)
+        tokens = sum(doc.subtree_token_count for doc in docs)
+        lines.append(f"Конец каталога. На странице: {len(lines)} документов, {tokens} токенов.")
         return "\n".join(lines)
 
     async def get_outline(self, refs: list[str], depth: int | None, cursor: str | None) -> str:

@@ -69,7 +69,7 @@ async def generate_text(
     if result is None:
         raise ValueError
     result.content_type = content_type
-    result.sources = list(source_urls)
+    result.sources = list(dict.fromkeys(url for url in result.sources if url in source_urls))
     return result
 
 
