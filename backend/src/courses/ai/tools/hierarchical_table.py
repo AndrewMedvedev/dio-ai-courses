@@ -11,17 +11,18 @@ from src.core.database import session_factory
 from src.courses.ai.prompts.tools import (
     GET_OUTLINE_DESCRIPTION,
     LIST_DOCUMENTS_DESCRIPTION,
-    READ_SECTIONS_DESCRIPTION,
+    READ_BLOCKS_DESCRIPTION,
     SEARCH_DOCUMENTS_DESCRIPTION,
 )
 from src.courses.ai.schemas.contexts import Context
-from src.courses.application.knowledge.document_reader import DocumentReader, ReadMode
+from src.courses.application.knowledge.document_reader import DocumentReader
 from src.courses.application.knowledge.repos.document import SearchScope
 from src.courses.infra.knowledge.database.repos.document import SqlDocumentRepository
 from src.llm_service import Runtime, tool
 
 logger = logging.getLogger(__name__)
 NODE_PATTERN = r"^[0-9a-f]{12}(:[0-9]{1,10})?$"
+BLOCK_PATTERN = r"^[0-9a-f]{12}:[0-9]{1,10}$"
 NodeRef = Annotated[str, Field(pattern=NODE_PATTERN)]
 
 
@@ -45,41 +46,30 @@ class OutlineInput(CatalogInput):
     )
 
     depth: int = Field(
-        default=0,
-        ge=0,
+        default=1,
+        ge=1,
         le=6,
-        description="Число уровней подразделов. 0 — максимальная глубина (6).",
+        description="Число уровней подразделов, обычно 1.",
     )
 
 
-class ReadSectionsInput(CatalogInput):
-    cursor: str = Field(
-        default="start",
-        max_length=48,
-        description="start — начало, next_cursor — продолжение, read_cursor — место из поиска.",
-    )
-    # Схема для модели строгая, но в смешанном пакете проверяем каждый ID отдельно.
+class ReadBlocksInput(CatalogInput):
     node_ids: list[str] = Field(
         min_length=1,
         max_length=15,
-        json_schema_extra={"items": {"type": "string", "pattern": NODE_PATTERN}},
-        description="ID для чтения: id, document_id, section_id или source_ref. Не имена файлов.",
+        json_schema_extra={"items": {"type": "string", "pattern": BLOCK_PATTERN}},
+        description="Только source_ref текстовых блоков из поиска, не ID документов.",
     )
-    mode: ReadMode = Field(
-        default="balanced",
-        description="preview — обзор, balanced — часть каждой ветки, sequential — текст подряд",
-    )
-    recursive: bool = Field(default=True, description="Включать текст вложенных разделов.")
 
 
 class SearchInput(CatalogInput):
     scope: SearchScope = Field(
         default="all", description="all — всё, titles — заголовки, content — текстовые блоки"
     )
-    query: str = Field(
+    queries: list[Annotated[str, Field(min_length=1, max_length=160)]] = Field(
         min_length=1,
-        max_length=160,
-        description="Термин или короткая фраза для поиска в документах.",
+        max_length=5,
+        description="Независимые темы: по одному термину или короткой фразе на элемент.",
     )
 
     node_ids: list[NodeRef] = Field(
@@ -125,14 +115,14 @@ async def get_outline(runtime: Runtime[Context, object], schema: OutlineInput) -
 
 
 @tool(
-    name="read_sections",
-    description=READ_SECTIONS_DESCRIPTION,
+    name="read_blocks",
+    description=READ_BLOCKS_DESCRIPTION,
 )
-async def read_sections(runtime: Runtime[Context, object], schema: ReadSectionsInput) -> str:
+async def read_blocks(runtime: Runtime[Context, object], schema: ReadBlocksInput) -> str:
     refs = []
     invalid = []
     for i, ref in enumerate(schema.node_ids):
-        if re.fullmatch(NODE_PATTERN, ref):
+        if re.fullmatch(BLOCK_PATTERN, ref):
             refs.append(ref)
         else:
             invalid.append(i)
@@ -145,11 +135,9 @@ async def read_sections(runtime: Runtime[Context, object], schema: ReadSectionsI
         if not refs:
             return warning
     async with _reader(runtime) as documents:
-        result = await documents.read_sections(
+        result = await documents.read_blocks(
             refs,
-            schema.recursive,
             schema.continuation,
-            schema.mode,
         )
         return warning + result
 
@@ -161,7 +149,7 @@ async def read_sections(runtime: Runtime[Context, object], schema: ReadSectionsI
 async def search_documents(runtime: Runtime[Context, object], schema: SearchInput) -> str:
     async with _reader(runtime) as documents:
         return await documents.search_documents(
-            schema.query,
+            schema.queries,
             schema.node_ids or None,
             schema.continuation,
             scope=schema.scope,

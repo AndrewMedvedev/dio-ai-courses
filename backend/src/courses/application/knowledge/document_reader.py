@@ -1,5 +1,4 @@
-from typing import Literal
-
+import re
 from collections import defaultdict
 from hashlib import blake2s
 from itertools import groupby
@@ -8,10 +7,7 @@ from uuid import UUID
 from src.core.others import tokens_encoder
 from src.courses.application.knowledge.dtos import DocumentOutlineNode
 from src.courses.application.knowledge.repos.document import DocumentRepository, SearchScope
-from src.courses.domain.knowledge.entities import Document
 from src.courses.domain.knowledge.enums import DocumentNodeType
-
-ReadMode = Literal["preview", "balanced", "sequential"]
 
 
 class DocumentReader:
@@ -114,7 +110,7 @@ class DocumentReader:
         if not roots:
             return self.EMPTY
         ids = [node.id for node in roots]
-        depth = depth or 6
+        depth = depth or 1
         scope = self._scope("outline", ids, depth)
         start = self._start(cursor, scope)
         if start is None or start[1]:
@@ -165,140 +161,91 @@ class DocumentReader:
             return self._more(text, scope, offset + len(ordered))
         return text or self.EMPTY
 
-    async def read_sections(
-        self,
-        refs: list[str],
-        recursive: bool,
-        cursor: str | None,
-        mode: ReadMode,
-    ) -> str:
-        roots = await self.repo.resolve(
-            self.owner_id,
-            refs,
-            recursive and mode != "preview",
-            include_text=True,
-        )
-        if not roots:
-            return self.EMPTY
-        if mode == "preview":
-            if cursor:
-                return self.INVALID
-            share = self.OUTLINE // len(roots)
-            return "\n".join(
-                self._clip(
-                    f"id={node.ref} | path={node.path} · {node.subtree_token_count} "
-                    f"{node.warning or ''}\n{node.summary or node.content or ''}",
-                    share - 2,
-                )
-                for node in roots
-            )
-        if mode == "sequential" or len(roots) == 1:
-            return await self._read(roots, recursive, cursor, self.CONTENT)
-        if cursor:
-            return "Продолжай одну ветку: её ID и next_cursor."
-        # Short branches release their unused share for the remaining sources.
-        remaining = self.CONTENT
-        if remaining // len(roots) < 150:
-            return "Недостаточно бюджета для всех веток. Выбери меньше разделов."
-        parts = []
-        for i, node in enumerate(sorted(roots, key=lambda n: n.subtree_token_count)):
-            share = remaining // (len(roots) - i)
-            text = await self._read([node], recursive, None, share - 2)
-            parts.append(text)
-            remaining -= self.count(text) + 2
-        return "\n\n".join(parts)
-
-    async def _read(
-        self,
-        roots: list[Document],
-        recursive: bool,
-        cursor: str | None,
-        budget: int,
-    ) -> str:
-        ids = [n.id for n in roots]
-        scope = self._scope("read", ids, int(recursive))
+    async def read_blocks(self, refs: list[str], cursor: str | None) -> str:
+        nodes = await self.repo.resolve(self.owner_id, refs, False, include_text=True)
+        blocks = {node.ref: node for node in nodes if node.node_type == DocumentNodeType.TEXT}
+        refs = list(dict.fromkeys(refs))
+        missing = [ref for ref in refs if ref not in blocks]
+        if not blocks:
+            return "Нет доступных блоков. Используй source_ref из search_documents."
+        scope = self._scope("blocks:" + ",".join(refs), [n.id for n in blocks.values()], 0)
         start = self._start(cursor, scope)
-        if start is None:
+        if start is None or start[0] >= len(refs):
             return self.INVALID
         offset, char = start
-        remaining = budget - self.RESERVED
         parts = []
-        while True:
-            rows = await self.repo.get_subtree_content(
-                self.owner_id,
-                ids,
-                recursive,
-                limit=17,
-                offset=offset,
+        if missing:
+            parts.append("Недоступны или не являются блоками: " + ", ".join(missing))
+        remaining = self.CONTENT - self.RESERVED - self.count("".join(parts))
+        for index in range(offset, len(refs)):
+            node = blocks.get(refs[index])
+            if node is None:
+                continue
+            text = node.content or ""
+            if char > len(text):
+                return self.INVALID
+            page = f" стр.{node.page}" if node.page else ""
+            header = f"source_ref={node.ref}{page} | {self._clip(node.path, 80)}\n"
+            available = remaining - self.count(header) - 2
+            if available <= 0:
+                return self._more("\n".join(parts), scope, index, char)
+            piece = self._clip(text[char:], available)
+            parts.append(header + piece)
+            if char + len(piece) < len(text):
+                return self._more("\n".join(parts), scope, index, char + len(piece))
+            remaining -= self.count(parts[-1]) + 2
+            char = 0
+        return "\n".join(parts)
+
+    @staticmethod
+    def _excerpt(text: str, queries: list[str]) -> str:
+        value = text.lower()
+        exact = [value.find(query.lower()) for query in queries]
+        index = min((pos for pos in exact if pos >= 0), default=-1)
+        if index < 0:
+            stems = set(re.findall(r"\b\w{3,5}", " ".join(queries).lower()))
+            positions = [m.start() for m in re.finditer(r"\b\w{3,5}", value) if m[0] in stems]
+            index = max(
+                positions,
+                key=lambda pos: sum(stem in value[pos : pos + 240] for stem in stems),
+                default=0,
             )
-            for row in rows[:16]:
-                page = f" стр.{row.page}" if row.page else ""
-                if row.node_type == DocumentNodeType.TEXT:
-                    block = row.content or ""
-                    header = f"\nsource_ref={row.ref}{page} | "
-                    if not parts:
-                        header += self._clip(row.path, min(100, remaining // 3)) + "\n"
-                else:
-                    block = row.path if not row.depth or not parts else row.title or ""
-                    header = f"\n\n{'#' * min(row.depth + 1, 6)} id={row.ref}{page} | "
-                if char > len(block):
-                    return self.INVALID
-                rest = block[char:]
-                available = remaining - self.count(header) - 2
-                if available < 8:
-                    return self._more("".join(parts), scope, offset, char)
-                piece = self._clip(rest, available)
-                if len(piece) < len(rest) and parts and self.count(rest) < budget // 2:
-                    return self._more("".join(parts), scope, offset, char)
-                parts.append(header + piece)
-                remaining -= self.count(parts[-1]) + 1
-                if len(piece) < len(rest):
-                    return self._more("".join(parts), scope, offset, char + len(piece))
-                offset += 1
-                char = 0
-            if len(rows) <= 16:
-                return "".join(parts) or self.EMPTY
+        start = max(0, min(index - 90, len(text) - 370))
+        return text[start : start + 370]
 
     async def search_documents(
         self,
-        query: str,
+        queries: list[str],
         refs: list[str] | None,
         cursor: str | None,
         scope: SearchScope = "all",
     ) -> str:
-        query = query.strip()
-        if not query:
-            return "Укажи непустой поисковый запрос."
+        queries = [query.strip() for query in queries]
+        if not queries or not all(queries):
+            return "Укажи непустые поисковые запросы."
         ids = None
         if refs is not None:
             ids = [n.id for n in await self.repo.resolve(self.owner_id, refs, True)]
             if not ids:
                 return self.EMPTY
-        cursor_scope = self._scope(f"search:{scope}:{query}", ids or [], 0)
+        cursor_scope = self._scope(f"search:{scope}:{queries!r}", ids or [], 0)
         start = self._start(cursor, cursor_scope)
         if start is None or start[1]:
             return self.INVALID
         offset = start[0]
+        size = max(3, len(queries) * 2)
         matches = await self.repo.search_documents(
-            self.owner_id, query, ids, limit=9, offset=offset, scope=scope
+            self.owner_id, queries, ids, limit=size + 1, offset=offset, scope=scope
         )
         lines = []
-        for hit in matches[:8]:
+        for hit in matches[:size]:
             page = f" стр.{hit.page}" if hit.page else ""
-            document_id = hit.ref.partition(":")[0]
+            topics = sorted(hit.topics)
+            excerpt = self._excerpt(hit.excerpt, [queries[i - 1] for i in topics])
             line = (
-                f"document_id={document_id} section_id={hit.ref} | "
-                f"path={self._clip(hit.path, 80)}{page}"
+                f"темы={topics} source_ref={hit.source_ref}{page} | "
+                f"{self._clip(hit.path, 80)}\n{excerpt}"
             )
-            if hit.excerpt:
-                read_scope = self._scope("read", [hit.section_id], 1)
-                line += f" read_cursor={read_scope}:{hit.section_offset}:0"
-                value = hit.excerpt.lower()
-                index = value.find(query.lower())
-                if index < 0:
-                    index = max(0, value.find(query.lower().split()[0][:5]))
-                start = max(0, index - 130)
-                line += f"\nsource_ref={hit.source_ref} | " + hit.excerpt[start : start + 370]
             line = self._clip(line, self.CATALOG - self.RESERVED)
             if self.count("\n".join([*lines, line])) > self.CATALOG - self.RESERVED:
                 break

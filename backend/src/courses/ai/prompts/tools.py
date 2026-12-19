@@ -29,10 +29,8 @@ LIST_DOCUMENTS_DESCRIPTION = (
 
 GET_OUTLINE_DESCRIPTION = "Оглавление без текста. + означает подразделы, * — собственный текст."
 
-READ_SECTIONS_DESCRIPTION = (
-    "Чтение исходного текста. Продолжай balanced по одной ветке, sequential — тем же списком."
-)
+READ_BLOCKS_DESCRIPTION = "Полный текст выбранных блоков без обхода разделов и документов."
 
 SEARCH_DOCUMENTS_DESCRIPTION = (
-    "Поиск по документам. Для чтения с места совпадения используй section_id и read_cursor."
+    "Поиск сразу по нескольким темам. Возвращает исходные фрагменты с source_ref и страницей."
 )

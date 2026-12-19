@@ -3,11 +3,10 @@ from uuid import UUID
 from ddf.application.dtos import OffsetPagination, Page, Sort
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from ddf.infra.database.sqlalchemy.utils import paginate
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, func, literal, or_, select, union_all
 from sqlalchemy.orm import aliased
 
 from src.courses.application.knowledge.dtos import (
-    DocumentContentNode,
     DocumentMatch,
     DocumentOutlineNode,
 )
@@ -224,7 +223,7 @@ class SqlDocumentRepository(SqlAlchemyRepository[Document, DocumentOrm]):
             nodes.append(self.data_mapper.from_model(model))
         return nodes
 
-    def _roots(self, owner_id: UUID, node_ids: list[UUID], *, include_text: bool = False):
+    def _roots(self, owner_id: UUID, node_ids: list[UUID]):
         d = self.model
         return (
             select(d.id, d.document_id, d.preorder, d.subtree_end, d.depth)
@@ -233,7 +232,7 @@ class SqlDocumentRepository(SqlAlchemyRepository[Document, DocumentOrm]):
                 self._visible(owner_id),
                 d.deleted_at.is_(None),
                 d.id.in_(node_ids),
-                True if include_text else d.node_type != DocumentNodeType.TEXT,
+                d.node_type != DocumentNodeType.TEXT,
             )
             .cte()
         )
@@ -310,59 +309,6 @@ class SqlDocumentRepository(SqlAlchemyRepository[Document, DocumentOrm]):
         result = await self._session.execute(stmt)
         return [DocumentOutlineNode(**row) for row in result.mappings()]
 
-    async def get_subtree_content(
-        self,
-        owner_id: UUID,
-        node_ids: list[UUID],
-        recursive: bool,
-        limit: int,
-        offset: int = 0,
-    ) -> list[DocumentContentNode]:
-        d = self.model
-        roots = self._roots(owner_id, node_ids, include_text=True)
-        r = roots.c
-        stmt = (
-            select(
-                d.id,
-                d.ref,
-                d.path,
-                d.page,
-                d.parent_node_id,
-                r.id.label("root_id"),
-                d.node_type,
-                d.title,
-                d.content,
-                d.position,
-                (d.depth - r.depth).label("depth"),
-            )
-            .join_from(
-                d,
-                roots,
-                and_(
-                    d.document_id == r.document_id, d.preorder.between(r.preorder, r.subtree_end)
-                ),
-            )
-            .where(d.owner_id == owner_id, d.deleted_at.is_(None))
-            .order_by(d.document_id, d.preorder)
-            .limit(limit)
-        )
-        if not recursive:
-            stmt = stmt.where(
-                or_(
-                    d.id == r.id,
-                    and_(
-                        d.parent_node_id == r.id,
-                        d.node_type == DocumentNodeType.TEXT,
-                    ),
-                )
-            )
-        if recursive and len(node_ids) == 1:
-            stmt = stmt.where(d.preorder >= r.preorder + offset)
-        else:
-            stmt = stmt.offset(offset)
-        result = await self._session.execute(stmt)
-        return [DocumentContentNode(**row) for row in result.mappings()]
-
     async def create_tree(self, nodes: list[Document]) -> None:
         self._session.add_all(self.data_mapper.to_model(node) for node in nodes)
         await self._session.flush()
@@ -370,7 +316,7 @@ class SqlDocumentRepository(SqlAlchemyRepository[Document, DocumentOrm]):
     async def search_documents(
         self,
         owner_id: UUID,
-        query: str,
+        queries: list[str],
         node_ids: list[UUID] | None,
         limit: int,
         offset: int = 0,
@@ -378,32 +324,30 @@ class SqlDocumentRepository(SqlAlchemyRepository[Document, DocumentOrm]):
         scope: SearchScope = "all",
     ) -> list[DocumentMatch]:
         d = self.model
-        book, section, following = aliased(d), aliased(d), aliased(d)
-        terms = func.plainto_tsquery("simple", query)
-        russian = func.plainto_tsquery("russian", query)
-        section_id = case((d.node_type == DocumentNodeType.TEXT, d.parent_node_id), else_=d.id)
-        exact = func.coalesce(d.title, d.content).icontains(query, autoescape=True)
-        score = (
-            func.ts_rank_cd(d.search_vector, terms)
-            + func.ts_rank_cd(d.search_vector, russian)
-            + case((d.title.is_not(None), 2), else_=0)
-            + case((exact, 1), else_=0)
+        block = aliased(d)
+        first_block = (
+            select(block.id)
+            .where(
+                block.owner_id == owner_id,
+                block.document_id == d.document_id,
+                block.deleted_at.is_(None),
+                block.node_type == DocumentNodeType.TEXT,
+                block.preorder.between(d.preorder, d.subtree_end),
+            )
+            .order_by(block.preorder)
+            .limit(1)
+            .correlate(d)
+            .scalar_subquery()
         )
-        base = select(
-            d.id,
-            d.document_id,
-            score.label("score"),
-            func.row_number()
-            .over(partition_by=section_id, order_by=(score.desc(), d.preorder))
-            .label("pos"),
-        ).where(d.owner_id == owner_id, d.deleted_at.is_(None), self._visible(owner_id))
+        is_text = d.node_type == DocumentNodeType.TEXT
+        filters = [d.owner_id == owner_id, d.deleted_at.is_(None), self._visible(owner_id)]
         if scope == "titles":
-            base = base.where(d.title.is_not(None))
+            filters.append(d.title.is_not(None))
         elif scope == "content":
-            base = base.where(d.node_type == DocumentNodeType.TEXT)
+            filters.append(is_text)
         if node_ids is not None:
             r = self._roots(owner_id, node_ids).c
-            base = base.where(
+            filters.append(
                 select(1)
                 .where(
                     r.document_id == d.document_id,
@@ -413,76 +357,69 @@ class SqlDocumentRepository(SqlAlchemyRepository[Document, DocumentOrm]):
                 .exists()
             )
 
-        async def fetch(condition):
-            hits = base.where(condition).subquery()
-            order = (hits.c.score.desc(), hits.c.id)
-            per_book = func.row_number().over(partition_by=hits.c.document_id, order_by=order)
-            best = (
-                select(hits.c.id, hits.c.score, per_book.label("ordinal"))
-                .where(
-                    hits.c.pos == 1,
-                )
-                .subquery()
+        searches = []
+        for topic, query in enumerate(queries, 1):
+            terms = func.plainto_tsquery("simple", query)
+            russian = func.plainto_tsquery("russian", query)
+            indexed = or_(
+                d.search_vector.bool_op("@@")(terms), d.search_vector.bool_op("@@")(russian)
             )
-            stmt = (
-                select(
-                    section.id.label("section_id"),
-                    section.ref,
-                    d.ref.label("source_ref"),
-                    d.path,
-                    d.page,
-                    book.title.label("document"),
-                    section.title.label("section"),
-                    case(
-                        (
-                            d.content.is_not(None),
-                            d.search_prefix
-                            + d.content
-                            + func.coalesce(func.left(following.content, 200), ""),
-                        )
-                    ).label("excerpt"),
-                    (d.preorder - section.preorder).label("section_offset"),
-                )
-                .select_from(d)
-                .join(best, best.c.id == d.id)
-                .join(
-                    book,
-                    and_(
-                        book.id == d.document_id,
-                        book.owner_id == owner_id,
-                        book.node_type == DocumentNodeType.TOC,
-                        book.deleted_at.is_(None),
-                    ),
-                )
-                .join(
-                    section,
-                    and_(
-                        section.id == section_id,
-                        section.document_id == d.document_id,
-                        section.owner_id == owner_id,
-                        section.deleted_at.is_(None),
-                    ),
-                )
-                .outerjoin(
-                    following,
-                    and_(
-                        following.owner_id == owner_id,
-                        following.document_id == d.document_id,
-                        following.parent_node_id == d.parent_node_id,
-                        following.position == d.position + 1,
-                        following.node_type == DocumentNodeType.TEXT,
-                        following.deleted_at.is_(None),
-                    ),
-                )
-                .order_by(best.c.ordinal, best.c.score.desc(), d.id)
-                .offset(offset)
-                .limit(limit)
+            exact = func.coalesce(d.title, d.content).icontains(query, autoescape=True)
+            score = (
+                func.ts_rank_cd(d.search_vector, terms)
+                + func.ts_rank_cd(d.search_vector, russian)
+                + case((exact, 3), else_=0)
+                + case((d.node_type == DocumentNodeType.HEADING, 2), (is_text, 1), else_=0)
             )
-            result = await self._session.execute(stmt)
-            return [DocumentMatch(**row) for row in result.mappings()]
-
-        indexed = or_(d.search_vector.bool_op("@@")(terms), d.search_vector.bool_op("@@")(russian))
-        if offset:
-            has_indexed = await self._session.scalar(select(base.where(indexed).exists()))
-            return await fetch(indexed if has_indexed else exact)
-        return await fetch(indexed) or await fetch(exact)
+            # Keep substring fallback independent for each topic.
+            has_hits = select(d.id).where(*filters, indexed).correlate(None).exists()
+            candidates = select(
+                literal(topic).label("topic"),
+                case((is_text, d.id), else_=first_block).label("block_id"),
+                score.label("score"),
+            ).where(*filters)
+            searches.extend((candidates.where(indexed), candidates.where(~has_hits, exact)))
+        hits = union_all(*searches).subquery()
+        best = (
+            select(hits.c.topic, hits.c.block_id, func.max(hits.c.score).label("score"))
+            .group_by(hits.c.topic, hits.c.block_id)
+            .subquery()
+        )
+        # Interleave topics so a frequent term cannot displace the other queries.
+        ranked = (
+            select(
+                best.c.topic,
+                best.c.block_id,
+                func.row_number()
+                .over(partition_by=best.c.topic, order_by=(best.c.score.desc(), best.c.block_id))
+                .label("position"),
+            )
+            .where(best.c.block_id.is_not(None))
+            .subquery()
+        )
+        page = (
+            select(
+                ranked.c.block_id,
+                func.array_agg(ranked.c.topic).label("topics"),
+                func.min(ranked.c.position).label("pos"),
+                func.min(ranked.c.topic).label("topic"),
+            )
+            .group_by(ranked.c.block_id)
+            .subquery()
+        )
+        stmt = (
+            select(
+                page.c.topics,
+                d.ref.label("source_ref"),
+                d.path,
+                d.page,
+                d.content.label("excerpt"),
+            )
+            .join_from(d, page, page.c.block_id == d.id)
+            .where(d.owner_id == owner_id, d.deleted_at.is_(None), is_text)
+            .order_by(page.c.pos, page.c.topic, d.id)
+            .offset(offset)
+            .limit(limit)
+        )
+        result = await self._session.execute(stmt)
+        return [DocumentMatch(**row) for row in result.mappings()]

@@ -1,5 +1,6 @@
 import logging
 
+from src.courses.ai.middlewares.compress_tools import ToolOutputCompressionMiddleware
 from src.courses.ai.middlewares.tool_limit import ToolCallLimitMiddleware
 from src.courses.ai.prompts.generation.planning import CRITIC_PROMPT, REASONER_PROMPT
 from src.courses.ai.prompts.generation.research import (
@@ -13,7 +14,7 @@ from src.courses.ai.tools import (
     browse_page,
     get_outline,
     list_documents,
-    read_sections,
+    read_blocks,
     save_knowledge,
     search_documents,
     web_search,
@@ -100,17 +101,18 @@ async def call_inner_researcher_agent(
             "knowledge_search": knowledge_search,
             "list_documents": list_documents,
             "get_outline": get_outline,
-            "read_sections": read_sections,
+            "read_blocks": read_blocks,
             "search_documents": search_documents,
         },
         runtime=Runtime(context=runtime.context, state=None),
         middlewares=[
+            ToolOutputCompressionMiddleware(),
             ToolCallLimitMiddleware(
                 tool_limits={
                     "knowledge_search": 3,
                     "list_documents": 3,
                     "get_outline": 4,
-                    "read_sections": 5,
+                    "read_blocks": 5,
                     "search_documents": 4,
                 },
                 show_remaining=True,

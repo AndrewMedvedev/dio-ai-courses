@@ -13,7 +13,7 @@ from src.courses.ai.middlewares import (
 )
 from src.courses.ai.prompts.summarize import PROMPT_SUMMARIZE_CHAT
 from src.courses.ai.schemas.contexts import Context
-from src.courses.ai.tools import get_outline, list_documents, read_sections, search_documents
+from src.courses.ai.tools import get_outline, list_documents, read_blocks, search_documents
 from src.courses.ai.tools.send_generation import State
 from src.courses.application.conversations.repos import (
     ChatRepository,
@@ -47,7 +47,7 @@ class InterviewerAgent:
                 **self._tools,
                 "list_documents": list_documents,
                 "get_outline": get_outline,
-                "read_sections": read_sections,
+                "read_blocks": read_blocks,
                 "search_documents": search_documents,
             },
             middlewares=[
@@ -61,7 +61,7 @@ class InterviewerAgent:
                         **self._tool_limits,
                         "list_documents": 2,
                         "get_outline": 3,
-                        "read_sections": 3,
+                        "read_blocks": 3,
                         "search_documents": 2,
                     }
                 ),

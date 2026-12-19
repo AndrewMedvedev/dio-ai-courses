@@ -6,7 +6,6 @@ from ddf.application.dtos import OffsetPagination, Page
 from ddf.application.repositories import Repository
 
 from src.courses.application.knowledge.dtos import (
-    DocumentContentNode,
     DocumentMatch,
     DocumentOutlineNode,
 )
@@ -63,17 +62,6 @@ class DocumentRepository(Repository[Document], Protocol):
         """Возвращает структуру выбранных веток без текста."""
         ...
 
-    async def get_subtree_content(
-        self,
-        owner_id: UUID,
-        node_ids: list[UUID],
-        recursive: bool,
-        limit: int,
-        offset: int = 0,
-    ) -> list[DocumentContentNode]:
-        """Возвращает содержимое выбранных веток в порядке документа."""
-        ...
-
     async def get_catalog(self, owner_id: UUID, limit: int, offset: int) -> list[Document]: ...
 
     async def create_tree(self, nodes: list[Document]) -> None: ...
@@ -81,7 +69,7 @@ class DocumentRepository(Repository[Document], Protocol):
     async def search_documents(
         self,
         owner_id: UUID,
-        query: str,
+        queries: list[str],
         node_ids: list[UUID] | None,
         limit: int,
         offset: int = 0,

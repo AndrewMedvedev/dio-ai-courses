@@ -167,8 +167,8 @@ class LessonAgent:
             middlewares=[
                 ToolCallLimitMiddleware(
                     tool_limits={
-                        "call_inner_researcher_agent": 2,
-                        "call_external_researcher_agent": 2,
+                        "call_inner_researcher_agent": 1,
+                        "call_external_researcher_agent": 1,
                     }
                 ),
             ],

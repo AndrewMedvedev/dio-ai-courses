@@ -2,7 +2,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from src.courses.domain.knowledge.enums import DocumentNodeType, DocumentPurpose
+from src.courses.domain.knowledge.enums import DocumentPurpose
 
 
 class LibraryItem(BaseModel):
@@ -28,27 +28,9 @@ class DocumentOutlineNode(BaseModel):
     has_content: bool
 
 
-class DocumentContentNode(BaseModel):
-    ref: str
-    path: str
-    page: int | None
-    id: UUID
-    parent_node_id: UUID | None
-    root_id: UUID
-    node_type: DocumentNodeType
-    title: str | None
-    content: str | None
-    depth: int
-    position: int
-
-
 class DocumentMatch(BaseModel):
-    section_id: UUID
-    ref: str
+    topics: list[int]
     source_ref: str
     page: int | None
     path: str
-    document: str
-    section: str | None
-    excerpt: str | None
-    section_offset: int
+    excerpt: str

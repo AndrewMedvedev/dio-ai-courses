@@ -148,7 +148,7 @@ class AttachmentService:
         upload.object_id = stored_object.id
         upload.status = UploadStatus.COMPLETED
 
-        await self.session.flush()
+        await self.session.commit()
         return stored_object
 
     async def create_presigned_download_url(
