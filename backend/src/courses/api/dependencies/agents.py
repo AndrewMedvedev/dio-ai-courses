@@ -124,11 +124,11 @@ async def get_mentor_agent(
     uid: UUID,
     session: DBSession,
     repo: ChatRepoDep,
-    courses: CourseRepoDep,
+    course_version_repo: CourseVersionRepoDep,
     identity: CurrentIdentity,
     vector_repo: VectorRepoDep,
 ) -> mentor.MentorAgent:
-    settings = await courses.read_course_settings(uid)
+    settings = await course_version_repo.read_course_settings(uid)
     if settings is None:
         raise NotFoundError("Published course version not found")
     if not settings.mentor_enabled:

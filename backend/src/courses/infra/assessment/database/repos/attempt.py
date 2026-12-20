@@ -174,6 +174,8 @@ class SqlAssignmentAttemptRepository(
                 attempt.member_id,
                 CourseVersionOrm.id.label("course_version_id"),
                 CourseVersionOrm.version.label("course_version"),
+                AssignmentOrm.unit_id,
+                AssignmentOrm.unit_type,
             )
             .join(attempt.assignment)
             .join(attempt.version)
@@ -239,6 +241,8 @@ class SqlAssignmentAttemptRepository(
                 attempt.status,
                 attempt.created_at,
                 AssignmentVersionOrm.title,
+                AssignmentOrm.unit_id,
+                AssignmentOrm.unit_type,
             )
             .select_from(attempt)
             .join(attempt.assignment)

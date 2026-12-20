@@ -17,7 +17,7 @@ from src.courses.api.dependencies.agents import (
     EditorAgentDep,
     MentorAgentDep,
 )
-from src.courses.api.dependencies.repos import get_course_repo
+from src.courses.api.dependencies.repos import get_course_version_repo
 from src.courses.api.dependencies.services import get_identity_id
 from src.courses.application.conversations.dtos import (
     ChatDTO,
@@ -44,7 +44,7 @@ router = APIRouter(
                 identity=get_identity_id,
             )
         ),
-        Depends(check_access(UPDATE, get_course_repo)),
+        Depends(check_access(UPDATE, get_course_version_repo)),
     ],
 )
 async def chat_with_editor(
@@ -83,7 +83,7 @@ async def chat_with_editor(
                 identity=get_identity_id,
             )
         ),
-        Depends(check_access(READ, get_course_repo)),
+        Depends(check_access(READ, get_course_version_repo)),
     ],
 )
 async def chat_with_mentor(

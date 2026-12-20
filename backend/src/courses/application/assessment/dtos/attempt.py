@@ -3,7 +3,7 @@ from uuid import UUID
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue
 from pydantic.alias_generators import to_camel
 
-from src.courses.domain.assessment.enums import AttemptStatus
+from src.courses.domain.assessment.enums import AttemptStatus, UnitType
 
 
 class AttemptResponse(BaseModel):
@@ -40,6 +40,8 @@ class ReadAttemptBasicInfoDTO(BaseModel):
     member_id: UUID
     course_version_id: UUID | None = None
     course_version: int | None = None
+    unit_id: UUID
+    unit_type: UnitType
 
 
 class MyAttemptHistory(ReadAttemptBasicInfoDTO):

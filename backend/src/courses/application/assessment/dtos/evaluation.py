@@ -23,11 +23,13 @@ class EvaluationResponse(BaseModel):
 
     id: UUID
     examiner_type: ExaminerType
+    examiner_id: UUID | None
+    can_edit: bool
     status: EvaluationStatus
     result: EvaluationResult
     score: FiniteFloat
     feedback: str
-    completed_at: AwareDatetime
+    completed_at: AwareDatetime | None
 
 
 class CreateEvaluationDTO(BaseModel):

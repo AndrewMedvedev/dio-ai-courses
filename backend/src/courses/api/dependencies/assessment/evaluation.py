@@ -52,6 +52,23 @@ from src.shared.domain.exceptions import BadRequestError, ForbiddenError
 from src.shared.utils.time import current_datetime
 
 
+def build_evaluation_response(
+    evaluation: AssignmentEvaluation,
+    identity_id: UUID,
+) -> EvaluationResponse:
+    return EvaluationResponse(
+        id=evaluation.id,
+        examiner_type=evaluation.examiner_type,
+        examiner_id=evaluation.examiner_id,
+        can_edit=evaluation.examiner_id == identity_id,
+        status=evaluation.status,
+        result=evaluation.result,
+        score=evaluation.score,
+        feedback=evaluation.feedback,
+        completed_at=evaluation.completed_at,
+    )
+
+
 async def require_teacher_attempt_course(
     *,
     attempt_id: UUID,
@@ -102,6 +119,7 @@ async def require_teacher_attempt_course(
 async def read_evaluation(
     evaluation_id: UUID,
     uid: UUID,
+    identity: CurrentIdentity,
     repo: EvaluationRepoDep,
     attempt_repo: AttemptRepoDep,
     assignment_repo: AssignmentRepoDep,
@@ -121,7 +139,7 @@ async def read_evaluation(
         program_repo=program_repo,
         member_repo=member_repo,
     )
-    return EvaluationResponse.model_validate(evaluation)
+    return build_evaluation_response(evaluation, identity_id=identity.id)
 
 
 GetEvaluationDep = Annotated[EvaluationResponse, Depends(read_evaluation)]
@@ -130,6 +148,7 @@ GetEvaluationDep = Annotated[EvaluationResponse, Depends(read_evaluation)]
 async def read_evaluations(
     attempt_id: UUID,
     uid: UUID,
+    identity: CurrentIdentity,
     evaluation_repo: EvaluationRepoDep,
     attempt_repo: AttemptRepoDep,
     assignment_repo: AssignmentRepoDep,
@@ -148,7 +167,9 @@ async def read_evaluations(
         member_repo=member_repo,
     )
     reviews = await evaluation_repo.read_attempt_evaluations(attempt_id, pagination)
-    return reviews.map(EvaluationResponse.model_validate)
+    return reviews.map(
+        lambda evaluation: build_evaluation_response(evaluation, identity_id=identity.id)
+    )
 
 
 GetEvaluationsDep = Annotated[Page[EvaluationResponse], Depends(read_evaluations)]
@@ -241,7 +262,7 @@ async def create_evaluation(
     )
     await evaluation_repo.create(evaluation)
     await transaction(evaluation)
-    return EvaluationResponse.model_validate(evaluation)
+    return build_evaluation_response(evaluation, identity_id=identity.id)
 
 
 CreateEvaluationDep = Annotated[EvaluationResponse, Depends(create_evaluation)]
@@ -295,13 +316,14 @@ async def update_evaluation(
     await repo.update(evaluation)
 
     await transaction(evaluation)
-    return EvaluationResponse.model_validate(evaluation)
+    return build_evaluation_response(evaluation, identity_id=identity.id)
 
 
 UpdateEvaluationDep = Annotated[EvaluationResponse, Depends(update_evaluation)]
 
 
 async def read_my_attempt_evaluations(
+    identity: CurrentIdentity,
     attempt: GetMyAttemptDep,
     evaluation_repo: EvaluationRepoDep,
     pagination: Annotated[OffsetPagination, Depends()],
@@ -310,7 +332,9 @@ async def read_my_attempt_evaluations(
         attempt_id=attempt.id,
         pagination=pagination,
     )
-    return evaluations.map(EvaluationResponse.model_validate)
+    return evaluations.map(
+        lambda evaluation: build_evaluation_response(evaluation, identity_id=identity.id)
+    )
 
 
 GetMyAttemptEvaluationsDep = Annotated[
