@@ -1,7 +1,9 @@
-from typing import Annotated, Any
+from typing import Annotated
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
@@ -13,16 +15,22 @@ from taskiq_cancellation import CancellationType
 from src.core.tkq import cancellation_backend, taskiq_broker
 from src.courses.ai.helper import invoke_or_resume
 from src.courses.ai.schemas.contexts import Context, GenerationContext
-from src.courses.api.dependencies.agents import CourseAgentDep, LessonAgentDep, ModuleAgentDep
+from src.courses.api.dependencies.agents import (
+    CourseAgentDep,
+    LessonAgentDep,
+    ModuleAgentDep,
+)
 from src.courses.api.dependencies.repos import (
+    CourseVersionRepoDep,
     GenerationSessionRepoDep,
     LessonRepoDep,
     ModuleRepoDep,
     VectorRepoDep,
 )
 from src.courses.application.catalog.positioning import resolve_rank
+from src.courses.application.catalog.repos.version import CourseVersionRepository
 from src.courses.application.generation.repos import GenerationSessionRepository
-from src.courses.application.generation.services import require_generation_session
+from src.courses.domain.catalog.enums import CourseVersionStatus
 from src.courses.domain.generation.enums import GenerationStatus
 from src.courses.infra.catalog.formatting import get_lesson_context
 from src.shared.dependencies import DBSession
@@ -34,75 +42,120 @@ TaskiqContextDep = Annotated[
     TaskiqDepends(TaskiqContext),
 ]
 
-RETRY_OPTS = {"retry_on_error": True, "max_retries": 5, "delay": 10, "timeout": 5 * 60 * 60}
+RETRY_OPTS = {
+    "retry_on_error": True,
+    "max_retries": 5,
+    "delay": 10,
+    "timeout": 5 * 60 * 60,
+}
 
 
+@asynccontextmanager
 async def generation_lifecycle(
-    args: dict[str, Any],
     repo: GenerationSessionRepository,
     session: AsyncSession,
     taskiq_context: TaskiqContext,
-) -> None:
+    version_repo: CourseVersionRepository | None = None,
+    course_version_id: UUID | None = None,
+) -> AsyncIterator[bool]:
+    """Управляет жизненным циклом генерации и терминальными статусами."""
     task_id = taskiq_context.message.task_id
+
+    async def finalize(status: GenerationStatus) -> bool:
+        from_status = (
+            GenerationStatus.CANCELLING
+            if status is GenerationStatus.CANCELLED
+            else GenerationStatus.RUNNING
+        )
+
+        changed = await repo.transition(
+            task_id,
+            from_statuses={from_status},
+            to_status=status,
+        )
+
+        if not changed:
+            return False
+
+        if (
+            status in {GenerationStatus.FAILED, GenerationStatus.CANCELLED}
+            and version_repo is not None
+            and course_version_id is not None
+        ):
+            version = await version_repo.read(course_version_id)
+
+            if version is not None and version.status == CourseVersionStatus.IN_GENERATION:
+                version.change_status(CourseVersionStatus.DRAFT)
+                await version_repo.update(version)
+
+        await session.commit()
+
+        logger.info(
+            "Generation finalized: task_id=%s status=%s",
+            task_id,
+            status.value,
+        )
+        return True
 
     started = await repo.transition(
         task_id,
         from_statuses={GenerationStatus.PENDING, GenerationStatus.RUNNING},
         to_status=GenerationStatus.RUNNING,
     )
+
     if not started:
-        current = await require_generation_session(repo, task_id)
-        if current.status is GenerationStatus.CANCELLING:
-            await repo.transition(
-                task_id,
-                from_statuses={GenerationStatus.CANCELLING},
-                to_status=GenerationStatus.CANCELLED,
-            )
-            await session.commit()
-        # Терминальный статус или уже принятая отмена: граф не запускать.
+        if not await finalize(GenerationStatus.CANCELLED):
+            await session.rollback()
+
+        logger.info("Skipping generation: task_id=%s", task_id)
+        yield False
         return
 
     await session.commit()
 
-    try:
-        await invoke_or_resume(**args)
+    logger.info("Generation started: task_id=%s", task_id)
 
-        completed = await repo.transition(
-            task_id,
-            from_statuses={GenerationStatus.RUNNING},
-            to_status=GenerationStatus.COMPLETED,
-        )
-        if not completed:
-            # Если отмену приняли до записи COMPLETED, она выигрывает гонку.
-            await repo.transition(
-                task_id,
-                from_statuses={GenerationStatus.CANCELLING},
-                to_status=GenerationStatus.CANCELLED,
-            )
-        await session.commit()
+    try:
+        yield True
+
+        if not await finalize(GenerationStatus.COMPLETED):
+            if not await finalize(GenerationStatus.CANCELLED):
+                await session.rollback()
 
     except asyncio.CancelledError:
         await session.rollback()
-        await repo.transition(
-            task_id,
-            from_statuses={GenerationStatus.RUNNING, GenerationStatus.CANCELLING},
-            to_status=GenerationStatus.CANCELLED,
-        )
-        await session.commit()
+
+        if not await finalize(GenerationStatus.CANCELLED):
+            await session.rollback()
+            logger.warning(
+                "Generation interrupted without cancellation request: task_id=%s",
+                task_id,
+            )
+
         raise
 
     except Exception:
         await session.rollback()
-        logger.exception("generation failed: task_id=%s", task_id)
 
-        retries_left = int(taskiq_context.message.labels.get("retries_left", "0"))
+        retries_left = int(taskiq_context.message.labels["retries_left"])
+
+        logger.exception(
+            "Generation failed: task_id=%s retries_left=%s",
+            task_id,
+            retries_left,
+        )
+
         if retries_left == 0:
-            await repo.transition(
-                task_id,
-                from_statuses={GenerationStatus.RUNNING},
-                to_status=GenerationStatus.FAILED,
-            )
-            await session.commit()
+            finalized = await finalize(GenerationStatus.FAILED)
+
+            if not finalized:
+                finalized = await finalize(GenerationStatus.CANCELLED)
+        else:
+            finalized = await finalize(GenerationStatus.CANCELLED)
+
+        if not finalized:
+            await session.rollback()
+
         raise
 
 
@@ -116,25 +169,38 @@ async def generate_course(
     agent: CourseAgentDep,
     taskiq_context: TaskiqContextDep,
     repo: GenerationSessionRepoDep,
+    version_repo: CourseVersionRepoDep,
     session: DBSession,
-) -> dict[str, UUID]:
-    await generation_lifecycle(
-        args={
-            "graph": agent,
-            "input_data": {
-                "generation_context": Context.model_validate(context.model_dump()),
-            },
-            "config": RunnableConfig(
-                configurable={
-                    "thread_id": f"course:{context.course_version_id}:task:{taskiq_context.message.task_id}",
-                }
-            ),
-        },
+) -> dict[str, UUID] | None:
+    async with generation_lifecycle(
         repo=repo,
         session=session,
         taskiq_context=taskiq_context,
-    )
-    return {"course_version_id": context.course_version_id}
+        version_repo=version_repo,
+        course_version_id=context.course_version_id,
+    ) as started:
+        if not started:
+            return None
+
+        task_id = taskiq_context.message.task_id
+
+        config = RunnableConfig(
+            configurable={
+                "thread_id": f"course:{context.course_version_id}:task:{task_id}",
+            }
+        )
+
+        await invoke_or_resume(
+            graph=agent,
+            input_data={
+                "generation_context": Context.model_validate(context.model_dump()),
+            },
+            config=config,
+        )
+
+        return {
+            "course_version_id": context.course_version_id,
+        }
 
 
 @taskiq_broker.task(
@@ -152,33 +218,52 @@ async def generate_module(
     repo: GenerationSessionRepoDep,
     module_repo: ModuleRepoDep,
     session: DBSession,
-) -> dict[str, UUID | str]:
-    siblings = await module_repo.list_positions(context.course_version_id)
-    rank = resolve_rank(siblings, context.position)
-    await generation_lifecycle(
-        args={
-            "graph": agent,
-            "input_data": {
+) -> dict[str, UUID | str] | None:
+    async with generation_lifecycle(
+        repo=repo,
+        session=session,
+        taskiq_context=taskiq_context,
+    ) as started:
+        if not started:
+            return None
+
+        task_id = taskiq_context.message.task_id
+
+        config = RunnableConfig(
+            configurable={
+                "thread_id": (f"course:{context.course_version_id}:module:task:{task_id}"),
+            }
+        )
+
+        snapshot = await agent.aget_state(config)
+        rank = snapshot.values.get("rank")
+
+        if rank is None:
+            siblings = await module_repo.list_positions(context.course_version_id)
+            rank = resolve_rank(siblings, context.position)
+
+        result = await invoke_or_resume(
+            graph=agent,
+            input_data={
                 "generation_context": context,
                 "audience_description": audience_description,
                 "learning_objectives": learning_objectives,
                 "rank": rank,
                 "module_description": description,
             },
-            "config": RunnableConfig(
-                configurable={
-                    "thread_id": f"course:{context.course_version_id}:module:{rank}:task:{taskiq_context.message.task_id}"
-                }
-            ),
-        },
-        repo=repo,
-        session=session,
-        taskiq_context=taskiq_context,
-    )
-    return {"course_version_id": context.course_version_id, "module_rank": rank}
+            config=config,
+        )
+
+        return {
+            "course_version_id": context.course_version_id,
+            "module_rank": result["module"].rank,
+        }
 
 
-@taskiq_broker.task(task_name="courses.generate_lesson", **RETRY_OPTS)
+@taskiq_broker.task(
+    task_name="courses.generate_lesson",
+    **RETRY_OPTS,
+)
 @cancellation_backend.cancellable(cancellation_type=CancellationType.EDGE)
 async def generate_lesson(
     context: GenerationContext,
@@ -190,13 +275,40 @@ async def generate_lesson(
     repo: GenerationSessionRepoDep,
     lesson_repo: LessonRepoDep,
     session: DBSession,
-) -> dict[str, UUID | str]:
-    siblings = await lesson_repo.list_positions(context.module_id)  # pyright: ignore[reportArgumentType]
-    rank = resolve_rank(siblings, context.position)
-    await generation_lifecycle(
-        args={
-            "graph": agent,
-            "input_data": {
+) -> dict[str, UUID | str] | None:
+    async with generation_lifecycle(
+        repo=repo,
+        session=session,
+        taskiq_context=taskiq_context,
+    ) as started:
+        if not started:
+            return None
+
+        if context.module_id is None:
+            raise ValueError("Module ID is required for lesson generation")
+
+        task_id = taskiq_context.message.task_id
+
+        config = RunnableConfig(
+            configurable={
+                "thread_id": (
+                    f"course:{context.course_version_id}"
+                    f":module:{context.module_id}"
+                    f":lesson:task:{task_id}"
+                ),
+            }
+        )
+
+        snapshot = await agent.aget_state(config)
+        rank = snapshot.values.get("rank")
+
+        if rank is None:
+            siblings = await lesson_repo.list_positions(context.module_id)
+            rank = resolve_rank(siblings, context.position)
+
+        result = await invoke_or_resume(
+            graph=agent,
+            input_data={
                 "generation_context": context,
                 "module_id": context.module_id,
                 "audience_description": audience_description,
@@ -204,22 +316,14 @@ async def generate_lesson(
                 "rank": rank,
                 "lesson_description": description,
             },
-            "config": RunnableConfig(
-                configurable={
-                    "thread_id": f"course:{context.course_version_id}:module:{context.module_id}:lesson:{rank}:task:{taskiq_context.message.task_id}"  # noqa: E501
-                }
-            ),
-        },
-        repo=repo,
-        session=session,
-        taskiq_context=taskiq_context,
-    )
+            config=config,
+        )
 
-    return {
-        "course_version_id": context.course_version_id,
-        "module_id": context.module_id,  # pyright: ignore[reportReturnType]
-        "lesson_rank": rank,
-    }
+        return {
+            "course_version_id": context.course_version_id,
+            "module_id": context.module_id,
+            "lesson_rank": result["lesson"].rank,
+        }
 
 
 @taskiq_broker.task(
@@ -236,14 +340,17 @@ async def index_lesson(
     vector_repo: VectorRepoDep,
 ) -> None:
     logger.info(
-        "Starting lesson indexing: course_id=%s lesson_id=%s",
+        "Starting lesson indexing: course_version_id=%s lesson_id=%s",
         course_version_id,
         lesson_id,
     )
+
     lesson = await lesson_repo.read(lesson_id)
+
     if lesson is None:
         logger.warning("Cannot index lesson %s: lesson not found", lesson_id)
         return
+
     try:
         lesson_text = get_lesson_context(lesson)
         document_id = f"lesson:{course_version_id}:{lesson.id}"
@@ -262,14 +369,15 @@ async def index_lesson(
         )
 
         logger.info(
-            "Indexed lesson %s for course %s as document %s",
+            "Indexed lesson %s for course version %s as document %s",
             lesson.id,
             course_version_id,
             document_id,
         )
+
     except Exception:
         logger.exception(
-            "Lesson indexing failed: course_id=%s lesson_id=%s",
+            "Lesson indexing failed: course_version_id=%s lesson_id=%s",
             course_version_id,
             lesson_id,
         )

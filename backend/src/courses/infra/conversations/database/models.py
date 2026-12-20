@@ -13,5 +13,5 @@ class ChatOrm(Base, EntityMixin):
     __tablename__ = "chats"
 
     user_id: Mapped[UUID]
-    course_id: Mapped[UUID]
+    course_version_id: Mapped[UUID]
     messages: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)

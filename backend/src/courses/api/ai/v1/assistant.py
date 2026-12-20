@@ -34,7 +34,7 @@ router = APIRouter(
 @router.post(
     "/editor/{uid}",
     summary="Написать AI-редактору",
-    description="Передаёт сообщение AI-редактору для редактирования материалов курса.",
+    description="Передаёт сообщение AI-редактору для редактирования материалов версии курса.",
     status_code=status.HTTP_200_OK,
     dependencies=[
         Depends(
@@ -55,7 +55,7 @@ async def chat_with_editor(
 ) -> ChatDTO:
     result = await agent.call_agent(
         context=Context(
-            course_id=uid,
+            course_version_id=uid,
             organization_id=identity.organization_id,
             user_id=identity.id,
             prompt=request.content,
@@ -73,7 +73,7 @@ async def chat_with_editor(
 @router.post(
     "/mentor/{uid}",
     summary="Написать AI-наставнику",
-    description="Передаёт сообщение AI-наставнику и возвращает его ответ по материалам курса.",
+    description="Передаёт сообщение AI-наставнику и возвращает его ответ по материалам версии курса.",
     status_code=status.HTTP_200_OK,
     dependencies=[
         Depends(
@@ -95,7 +95,7 @@ async def chat_with_mentor(
     result = await agent.call_agent(
         chat=request,
         context=Context(
-            course_id=uid,
+            course_version_id=uid,
             organization_id=identity.organization_id,
             user_id=identity.id,
             prompt=request.content,

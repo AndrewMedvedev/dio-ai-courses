@@ -61,14 +61,15 @@ async def send_course_for_generation(
     try:
         await generate_course.kicker().with_task_id(task_id).kiq(context=context)  # pyright: ignore[reportCallIssue]
     except Exception:
-        # Публикация не удалась — нужно пометить запись FAILED.
         async with session_factory() as session:
             repo = SqlGenerationSessionRepository(session)
-            generation_session = await repo.read_with_generation_key(task_id)
-            if generation_session is None:
-                raise
-            generation_session.change_status(GenerationStatus.FAILED)
-            await repo.update(generation_session)
+
+            await repo.transition(
+                task_id,
+                from_statuses={GenerationStatus.PENDING},
+                to_status=GenerationStatus.FAILED,
+            )
+
             await session.commit()
 
         raise
@@ -115,11 +116,13 @@ async def send_module_for_generation(
     except Exception:
         async with session_factory() as session:
             repo = SqlGenerationSessionRepository(session)
-            generation_session = await repo.read_with_generation_key(task_id)
-            if generation_session is None:
-                raise
-            generation_session.change_status(GenerationStatus.FAILED)
-            await repo.update(generation_session)
+
+            await repo.transition(
+                task_id,
+                from_statuses={GenerationStatus.PENDING},
+                to_status=GenerationStatus.FAILED,
+            )
+
             await session.commit()
 
         raise
@@ -161,11 +164,13 @@ async def send_lesson_for_generation(
     except Exception:
         async with session_factory() as session:
             repo = SqlGenerationSessionRepository(session)
-            generation_session = await repo.read_with_generation_key(task_id)
-            if generation_session is None:
-                raise
-            generation_session.change_status(GenerationStatus.FAILED)
-            await repo.update(generation_session)
+
+            await repo.transition(
+                task_id,
+                from_statuses={GenerationStatus.PENDING},
+                to_status=GenerationStatus.FAILED,
+            )
+
             await session.commit()
 
         raise

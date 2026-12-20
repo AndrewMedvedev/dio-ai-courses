@@ -1,7 +1,6 @@
 # pyright: reportOptionalMemberAccess=false, reportReturnType=false
 
 import logging
-from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -28,13 +27,11 @@ class MentorAgent:
         self,
         repo: ChatRepository,
         session: AsyncSession,
-        course_id: UUID,
         vector_repo: VectorRepository,
         identity: Identity,
     ):
         self._repo = repo
         self._session = session
-        self._course_id = course_id
         self._vector_repo = vector_repo
         self._identity = identity
 
@@ -45,7 +42,8 @@ class MentorAgent:
         ):
             raise PermissionDeniedError
         found_data = await self._vector_repo.read(
-            query=str(chat.content), metadata_filters={"course_id": str(self._course_id)}
+            query=str(chat.content),
+            metadata_filters={"course_version_id": str(context.course_version_id)},
         )
         messages = [
             {"role": "user", "content": f"Найденная информация {found_data}"},

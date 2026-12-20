@@ -298,6 +298,9 @@ class LessonAgent:
             except IntegrityError:
                 await session.rollback()
                 logger.info("Lesson %s alredy exsists", lesson.title)
+            except Exception:
+                await session.rollback()
+                raise
 
         await index_lesson.kiq(  # pyright: ignore[reportCallIssue]
             course_version_id=state["generation_context"].course_version_id,

@@ -123,6 +123,9 @@ class ModuleAgent:
             except IntegrityError:
                 await session.rollback()
                 logger.info("Module %s alredy exsists", module.title)
+            except Exception:
+                await session.rollback()
+                raise
 
     async def build_lesson(
         self,

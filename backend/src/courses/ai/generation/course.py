@@ -146,7 +146,10 @@ class CourseAgent:
             await self._session.commit()
         except IntegrityError:
             await self._session.rollback()
-            logger.info("Course %s alredy exsists", version.title)
+            logger.exception("Integrity error while saving course %s", version.title)
+        except Exception:
+            await self._session.rollback()
+            raise
 
     async def build_module(
         self,

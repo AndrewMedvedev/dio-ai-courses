@@ -136,7 +136,6 @@ async def get_mentor_agent(
     return mentor.MentorAgent(
         repo=repo,
         session=session,
-        course_id=uid,
         identity=identity,
         vector_repo=vector_repo,
     )

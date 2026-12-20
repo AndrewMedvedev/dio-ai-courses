@@ -33,13 +33,14 @@ router = APIRouter(tags=["Interviewers"])
 
 
 @router.post(
-    "/courses/interviewer",
+    "/courses/interviewer/{uid}",
     summary="Написать AI-интервьюеру",
     description="Передаёт сообщение AI-интервьюеру, который помогает собрать вводные данные для создания курса.",
     status_code=status.HTTP_200_OK,
     dependencies=[Depends(require_permissions(CREATE.code))],
 )
 async def chat_with_course_interviewer(
+    uid: UUID,
     request: ChatDTO,
     agent: CourseInterviewerAgentDep,
     identity: CurrentIdentity,
@@ -47,6 +48,7 @@ async def chat_with_course_interviewer(
     result = await agent.call_agent(
         chat_id=request.chat_id,
         context=Context(
+            course_version_id=uid,
             organization_id=identity.organization_id,
             user_id=identity.id,
             prompt=request.content,
