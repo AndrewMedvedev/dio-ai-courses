@@ -10,8 +10,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 
 import {
   ReviewQueue,
+  AssessmentBank,
+  usePassedAssessments,
+  AssignmentSettingsPanel,
   LessonPracticeAgent,
   LessonTestAgent,
+  type AssessmentUnitType,
 } from '@/features/lesson-assessment';
 import { LessonChatWorkspace } from '@/widgets/lesson-chat-workspace';
 import {
@@ -82,7 +86,7 @@ interface CourseResumePosition {
 export interface CourseViewerProps {
   /** Курс из локального черновика (не UUID), открытый без запроса к бэкенду. */
   localCourse?: CourseNode | null;
-  mode?: 'view' | 'metrics';
+  mode?: 'view' | 'metrics' | 'assignments';
 }
 
 /** Просмотр курса учеником и метрики курса для автора. */
@@ -90,7 +94,8 @@ export function CourseViewer({
   localCourse = null,
   mode = 'view',
 }: CourseViewerProps) {
-  const { courseId, blockId, lessonId } = useParams();
+  const { courseId, blockId, lessonId, unitType, unitId, assignmentType } =
+    useParams();
   const navigate = useNavigate();
   const accessToken = useSessionStore((state) => state.accessToken);
   const refreshToken = useSessionStore((state) => state.refreshToken);
@@ -125,15 +130,35 @@ export function CourseViewer({
     `course-tree:${scope}:${courseId}`,
     false,
   );
+  const [assessmentPanelCollapsed, setAssessmentPanelCollapsed] = useLocalState(
+    `assessment-panel:${scope}:${courseId}`,
+    false,
+  );
+  const [assessmentSection, setAssessmentSection] = useState<
+    'bank' | 'reviews' | 'settings'
+  >('bank');
   const [course, setCourse] = useState<LearningCourse | null>(null);
   const loadedCourseIdRef = useRef<string | null>(null);
   const loadedRouteRef = useRef('');
+  const assignmentTypeLoads = useRef(new Set<string>());
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(
     blockId ?? null,
   );
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(
     lessonId ?? null,
   );
+  const selectedUnitType: AssessmentUnitType | null =
+    unitType === 'COURSE_VERSION' ||
+    unitType === 'MODULE' ||
+    unitType === 'LESSON'
+      ? unitType
+      : null;
+  const selectedAssessment =
+    selectedUnitType &&
+    (assignmentType === 'TEST' || assignmentType === 'PRACTICE') &&
+    unitId
+      ? { unitType: selectedUnitType, unitId, assignmentType }
+      : null;
   const [contentBlocks, setContentBlocks] = useState<ContentBlock[]>([]);
   const [contentLessonId, setContentLessonId] = useState<string | null>(null);
   const [isEnrolled, setIsEnrolled] = useState(false);
@@ -154,6 +179,8 @@ export function CourseViewer({
   );
   const canUpdateCourse = access.canEdit;
   const isMetricsMode = mode === 'metrics';
+  const isAssessmentMode = mode === 'assignments';
+  const isCourseManagementMode = isMetricsMode || isAssessmentMode;
   const signCourse = useStudentStore((state) => state.signCourse);
   const loadMyCourses = useStudentStore((state) => state.loadMyCourses);
 
@@ -193,7 +220,7 @@ export function CourseViewer({
       />
     </>
   ) : null;
-  const canNavigateCourseContent = isMetricsMode
+  const canNavigateCourseContent = isCourseManagementMode
     ? canUpdateCourse
     : canReadCourseContent;
 
@@ -220,7 +247,7 @@ export function CourseViewer({
     );
   }, [selectedBlock, selectedLessonId]);
   const lessonContentTargetId =
-    access.pending || access.failed
+    selectedAssessment || access.pending || access.failed
       ? undefined
       : lessonId || selectedLesson?.id;
 
@@ -233,12 +260,39 @@ export function CourseViewer({
     () => toLessonBasicInfoFromLearningLesson(selectedLesson),
     [selectedLesson],
   );
+  useEffect(() => {
+    if (!selectedLesson || Array.isArray(selectedLesson.assignmentTypes))
+      return;
+    if (
+      !isUuid(selectedLesson.id) ||
+      assignmentTypeLoads.current.has(selectedLesson.id)
+    )
+      return;
+    assignmentTypeLoads.current.add(selectedLesson.id);
+    void getLessonById(selectedLesson.id, true)
+      .then((lesson) => {
+        if (!Array.isArray(lesson.assignmentTypes)) return;
+        setCourse(
+          (current) =>
+            current && {
+              ...current,
+              blocks: current.blocks.map((block) => ({
+                ...block,
+                lessons: block.lessons.map((item) =>
+                  item.id === lesson.id ? { ...item, ...lesson } : item,
+                ),
+              })),
+            },
+        );
+      })
+      .catch(() => undefined);
+  }, [selectedLesson]);
 
   const lessonTabKey = `${scope}:${selectedLesson?.id ?? ''}`;
   const preferredTab = useUiLayoutStore((state) =>
     state.getLessonActiveTab(lessonTabKey),
   );
-  const policy = lessonPolicy(course, isEnrolled ? selectedLesson : undefined);
+  const policy = lessonPolicy(course, selectedLesson);
   const nextAssessment = policy.tests
     ? 'questions'
     : policy.practice
@@ -250,11 +304,14 @@ export function CourseViewer({
   );
 
   const canResumeCourse =
-    !isMetricsMode &&
+    !isCourseManagementMode &&
     canReadCourseContent &&
     (isEnrolled || canViewWithoutEnrollment);
   const shouldTrackTheorySession =
-    isEnrolled && canResumeCourse && activeTab === 'theory';
+    !selectedAssessment &&
+    isEnrolled &&
+    canResumeCourse &&
+    activeTab === 'theory';
 
   const isProgressTracked =
     mode === 'view' &&
@@ -378,16 +435,20 @@ export function CourseViewer({
     }
   }, [isProgressTracked, selectedBlock?.id, selectedLesson?.id, trackLesson]);
 
+  const { markPassed, isPassed } = usePassedAssessments(
+    isProgressTracked && (selectedLesson || selectedAssessment) ? course : null,
+    scope,
+    refreshRevision,
+    selectedLesson,
+  );
   const handleAssessmentChecked =
     (field: 'testCompletedAt' | 'practiceCompletedAt') =>
     (result: AssessmentResult) => {
-      if (
-        isProgressTracked &&
-        selectedLesson?.id &&
-        result.is_passed === true
-      ) {
-        void refreshLesson(selectedLesson.id, field);
-      }
+      const target = selectedAssessment?.unitId ?? selectedLesson?.id;
+      if (!isProgressTracked || !target || !result.is_passed) return;
+      markPassed(target, field === 'testCompletedAt' ? 'TEST' : 'PRACTICE');
+      if (!selectedAssessment || selectedAssessment.unitType === 'LESSON')
+        void refreshLesson(target, field);
     };
 
   useEffect(() => {
@@ -406,7 +467,8 @@ export function CourseViewer({
         if (
           access.pending ||
           access.failed ||
-          (isMetricsMode && !canUpdateCourse)
+          (isMetricsMode && !canUpdateCourse) ||
+          (isAssessmentMode && !canUpdateCourse && !access.canReadReviews)
         )
           return;
         if (!effectiveCourseId) {
@@ -419,7 +481,7 @@ export function CourseViewer({
         const isDeepLink =
           isUuid(effectiveCourseId) && Boolean(blockId || lessonId);
         if (
-          !isMetricsMode &&
+          !isCourseManagementMode &&
           canReadCourseContent &&
           isUuid(effectiveCourseId)
         ) {
@@ -444,7 +506,7 @@ export function CourseViewer({
           const authored = own?.items.find(
             (item) => item.id === effectiveCourseId,
           );
-          if (isMetricsMode || authored || canUpdateCourse) {
+          if (isCourseManagementMode || authored || canUpdateCourse) {
             const structure = await getCourseLearningStructure(
               effectiveCourseId,
               true,
@@ -465,7 +527,11 @@ export function CourseViewer({
         if (!isMounted) return;
         if (
           enrolled &&
-          basicCourse.blocks.some((block) => !block.lessons?.length)
+          basicCourse.blocks.some(
+            (block) =>
+              !block.lessons?.length ||
+              (isUuid(block.id) && !Array.isArray(block.assignmentTypes)),
+          )
         )
           basicCourse = await loadProgramModules(basicCourse);
         if (isDeepLink && lessonId && isUuid(lessonId) && enrolled) {
@@ -529,6 +595,9 @@ export function CourseViewer({
     currentUserId,
     effectiveCourseId,
     isMetricsMode,
+    isAssessmentMode,
+    isCourseManagementMode,
+    access.canReadReviews,
     lessonId,
     loadMyCourses,
     effectiveLocalCourse,
@@ -536,7 +605,11 @@ export function CourseViewer({
   ]);
 
   useEffect(() => {
-    if (isMetricsMode || !canReadCourseContent || !lessonContentTargetId) {
+    if (
+      isCourseManagementMode ||
+      !canReadCourseContent ||
+      !lessonContentTargetId
+    ) {
       setContentBlocks([]);
       setContentLessonId(null);
       return;
@@ -580,7 +653,7 @@ export function CourseViewer({
     };
   }, [
     canReadCourseContent,
-    isMetricsMode,
+    isCourseManagementMode,
     lessonContentTargetId,
     refreshRevision,
   ]);
@@ -616,6 +689,17 @@ export function CourseViewer({
     }
 
     courseProgramRef.current?.scrollIntoView();
+  };
+
+  const openAssessment = (
+    nextUnitType: AssessmentUnitType,
+    nextUnitId: string,
+    nextAssignmentType: 'TEST' | 'PRACTICE',
+  ) => {
+    if (!canNavigateCourseContent || !course) return;
+    void navigate(
+      `/course/${course.id}/assessment/${nextUnitType}/${encodeURIComponent(nextUnitId)}/${nextAssignmentType}`,
+    );
   };
 
   const openBlock = async (blockId: string) => {
@@ -727,6 +811,12 @@ export function CourseViewer({
     }
   };
 
+  const openCourseAssignments = () => {
+    if (course?.id && (canUpdateCourse || access.canReadReviews)) {
+      void navigate(`/course/${course.id}/assignments`);
+    }
+  };
+
   const enrollToCourse = async () => {
     if (!course?.id || isCourseSigning) {
       return;
@@ -760,7 +850,7 @@ export function CourseViewer({
     return (
       <p role="alert">Не удалось проверить права на курс. Обновите страницу.</p>
     );
-  if (!canViewCourseInfo && !isMetricsMode) {
+  if (!canViewCourseInfo && !isCourseManagementMode) {
     return (
       <section className="container section course-viewer tw:flex tw:flex-col tw:gap-[24px] tw:relative tw:z-[1] tw:w-[min(1360px,_96vw)] tw:max-w-[100%] tw:mt-[64px] tw:m-[0_auto] tw:[--muted:#4f493f] tw:[--ink-accent:#564556] tw:[--glass-bg:rgba(250,_247,_241,_0.74)] tw:[--glass-bg-strong:rgba(252,_250,_246,_0.92)] tw:[--glass-blur:18px] tw:[--glass-backdrop:blur(var(--glass-blur))_saturate(140%)] tw:[--glass-fallback-bg:rgba(243,_239,_231,_0.94)] tw:no-backdrop-filter:[--glass-bg-strong:var(--glass-fallback-bg)] tw:transparency-reduce:[--glass-bg-strong:var(--glass-fallback-bg)] tw:max-760:[--glass-blur:12px] tw:no-backdrop-filter:[--glass-backdrop:none] tw:transparency-reduce:[--glass-backdrop:none] tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)] tw:dark:[.page_&]:[--muted:#c4b9a7] tw:dark:[.page_&]:[--eyebrow:#a0c4ff] tw:dark:[.page_&]:[--ink-accent:#dfd2bf] tw:dark:[.page_&]:[--info-text:#b7ab99] tw:dark:[.page_&]:[--glass-bg:rgba(34,_34,_34,_0.74)] tw:dark:[.page_&]:[--glass-bg-strong:rgba(44,_44,_44,_0.92)] tw:dark:[.page_&]:[--glass-fallback-bg:rgba(31,_31,_31,_0.96)] tw:[&_.glass-card]:[background:var(--glass-bg)] tw:no-backdrop-filter:[&_.glass-card]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[&_.glass-card]:[background:var(--glass-fallback-bg)] tw:[&_.glass-card]:[backdrop-filter:var(--glass-backdrop)] tw:[&_.glass-card]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&_.glass-card::after]:[content:none]">
         <SectionTop label="Курс" title="Доступ ограничен" />
@@ -795,7 +885,10 @@ export function CourseViewer({
     );
   }
 
-  if (isMetricsMode && !canUpdateCourse) {
+  if (
+    (isMetricsMode && !canUpdateCourse) ||
+    (isAssessmentMode && !canUpdateCourse && !access.canReadReviews)
+  ) {
     return (
       <>
         <Breadcrumbs
@@ -804,7 +897,10 @@ export function CourseViewer({
           selectedLesson={selectedLesson}
         />
         <section className="container section course-viewer course-enrollment-view tw:relative tw:z-[1] tw:flex tw:w-full tw:min-w-0 tw:flex-col tw:gap-[24px] tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:p-[28px] tw:max-760:p-[20px]">
-          <SectionTop label="Статистика курса" title="Доступ ограничен" />
+          <SectionTop
+            label={isMetricsMode ? 'Статистика курса' : 'Задания курса'}
+            title="Доступ ограничен"
+          />
           <article className="glass-card course-viewer-error tw:border-(--glass-border) tw:border-solid tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[border-width:1px] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:[.course-viewer_&]:[background:var(--glass-bg)] tw:[.course-viewer_&]:[backdrop-filter:var(--glass-backdrop)] tw:[.course-viewer_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:dark:[*_&]:[background:rgba(89,_56,_16,_0.36)] tw:no-backdrop-filter:[.course-viewer_&]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[.course-viewer_&]:[background:var(--glass-fallback-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[.course-viewer_&]:[&::after]:[content:none] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
             Для просмотра статистики нужны права управления курсом.
           </article>
@@ -814,6 +910,122 @@ export function CourseViewer({
   }
 
   if (!course) return null;
+  if (isAssessmentMode) {
+    const activeAssessmentSection =
+      !canUpdateCourse && access.canReadReviews ? 'reviews' : assessmentSection;
+    const assessmentUnitNames: Record<string, string> = {};
+    if (course.versionId) assessmentUnitNames[course.versionId] = 'Весь курс';
+    for (const [index, block] of course.blocks.entries()) {
+      assessmentUnitNames[block.id] =
+        `Модуль ${String(index + 1).padStart(2, '0')} · ${block.title}`;
+      for (const lesson of block.lessons)
+        assessmentUnitNames[lesson.id] = `${block.title} · ${lesson.title}`;
+    }
+    const evaluationPolicy = toText(
+      course.assignmentSettings?.evaluationPolicy ??
+        course.assignmentSettings?.evaluation_policy,
+    );
+    return (
+      <section className="container section tw:mx-auto tw:my-[20px] tw:w-[calc(100%_-_48px)] tw:[&_.breadcrumbs]:w-full! tw:[&_.breadcrumbs]:mb-[16px]! tw:min-w-0 tw:max-w-full tw:px-0">
+        <Breadcrumbs selectedCourse={course} />
+        <div
+          className={`tw:grid ${assessmentPanelCollapsed ? 'tw:grid-cols-[48px_minmax(0,1fr)]' : 'tw:grid-cols-[minmax(230px,260px)_minmax(0,1fr)]'} tw:items-start tw:gap-[24px] tw:max-900:grid-cols-1`}
+        >
+          {assessmentPanelCollapsed ? (
+            <button
+              type="button"
+              aria-label="Открыть панель заданий"
+              className="tw:sticky tw:top-[88px] tw:grid tw:size-[44px] tw:place-items-center tw:rounded-[12px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:text-(--heading)"
+              onClick={() => setAssessmentPanelCollapsed(false)}
+            >
+              ›
+            </button>
+          ) : (
+            <aside className="tw:sticky tw:top-[88px] tw:grid tw:min-w-0 tw:content-start tw:gap-[20px] tw:max-h-[calc(100vh_-_108px)] tw:overflow-y-auto tw:rounded-[22px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:p-[20px] tw:max-900:static tw:max-900:max-h-none">
+              <div className="tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:pb-[18px]">
+                <p className="tw:m-0 tw:text-[10px] tw:font-extrabold tw:tracking-[0.06em] tw:text-(--muted)">
+                  УПРАВЛЕНИЕ КУРСОМ
+                </p>
+                <h2 className="tw:mt-[16px] tw:mb-[18px] tw:text-[19px] tw:leading-[1.2] tw:wrap-anywhere">
+                  {course.title}
+                </h2>
+                <button
+                  type="button"
+                  aria-label="Скрыть панель заданий"
+                  className="tw:absolute tw:right-[14px] tw:top-[14px] tw:grid tw:size-[30px] tw:place-items-center tw:rounded-full tw:border tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:text-(--muted)"
+                  onClick={() => setAssessmentPanelCollapsed(true)}
+                >
+                  ‹
+                </button>
+              </div>
+              <nav
+                aria-label="Разделы заданий"
+                className="tw:-mx-[8px] tw:grid tw:gap-[8px] tw:[&>button]:flex tw:[&>button]:items-center tw:[&>button]:gap-[10px] tw:[&>button]:h-[44px] tw:[&>button]:rounded-[10px] tw:[&>button]:border tw:[&>button]:border-solid tw:[&>button]:border-transparent tw:[&>button]:bg-transparent tw:[&>button]:px-[12px] tw:[&>button]:text-left tw:[&>button]:text-[13px] tw:[&>button]:font-medium tw:[&>button]:text-(--text) tw:[&>button:hover]:bg-(--surface) tw:[&>button[aria-current]]:bg-(--navigation-active) tw:[&>button[aria-current]]:border-(--navigation-active-border) tw:[&>button[aria-current]]:font-bold"
+              >
+                {canUpdateCourse && (
+                  <button
+                    type="button"
+                    aria-current={
+                      activeAssessmentSection === 'bank' ? 'page' : undefined
+                    }
+                    onClick={() => setAssessmentSection('bank')}
+                  >
+                    Банк заданий
+                  </button>
+                )}
+                {access.canReadReviews && (
+                  <button
+                    type="button"
+                    aria-current={
+                      activeAssessmentSection === 'reviews' ? 'page' : undefined
+                    }
+                    onClick={() => setAssessmentSection('reviews')}
+                  >
+                    Работы учащихся
+                  </button>
+                )}
+                {canUpdateCourse && (
+                  <button
+                    type="button"
+                    aria-current={
+                      activeAssessmentSection === 'settings'
+                        ? 'page'
+                        : undefined
+                    }
+                    onClick={() => setAssessmentSection('settings')}
+                  >
+                    Настройки заданий
+                  </button>
+                )}
+              </nav>
+            </aside>
+          )}
+          <main className="tw:min-w-0">
+            {activeAssessmentSection === 'bank' && canUpdateCourse && (
+              <AssessmentBank course={course} />
+            )}
+            {activeAssessmentSection === 'reviews' && access.canReadReviews && (
+              <ReviewQueue
+                key={course.id}
+                courseId={course.id}
+                allowGrade={access.canReview}
+                unitNames={assessmentUnitNames}
+                evaluationPolicy={evaluationPolicy}
+              />
+            )}
+            {activeAssessmentSection === 'settings' &&
+              canUpdateCourse &&
+              course.versionId && (
+                <AssignmentSettingsPanel
+                  courseVersionId={course.versionId}
+                  courseTitle={course.title}
+                />
+              )}
+          </main>
+        </div>
+      </section>
+    );
+  }
   if (!isMetricsMode && !canReadCourseContent) {
     return (
       <>
@@ -843,7 +1055,7 @@ export function CourseViewer({
                   : 'Войдите, чтобы начать обучение.'}
               </p>
             </div>
-            {(!isAuthenticated || canUpdateCourse) && (
+            {(!isAuthenticated || canUpdateCourse || access.canReadReviews) && (
               <div className="generated-course-actions tw:flex tw:flex-wrap tw:gap-[10px] tw:justify-end tw:max-w-[100%] tw:min-w-[0] tw:max-980:justify-start">
                 {!isAuthenticated && (
                   <button
@@ -875,6 +1087,15 @@ export function CourseViewer({
                       Открыть статистику
                     </button>
                   </>
+                )}
+                {(canUpdateCourse || access.canReadReviews) && (
+                  <button
+                    type="button"
+                    className="btn btn-outline tw:min-w-[0] tw:max-w-[100%] tw:whitespace-normal tw:rounded-[999px] tw:border tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:px-[20px] tw:py-[12px] tw:font-[700] tw:text-(--ink-accent)"
+                    onClick={openCourseAssignments}
+                  >
+                    Задания курса
+                  </button>
                 )}
               </div>
             )}
@@ -951,7 +1172,7 @@ export function CourseViewer({
     );
   }
 
-  if (!isMetricsMode && !selectedLesson) {
+  if (!isMetricsMode && !selectedLesson && !selectedAssessment) {
     return (
       <section className="container section generated-course-overview tw:relative tw:z-[1] tw:mx-auto tw:w-full tw:max-w-[1400px] tw:px-[clamp(0px,1vw,20px)]">
         <Breadcrumbs selectedCourse={course} selectedBlock={selectedBlock} />
@@ -962,13 +1183,6 @@ export function CourseViewer({
           >
             {error}
           </article>
-        )}
-        {access.canReadReviews && !canUpdateCourse && !moduleBasicInfo && (
-          <ReviewQueue
-            key={course.id}
-            courseId={course.id}
-            allowGrade={access.canReview}
-          />
         )}
         {moduleBasicInfo ? (
           <ModuleOverview
@@ -1021,6 +1235,15 @@ export function CourseViewer({
                       </button>
                     </>
                   )}
+                  {(canUpdateCourse || access.canReadReviews) && (
+                    <button
+                      type="button"
+                      className={courseActionClass}
+                      onClick={openCourseAssignments}
+                    >
+                      Задания курса
+                    </button>
+                  )}
                   {inviteControls}
                 </>
               }
@@ -1046,8 +1269,9 @@ export function CourseViewer({
   const sectionTitle = isMetricsMode
     ? selectedLesson?.title || selectedBlock?.title || course.title
     : selectedLesson?.title || selectedBlock?.title || course.title;
-  const showContents = Boolean(selectedLesson);
-  const isReadingTheory = !isMetricsMode && activeTab === 'theory';
+  const showContents = Boolean(selectedLesson || course);
+  const isReadingTheory =
+    !isMetricsMode && !selectedAssessment && activeTab === 'theory';
 
   return (
     <section
@@ -1115,7 +1339,11 @@ export function CourseViewer({
             selectedBlock={
               isMetricsMode && !selectedLesson
                 ? NO_SELECTED_BLOCK
-                : selectedBlock || course.blocks[0]
+                : (selectedAssessment?.unitType === 'MODULE'
+                    ? course.blocks.find(
+                        (block) => block.id === selectedAssessment.unitId,
+                      )
+                    : selectedBlock) || course.blocks[0]
             }
             selectedLessonId={selectedLesson?.id || ''}
             summaryItem={
@@ -1133,6 +1361,9 @@ export function CourseViewer({
             openBlock={openBlock}
             openLesson={openLesson}
             openPractice={() => {}}
+            activeAssessment={selectedAssessment}
+            isAssessmentPassed={isPassed}
+            onOpenAssessment={openAssessment}
             mode={isMetricsMode ? 'metrics' : 'theory'}
             lessonProgressById={isProgressTracked ? lessonProgressById : null}
             progressSummary={progressSummary}
@@ -1165,20 +1396,55 @@ export function CourseViewer({
                   lesson={selectedLesson}
                 />
               ) : (
-                <>
-                  {access.canReadReviews && (
-                    <ReviewQueue
-                      key={course.id}
-                      courseId={course.id}
-                      allowGrade={access.canReview}
-                    />
-                  )}
-                  <CourseMetricsSummary
-                    courseId={course.id}
-                    onOpenStudent={openStudentMetrics}
-                  />
-                </>
+                <CourseMetricsSummary
+                  courseId={course.id}
+                  onOpenStudent={openStudentMetrics}
+                />
               )
+            ) : selectedAssessment ? (
+              <>
+                {!isEnrolled && canViewWithoutEnrollment ? (
+                  <section className="tw:grid tw:gap-[16px]">
+                    <h2>
+                      {selectedAssessment.assignmentType === 'TEST'
+                        ? 'Тест'
+                        : 'Практика'}
+                    </h2>
+                    <p>
+                      Для прохождения задания нужна запись на курс в роли
+                      студента.
+                    </p>
+                  </section>
+                ) : selectedAssessment.assignmentType === 'TEST' ? (
+                  <LessonTestAgent
+                    key={`${selectedAssessment.unitType}:${selectedAssessment.unitId}:TEST`}
+                    courseId={course?.id}
+                    courseVersionId={course?.versionId}
+                    unitType={selectedAssessment.unitType}
+                    onChecked={handleAssessmentChecked('testCompletedAt')}
+                    unitId={selectedAssessment.unitId}
+                    onBackToTheory={() =>
+                      void navigate(
+                        `/course/${course?.id ?? effectiveCourseId}`,
+                      )
+                    }
+                  />
+                ) : (
+                  <LessonPracticeAgent
+                    key={`${selectedAssessment.unitType}:${selectedAssessment.unitId}:PRACTICE`}
+                    courseId={course?.id}
+                    courseVersionId={course?.versionId}
+                    unitType={selectedAssessment.unitType}
+                    onChecked={handleAssessmentChecked('practiceCompletedAt')}
+                    unitId={selectedAssessment.unitId}
+                    onBackToTheory={() =>
+                      void navigate(
+                        `/course/${course?.id ?? effectiveCourseId}`,
+                      )
+                    }
+                  />
+                )}
+              </>
             ) : selectedBlock && selectedLesson ? (
               <>
                 {activeTab !== 'theory' &&

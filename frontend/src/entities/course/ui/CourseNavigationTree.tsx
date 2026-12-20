@@ -14,6 +14,7 @@ import {
 interface NavItem {
   id: string;
   title?: string;
+  assignmentTypes?: string[];
 }
 
 interface NavBlock extends NavItem {
@@ -23,6 +24,10 @@ interface NavBlock extends NavItem {
 
 export interface CourseNavigationTreeProps {
   selectedCourse: {
+    id?: string;
+    courseId?: string;
+    versionId?: string;
+    assignmentTypes?: string[];
     title?: string;
     blocks: NavBlock[];
     assignmentSettings?: unknown;
@@ -52,6 +57,17 @@ export interface CourseNavigationTreeProps {
   } | null;
   /** Пункт над модулями (например, «Сводка по курсу» в метриках). */
   summaryItem?: { label: string; active?: boolean; onOpen: () => void } | null;
+  isAssessmentPassed?: (unitId: string, type: 'TEST' | 'PRACTICE') => boolean;
+  activeAssessment?: {
+    unitType: string;
+    unitId: string;
+    assignmentType: string;
+  } | null;
+  onOpenAssessment?: (
+    unitType: 'COURSE_VERSION' | 'MODULE' | 'LESSON',
+    unitId: string,
+    assignmentType: 'TEST' | 'PRACTICE',
+  ) => void;
 }
 
 const PARTS: { id: LessonTab; field: keyof LessonProgress; label: string }[] = [
@@ -127,6 +143,9 @@ export function CourseNavigationTree({
   lessonProgressById = null,
   progressSummary = null,
   summaryItem = null,
+  onOpenAssessment,
+  activeAssessment,
+  isAssessmentPassed,
 }: CourseNavigationTreeProps) {
   const treeRef = useRef<HTMLDivElement>(null);
   const treeId = useId();
@@ -216,6 +235,42 @@ export function CourseNavigationTree({
     return () => window.cancelAnimationFrame(frame);
   }, [activeId, activeBlockId]);
 
+  const renderUnitAssessments = (
+    unitType: 'COURSE_VERSION' | 'MODULE' | 'LESSON',
+    unitId: string,
+    assignmentTypes?: string[],
+  ) =>
+    !isMetrics && onOpenAssessment && Array.isArray(assignmentTypes)
+      ? assignmentTypes
+          .filter((type) => type === 'TEST' || type === 'PRACTICE')
+          .map((type) => {
+            const passed = isAssessmentPassed?.(unitId, type);
+            return (
+              <button
+                aria-description={passed ? 'Зачтено' : undefined}
+                key={`${unitType}-${unitId}-${type}`}
+                type="button"
+                aria-current={
+                  activeAssessment?.unitType === unitType &&
+                  activeAssessment.unitId === unitId &&
+                  activeAssessment.assignmentType === type
+                    ? 'page'
+                    : undefined
+                }
+                className={`${button} course-nav-assessment-item tw:aria-[current=page]:bg-(--navigation-active)! tw:aria-[current=page]:font-bold! tw:flex tw:items-center tw:gap-[10px] tw:text-[14px]! tw:py-[8px]!`}
+                onClick={() => onOpenAssessment(unitType, unitId, type)}
+              >
+                {passed ? (
+                  <ProgressDot status="completed" />
+                ) : (
+                  <TreeIcon name={type === 'TEST' ? 'theory' : 'practice'} />
+                )}
+                {type === 'TEST' ? 'Тест' : 'Практика'}
+              </button>
+            );
+          })
+      : null;
+
   const button = `tw:w-full tw:min-w-0 tw:rounded-[12px] tw:border tw:border-solid tw:border-transparent tw:bg-transparent tw:text-left tw:[font-family:inherit] tw:font-semibold tw:leading-[1.5] tw:text-(--text) tw:cursor-pointer tw:hover:bg-(--surface) tw:focus-visible:outline-2 tw:focus-visible:outline-(--contrast) ${compact ? 'tw:p-[10px_12px] tw:text-[14px] tw:font-medium! tw:leading-[1.4]! tw:rounded-[9px]!' : 'tw:p-[12px] tw:text-[16px]'}`;
   const active = compact
     ? 'tw:border-[color-mix(in_srgb,var(--line)_65%,var(--contrast))]! tw:bg-[color-mix(in_srgb,var(--panel-bg)_88%,var(--contrast))]!'
@@ -290,6 +345,14 @@ export function CourseNavigationTree({
             {summaryItem.label}
           </button>
         )}
+        {renderUnitAssessments(
+          'COURSE_VERSION',
+          selectedCourse.versionId ||
+            selectedCourse.id ||
+            selectedCourse.courseId ||
+            '',
+          selectedCourse.assignmentTypes,
+        )}
         <ul className="tw:m-0 tw:grid tw:grid-cols-[minmax(0,1fr)] tw:list-none tw:gap-[10px] tw:p-0">
           {selectedCourse.blocks.map((block, blockIndex) => {
             const items = isPractice ? block.practice : block.lessons;
@@ -336,6 +399,17 @@ export function CourseNavigationTree({
                     id={`${treeId}-${block.id}`}
                     className="tw:mt-[10px] tw:mb-0 tw:ml-[2px] tw:grid tw:min-w-0 tw:list-none tw:gap-[6px] tw:border-0 tw:border-l tw:border-solid tw:border-(--line) tw:py-0 tw:pr-0 tw:pl-[6px]"
                   >
+                    {Array.isArray(block.assignmentTypes) &&
+                      !isMetrics &&
+                      onOpenAssessment && (
+                        <li className="tw:grid tw:list-none tw:gap-[4px]">
+                          {renderUnitAssessments(
+                            'MODULE',
+                            block.id,
+                            block.assignmentTypes,
+                          )}
+                        </li>
+                      )}
                     {items.map((item, index) => {
                       const selected = activeId === item.id;
                       const lock = selected
@@ -409,10 +483,23 @@ export function CourseNavigationTree({
                           {selected && !isPractice && !isMetrics && (
                             <div className="tw:mt-[8px] tw:ml-[4px] tw:grid tw:min-w-0 tw:gap-[6px] tw:border-0 tw:border-l tw:border-solid tw:border-(--line) tw:pl-[6px]">
                               {parts.map((part) => {
-                                const partDone = Boolean(
-                                  progress?.[part.field] ||
-                                  (!hasProgress && done),
-                                );
+                                const passed =
+                                  part.id !== 'theory' &&
+                                  Boolean(
+                                    progress?.[part.field] ||
+                                    isAssessmentPassed?.(
+                                      item.id,
+                                      part.id === 'questions'
+                                        ? 'TEST'
+                                        : 'PRACTICE',
+                                    ),
+                                  );
+                                const partDone =
+                                  passed ||
+                                  Boolean(
+                                    progress?.[part.field] ||
+                                    (!hasProgress && done),
+                                  );
                                 const partStatus: ProgressStatus = partDone
                                   ? 'completed'
                                   : activeTab === part.id
@@ -423,6 +510,9 @@ export function CourseNavigationTree({
                                     type="button"
                                     key={part.id}
                                     aria-label={part.label}
+                                    aria-description={
+                                      passed ? 'Зачтено' : undefined
+                                    }
                                     aria-pressed={activeTab === part.id}
                                     data-tip={`${part.label}: ${PROGRESS_STATUS_LABELS[partStatus]}`}
                                     onClick={() =>
@@ -453,7 +543,11 @@ export function CourseNavigationTree({
                                         />
                                       )}
                                     </span>
-                                    <span>{part.label}</span>
+                                    <span>
+                                      {part.id === 'questions'
+                                        ? 'Тест'
+                                        : part.label}
+                                    </span>
                                   </button>
                                 );
                               })}

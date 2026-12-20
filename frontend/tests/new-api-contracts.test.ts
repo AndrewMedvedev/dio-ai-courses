@@ -46,7 +46,16 @@ import {
   askMentorAgent,
 } from '../src/entities/agent-chat/api/agent-api';
 import {
+  createAssignment,
+  createAssignmentVersion,
+  getAssignment,
+  getAssignmentVersion,
+  listUnitAssignments,
+  submitAssessmentTest,
+  updateAssignmentStatus,
+  deleteDraftAssignment,
   getEvaluation,
+  startAssessmentAttempt,
   generateLessonTest,
   checkLessonTest,
   generateLessonPractice,
@@ -620,6 +629,143 @@ void test('SGK-062 clients use resource routes, relative positions and camelCase
     '15 мин.',
   );
   assert(calls.every((c) => !c.path.startsWith('/agent/')));
+
+  setResponder((path) => ({
+    attemptId: 'attempt',
+    version: {
+      id: 'assignment-version',
+      content: path.endsWith('/practice')
+        ? { type: 'PRACTICE', instructions: 'Submit', tasks: ['Do it'] }
+        : {
+            type: 'TEST',
+            testType: 'MULTIPLE_CHOICE',
+            questions: [{ text: 'Question', options: ['A', 'B'] }],
+          },
+    },
+  }));
+  const units = [
+    { unitType: 'COURSE_VERSION' as const, unitId: 'version' },
+    { unitType: 'MODULE' as const, unitId: M },
+    { unitType: 'LESSON' as const, unitId: L },
+  ];
+  for (const unit of units) {
+    for (const assignmentType of ['TEST', 'PRACTICE'] as const) {
+      await startAssessmentAttempt({
+        ...unit,
+        courseId: C,
+        courseVersionId: 'version',
+        assignmentType,
+      });
+      assert.equal(
+        calls.at(-1)?.path,
+        `/attempts/unit/${unit.unitId}/unit-type/${unit.unitType === 'COURSE_VERSION' ? 'course_version' : unit.unitType.toLowerCase()}/assignment-type/${assignmentType.toLowerCase()}`,
+      );
+    }
+  }
+  const mappedAssignments = courseBasicToLearningCourse({
+    id: 'version',
+    courseId: C,
+    modules: [{ id: M, assignmentTypes: ['TEST', 'PRACTICE'] }],
+    assignmentTypes: ['TEST'],
+  });
+  assert.deepEqual(mappedAssignments.assignmentTypes, ['TEST']);
+  assert.deepEqual(mappedAssignments.blocks[0].assignmentTypes, [
+    'TEST',
+    'PRACTICE',
+  ]);
+  assert.deepEqual(
+    lessonBasicToLearningLesson({ id: L, assignmentTypes: ['PRACTICE'] })
+      .assignmentTypes,
+    ['PRACTICE'],
+  );
+});
+
+void test('detailed answers are validated before submission and scoped to the selected unit', async () => {
+  setResponder(() => ({}));
+  const test = {
+    test_type: 'detailed_answer',
+    questions: [{ text: 'Explain' }],
+  };
+  for (const [unitType, route, unitId] of [
+    ['COURSE_VERSION', 'course_version', 'version'],
+    ['MODULE', 'module', M],
+    ['LESSON', 'lesson', L],
+  ] as const) {
+    const context = {
+      courseId: C,
+      courseVersionId: 'version',
+      unitType,
+      unitId,
+      assignmentType: 'TEST' as const,
+    };
+    const before = calls.length;
+    for (const answer of ['  ', 'x'.repeat(20001)])
+      assert.throws(
+        () => submitAssessmentTest('attempt', context, test, { 0: answer }),
+        /Ответ должен/,
+      );
+    assert.equal(calls.length, before);
+    const result = await submitAssessmentTest('attempt', context, test, {
+      0: '  Answer  ',
+    });
+    assert.equal(result.status, 'pending');
+    assert.deepEqual(calls.at(-1), {
+      method: 'POST',
+      path: `/attempts/attempt/unit/${unitId}/unit-type/${route}/submit`,
+      body: {
+        type: 'test',
+        testType: 'detailed_answer',
+        responses: [{ questionIndex: 0, text: 'Answer' }],
+      },
+    });
+  }
+});
+
+void test('teacher manages assignments and versions without creating attempts', async () => {
+  setResponder(() => ({}));
+  const draft = {
+    title: 'Practice',
+    description: 'Task',
+    content: { type: 'PRACTICE', tasks: ['Solve'] },
+    rules: { passingScore: 70 },
+  };
+  const revision = { ...draft, title: 'Updated practice' };
+  await listUnitAssignments('COURSE_VERSION', 'version', 2, 15);
+  await createAssignment('MODULE', M, draft);
+  await getAssignment(L);
+  await createAssignmentVersion(L, revision);
+  await getAssignmentVersion(L, 'v2');
+  await getAssignmentVersion(L, 'v2', true);
+  await updateAssignmentStatus(L, 'publish');
+  await updateAssignmentStatus(L, 'archive');
+  assert.deepEqual(calls, [
+    {
+      method: 'GET',
+      path: '/assignments/unit/course_version/version?page=2&size=15',
+      body: {},
+    },
+    { method: 'POST', path: `/assignments/unit/module/${M}`, body: draft },
+    { method: 'GET', path: `/assignments/${L}`, body: {} },
+    { method: 'POST', path: `/assignments/${L}/versions`, body: revision },
+    { method: 'GET', path: `/assignments/${L}/versions/v2`, body: {} },
+    { method: 'GET', path: `/assignments/${L}/versions/v2/member`, body: {} },
+    { method: 'POST', path: `/assignments/${L}/publish`, body: {} },
+    { method: 'POST', path: `/assignments/${L}/archive`, body: {} },
+  ]);
+});
+
+void test('assessment bank deletes only through the draft assignment resource route', async () => {
+  setResponder((path, method) => {
+    assert.equal(path, '/assignments/' + L);
+    assert.equal(method, 'DELETE');
+    return {};
+  });
+  await deleteDraftAssignment(L);
+  assert.deepEqual(calls.at(-1), {
+    path: '/assignments/' + L,
+    method: 'DELETE',
+    body: {},
+  });
 });
 
 void test('parallel numeric UI reorder requests are serialized and persist the intended rank order', async () => {

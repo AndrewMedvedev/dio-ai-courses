@@ -21,6 +21,7 @@ import {
   useGenerationJobsStore,
 } from '@/entities/generation-job';
 import { useSessionStore } from '@/entities/session';
+import { getErrorMessage } from '@/shared/lib/errors';
 import { isUuid } from '@/shared/lib/uuid';
 
 // На странице курса в дереве не выделен ни один модуль.
@@ -95,6 +96,7 @@ export function CoursePage({
   deleteBlock,
 }: CoursePageProps) {
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState('');
   const [statusAction, setStatusAction] = useState('');
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   // Позиция в списке модулей, где открыт чат генерации модуля (null — закрыт).
@@ -167,9 +169,17 @@ export function CoursePage({
 
   const changeStatus = async (action: CourseStatusAction) => {
     if (!updateCourseStatus || statusAction) return;
+    setStatusError('');
     setStatusAction(action);
     try {
-      await updateCourseStatus(selectedCourse.id, action);
+      const status = await updateCourseStatus(selectedCourse.id, action);
+      if (status === null)
+        setStatusError('Изменение статуса курса недоступно.');
+    } catch (error) {
+      setStatusError(
+        getErrorMessage(error, 'Не удалось изменить статус курса.') ||
+          'Не удалось изменить статус курса.',
+      );
     } finally {
       setStatusAction('');
     }
@@ -368,7 +378,7 @@ export function CoursePage({
                       type="button"
                       className="btn btn-outline tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[12px_20px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:text-[0.96rem] tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
                       onClick={() => changeStatus('publish')}
-                      disabled={statusAction === 'publish'}
+                      disabled={Boolean(statusAction)}
                     >
                       {statusAction === 'publish'
                         ? 'Публикуем...'
@@ -380,7 +390,7 @@ export function CoursePage({
                       type="button"
                       className="btn btn-outline tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[12px_20px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:text-[0.96rem] tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
                       onClick={() => changeStatus('invite_only')}
-                      disabled={statusAction === 'invite_only'}
+                      disabled={Boolean(statusAction)}
                     >
                       {statusAction === 'invite_only'
                         ? 'Сохраняем...'
@@ -402,12 +412,17 @@ export function CoursePage({
                       title: selectedCourse.title,
                     })
                   }
-                  disabled={statusAction === 'archive'}
+                  disabled={Boolean(statusAction)}
                 >
                   {statusAction === 'archive' ? 'Удаляем...' : 'Удалить курс'}
                 </button>
               )}
           </div>
+          {statusError && (
+            <p role="alert" className="lesson-ai-error tw:m-0 tw:wrap-anywhere">
+              {statusError}
+            </p>
+          )}
           {isCourseEditMode && canUpdateCourse && isUuid(selectedCourse.id) && (
             <VersionSettings
               onSettingsSaved={onSettingsSaved}

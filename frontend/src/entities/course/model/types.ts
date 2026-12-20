@@ -38,8 +38,11 @@ export interface ContentBlock {
   [key: string]: unknown;
 }
 
+export type AssignmentType = 'TEST' | 'PRACTICE';
+
 export interface LearningLesson {
   id: string;
+  assignmentTypes?: AssignmentType[];
   title: string;
   duration: string;
   summary: string;
@@ -64,6 +67,7 @@ export interface LearningPractice {
 /** Модуль курса. В интерфейсе исторически называется «блок». */
 export interface LearningBlock {
   id: string;
+  assignmentTypes?: AssignmentType[];
   title: string;
   description: string;
   order: number;
@@ -77,6 +81,11 @@ export interface LearningBlock {
 
 export interface LearningCourse {
   id: string;
+  courseId?: string;
+  versionId?: string;
+  assignmentTypes?: AssignmentType[];
+  assignmentSettings?: Record<string, unknown>;
+  courseSettings?: Record<string, unknown>;
   title: string;
   category: string;
   description: string;

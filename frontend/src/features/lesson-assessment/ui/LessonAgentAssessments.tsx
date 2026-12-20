@@ -1,3 +1,4 @@
+import { AttemptResult } from './AttemptResult';
 import { AttemptHistory } from './AttemptHistory';
 import { BLOCKED_FILE_EXTENSIONS, validateAttachmentFile } from '@/shared/api';
 import { useEvaluation } from '../model/use-evaluation';
@@ -8,17 +9,16 @@ import remarkGfm from 'remark-gfm';
 import { CodeEditor } from '@/shared/ui/code-editor';
 import { useStoredFiles } from '@/shared/lib/storage';
 import { getLessonById } from '@/entities/course';
-import { useAssessmentState } from '../model/assessment-state';
+import { useAssessmentState, resultLabel } from '../model/assessment-state';
 import {
-  checkLessonPractice,
-  checkLessonTest,
-  generateLessonPractice,
-  generateLessonTest,
+  startAssessmentAttempt,
+  submitAssessmentPractice,
+  submitAssessmentTest,
+  refreshAssessmentAfterSubmission,
+  type AssessmentUnitType,
 } from '../api/assessment-api';
 import type {
   AssessmentResult,
-  LessonTest,
-  PracticeAssignment,
   TestAnswers,
   TestQuestion,
 } from '../model/types';
@@ -75,52 +75,10 @@ function getErrorMessage(rawError: unknown, fallback: string) {
     return 'Недостаточно прав для выполнения действия.';
   if (error?.status === 404)
     return 'Задание или попытка недоступны. Уточните у преподавателя.';
-  if (error?.status === 422) {
-    console.error('Ошибка валидации ответа ИИ-агента', error);
-    return 'Проверьте корректность заполнения и попробуйте ещё раз.';
-  }
+  if (error?.status === 422) return error.userMessage || fallback;
   if (error?.status === 413) return 'Файл слишком большой.';
   if (Number(error?.status) >= 500) return fallback;
   return error?.userMessage || error?.message || fallback;
-}
-
-function ResultCard({ result }: { result: AssessmentResult | null }) {
-  if (!result) return null;
-  if (result.score == null)
-    return (
-      <article role="status" className={card}>
-        {result.ai_feedback || 'Оценка пока недоступна.'}
-      </article>
-    );
-  const passed = result.is_passed === true;
-  return (
-    <article
-      className={`lesson-agent-result tw:border-solid tw:border-[rgba(var(--success-rgb),_0.34)] tw:rounded-[16px] tw:p-[16px] tw:grid tw:gap-[10px] tw:[border-width:1px] tw:[&.is-failed]:border-[rgba(var(--danger-rgb,_190,_80,_100),_0.34)] tw:[background:rgba(var(--success-rgb),_0.08)] tw:[box-shadow:inset_0_1px_0_rgba(255,_255,_255,_0.46)] tw:dark:[background:rgba(255,_255,_255,_0.06)] tw:[&.is-failed]:[background:rgba(var(--danger-rgb,_190,_80,_100),_0.08)] tw:dark:[&.is-failed]:[background:rgba(255,_255,_255,_0.06)] ${passed ? 'is-passed' : 'is-failed'}`}
-    >
-      <div>
-        <span className="tw:block tw:text-(--muted) tw:text-[0.78rem]">
-          Результат
-        </span>
-        <strong className="tw:text-(--heading) tw:text-[1.2rem]">
-          {Number(result.score) || 0} баллов
-        </strong>
-      </div>
-      <p className="tw:text-[1rem] tw:leading-[1.72] tw:tracking-[0.012em]">
-        {passed
-          ? 'Пройдено'
-          : result.result === 'needs_revision'
-            ? 'Нужна доработка'
-            : 'Не пройдено'}
-      </p>
-      {result.ai_feedback && (
-        <div className="lesson-agent-feedback tw:text-(--text) tw:leading-[1.56]">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-            {result.ai_feedback}
-          </ReactMarkdown>
-        </div>
-      )}
-    </article>
-  );
 }
 
 function isWildcardExtensions(extensions: unknown) {
@@ -147,6 +105,9 @@ function normalizeAssignmentText(value: unknown) {
 
 export interface LessonAssessmentProps {
   courseId?: string;
+  courseVersionId?: string;
+  unitType?: AssessmentUnitType;
+  unitId?: string;
   moduleId?: string;
   lessonId?: string;
   onChecked?: (result: AssessmentResult) => void;
@@ -195,9 +156,13 @@ interface PanelProps {
   kind: string;
   title: string;
   instructions: string;
-  minutes?: number;
-  maxAttempts?: number;
-  dueAt?: string;
+  rules: {
+    estimated_time_minutes?: number;
+    maxAttempts?: number;
+    passing_score?: number;
+    maxScore?: number;
+    dueAt?: string;
+  };
   children: ReactNode;
   status: string;
   ready: boolean;
@@ -208,15 +173,20 @@ interface PanelProps {
   onSubmit: () => void;
   retryLabel: string;
   onRetry: () => void;
+  onRecover?: () => void;
   onBack?: () => void;
 }
 function AssessmentPanel({
   kind,
   title,
   instructions,
-  minutes,
-  maxAttempts,
-  dueAt,
+  rules: {
+    estimated_time_minutes: minutes,
+    maxAttempts,
+    passing_score: passingScore,
+    maxScore,
+    dueAt,
+  },
   children,
   status,
   ready,
@@ -227,38 +197,47 @@ function AssessmentPanel({
   onSubmit,
   retryLabel,
   onRetry,
+  onRecover,
   onBack,
 }: PanelProps) {
   return (
     <section className="lesson-agent-panel tw:@container tw:min-w-0 tw:wrap-anywhere tw:text-(--heading) tw:text-[16px] tw:leading-[1.5]">
-      <div className={inset + ' tw:pt-[clamp(18px,2.4vw,32px)] tw:pb-[18px]'}>
-        <header className="tw:mb-[24px] tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:pb-[24px]">
+      <div className={inset + ' tw:pt-[21px] tw:pb-[24px]'}>
+        <header className="tw:mb-[23px] tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:pb-[24px]">
           <div className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[10px]">
-            <span className="tw:text-[12px] tw:font-bold tw:uppercase tw:text-(--ink-accent)">
+            <span className="tw:text-[11px] tw:font-bold tw:uppercase tw:text-(--ink-accent)">
               {kind}
             </span>
             {minutes != null && minutes > 0 && (
-              <span className="tw:inline-flex tw:items-center tw:gap-[9px] tw:rounded-full tw:bg-(--surface) tw:px-[16px] tw:py-[8px] tw:text-[13px] tw:font-semibold">
+              <span className="tw:inline-flex tw:items-center tw:gap-[9px] tw:rounded-full tw:bg-(--surface) tw:px-[16px] tw:min-h-[38px] tw:py-[8px] tw:text-[12px] tw:font-semibold">
                 <Glyph name="clock" />
-                Лимит времени — {minutes} мин.
+                Лимит: {minutes} мин.
               </span>
             )}
           </div>
-          <h2 className="tw:m-[16px_0_10px] tw:text-[clamp(23px,2.15vw,32px)] tw:leading-[1.22] tw:text-balance">
+          <h2 className="tw:m-[6px_0_12px] tw:text-[clamp(23px,2.15vw,26px)] tw:leading-[1.22] tw:text-balance">
             {title}
           </h2>
-          <p className="tw:m-0 tw:text-(--muted)">{instructions}</p>
-          {(maxAttempts != null || dueAt) && (
-            <p className="tw:mt-[12px] tw:text-[14px]">
-              {[
-                maxAttempts != null ? 'Лимит попыток — ' + maxAttempts : null,
-                dueAt
-                  ? 'Сдать до ' + new Date(dueAt).toLocaleString('ru-RU')
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
+          <div className={markdown + ' tw:text-[15px] tw:text-(--muted)'}>
+            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              {instructions}
+            </ReactMarkdown>
+          </div>
+          {(maxAttempts != null || dueAt || passingScore != null) && (
+            <div className="tw:mt-[20px] tw:flex tw:flex-wrap tw:gap-[10px] tw:text-[12px] tw:font-semibold tw:[&_span]:rounded-[8px] tw:[&_span]:bg-(--surface) tw:[&_span]:px-[12px] tw:[&_span]:py-[6px]">
+              {maxAttempts != null && (
+                <span>Лимит попыток — {maxAttempts}</span>
+              )}
+              {passingScore != null && (
+                <span>
+                  Проходной балл: {passingScore}
+                  {maxScore != null && ' из ' + maxScore}
+                </span>
+              )}
+              {dueAt && (
+                <span>Сдать до {new Date(dueAt).toLocaleString('ru-RU')}</span>
+              )}
+            </div>
           )}
         </header>
         <div className="tw:grid tw:grid-cols-[minmax(0,1fr)] tw:gap-[22px]">
@@ -266,35 +245,41 @@ function AssessmentPanel({
           {error && (
             <p
               role="alert"
-              className="tw:m-0 tw:font-medium tw:text-[#a32a39] tw:dark:text-[#ffacac]"
+              className="tw:m-0 tw:font-medium tw:text-rose-800 tw:dark:text-rose-200"
             >
               {error}
             </p>
           )}
-          {result && <ResultCard result={result} />}
+          {onRecover && !result && (
+            <button
+              type="button"
+              className={secondary + ' tw:justify-self-start'}
+              disabled={busy}
+              onClick={onRecover}
+            >
+              Проверить статус отправки
+            </button>
+          )}
+          {result && <AttemptResult result={result} />}
         </div>
       </div>
       <footer
         className={
           inset +
-          ' tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[16px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:py-[22px] tw:rounded-b-[23px]'
+          ' tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[16px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:min-h-[104px] tw:py-[22px] tw:rounded-b-[23px]'
         }
       >
         <div role="status">
-          <div className="tw:flex tw:items-center tw:gap-[8px] tw:font-semibold tw:text-[15px]">
+          <div className="tw:flex tw:items-center tw:gap-[8px] tw:font-semibold tw:text-[14px]">
             {ready && !result && (
-              <span className="tw:flex tw:text-[#287447] tw:dark:text-[#85d7a4]">
+              <span className="tw:flex tw:text-(--ink-accent)">
                 <Glyph name="check" />
               </span>
             )}
-            {result?.status === 'pending'
-              ? 'Ожидает проверки'
-              : result
-                ? 'Проверка завершена'
-                : status}
+            {result ? resultLabel(result) : status}
           </div>
           {!result && (
-            <div className="tw:mt-[6px] tw:text-[13px] tw:text-(--muted)">
+            <div className="tw:mt-[6px] tw:text-[12px] tw:text-(--muted)">
               После отправки изменить ответ нельзя.
             </div>
           )}
@@ -303,23 +288,28 @@ function AssessmentPanel({
           <BackToTheory onBack={onBack} />
           <button
             type="button"
-            className={assessmentButton + ' tw:gap-[24px] tw:min-h-[48px]'}
+            className={
+              assessmentButton +
+              ' tw:gap-[24px] tw:min-h-[48px] tw:@min-[760px]:min-w-[240px]'
+            }
             disabled={!ready || busy || Boolean(result)}
             onClick={onSubmit}
           >
             {submitLabel}
             {!result && !busy && <Glyph name="arrow" />}
           </button>
-          {result && result.status !== 'pending' && (
-            <button
-              type="button"
-              className={assessmentButton}
-              disabled={busy}
-              onClick={onRetry}
-            >
-              {retryLabel}
-            </button>
-          )}
+          {result &&
+            result.status !== 'pending' &&
+            result.status !== 'error' && (
+              <button
+                type="button"
+                className={assessmentButton}
+                disabled={busy}
+                onClick={onRetry}
+              >
+                {retryLabel}
+              </button>
+            )}
         </div>
       </footer>
     </section>
@@ -343,9 +333,12 @@ export function LessonTestAgent(props: LessonAssessmentProps) {
   return (
     <>
       <StudentTest {...props} />
-      {props.courseId && props.lessonId && (
+      {props.courseId && (props.unitId || props.lessonId) && (
         <AttemptHistory
           courseId={props.courseId}
+          courseVersionId={props.courseVersionId}
+          unitType={props.unitType}
+          unitId={props.unitId}
           lessonId={props.lessonId}
           kind="test"
         />
@@ -355,13 +348,34 @@ export function LessonTestAgent(props: LessonAssessmentProps) {
 }
 function StudentTest({
   courseId,
+  courseVersionId = '',
+  unitType = 'LESSON',
+  unitId,
   moduleId,
   lessonId,
   onChecked,
   onBackToTheory,
 }: LessonAssessmentProps) {
-  const { state, setField, start, finish, isLoading, isChecking, error } =
-    useAssessmentState('test', moduleId, lessonId);
+  const targetId = unitId ?? lessonId ?? '';
+  const context = {
+    unitType,
+    unitId: targetId,
+    courseId: courseId ?? '',
+    courseVersionId,
+    assignmentType: 'TEST' as const,
+  };
+  const {
+    state,
+    setField,
+    applyAttempt,
+    recover,
+    isRecovering,
+    start,
+    finish,
+    isLoading,
+    isChecking,
+    error,
+  } = useAssessmentState('test', moduleId, lessonId, unitType, unitId);
   const { test, practiceId, answers, result } = state;
   const evaluationError = useEvaluation(
     courseId,
@@ -378,24 +392,11 @@ function StudentTest({
   ) => setField('answers', value);
 
   const startTest = async () => {
-    if (!moduleId || !lessonId || !start('generate')) return;
+    if (!targetId || !start('generate')) return;
 
     try {
-      const response = await generateLessonTest(lessonId);
-      setField('test', response.practice as LessonTest);
-      setField('practiceId', response.practiceId);
-      setField('result', null);
-      setAnswers({});
-
-      if (
-        !response.practiceId ||
-        !(response.practice as LessonTest)?.questions?.length
-      ) {
-        setField('test', null);
-        setError(
-          'Не удалось подготовить проверочные вопросы. Попробуйте ещё раз.',
-        );
-      }
+      const response = await startAssessmentAttempt(context);
+      applyAttempt(response);
     } catch (error) {
       setError(
         getErrorMessage(error, 'Не удалось подготовить проверочные вопросы.'),
@@ -407,49 +408,68 @@ function StudentTest({
 
   const questions = Array.isArray(test?.questions) ? test.questions : [];
   const isSubmitted = Boolean(result);
-  const isPassed = result?.is_passed === true;
-  const canSubmit =
-    questions.length > 0 &&
-    questions.every((_, index) => {
-      const answer = answers[index];
-      return answer !== undefined && String(answer).trim().length > 0;
-    });
+  const answered = questions.filter((question, index) => {
+    const answer = answers[index];
+    return hasChoices(question, test?.test_type)
+      ? typeof answer === 'number' && question.options?.[answer] !== undefined
+      : typeof answer === 'string' &&
+          answer.trim().length > 0 &&
+          answer.length <= 20000;
+  }).length;
+  const canSubmit = questions.length > 0 && answered === questions.length;
 
   const submitTest = async () => {
     if (!test || !practiceId || !canSubmit || isSubmitted || !start('check'))
       return;
 
+    let submissionRequested = false;
     try {
-      if (!lessonId) throw new Error('Урок не указан.');
-      await getLessonById(lessonId, true);
-      const response = await checkLessonTest(
+      if (unitType === 'LESSON') await getLessonById(targetId, true);
+      submissionRequested = true;
+      const response = await submitAssessmentTest(
         practiceId,
-        lessonId,
+        context,
         test,
         answers,
       );
       setField('result', response);
     } catch (error) {
-      setError(
-        getErrorMessage(
-          error,
-          'Не удалось проверить ответы. Попробуйте ещё раз.',
-        ),
-      );
+      if (!submissionRequested) {
+        setError(getErrorMessage(error, 'Не удалось отправить ответы.'));
+        return;
+      }
+      try {
+        const refreshed = await refreshAssessmentAfterSubmission(
+          practiceId,
+          courseId ?? '',
+        );
+        if (refreshed) setField('result', refreshed);
+        else
+          setError(
+            getErrorMessage(
+              error,
+              'Не удалось подтвердить отправку. Историю попыток обновите перед повторной отправкой.',
+            ),
+          );
+      } catch {
+        setError(
+          'Исход отправки неизвестен. Обновите историю попыток перед повторной отправкой.',
+        );
+      }
     } finally {
       finish();
     }
   };
 
-  if (!test) {
+  if (!test || !practiceId || !questions.length) {
     return (
-      <section className="lesson-agent-panel lesson-agent-start tw:grid tw:gap-[18px] tw:min-h-[260px] tw:p-[clamp(18px,_2.5vw,_28px)] tw:rounded-[18px] tw:[align-content:start] tw:[justify-items:start] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.18)] tw:[background:rgba(255,_255,_255,_0.18)] tw:[&_.btn]:rounded-[999px] tw:[&_.btn]:p-[11px_18px] tw:[&_.btn]:min-w-[170px] tw:[&_.btn]:flex-[0_0_auto] tw:[&_.btn]:whitespace-normal tw:[&_.btn]:w-[auto] tw:[&_.btn]:h-[auto] tw:[&_.btn]:min-h-[44px]">
+      <section className="lesson-agent-panel lesson-agent-start tw:grid tw:gap-[18px] tw:justify-items-start tw:p-[clamp(18px,2.5vw,28px)] tw:rounded-[18px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:text-(--heading)">
         <div className="lesson-agent-head tw:grid tw:gap-[6px] tw:max-w-[680px]">
           <h2 className="tw:text-[clamp(1.42rem,_2.4vw,_2rem)] tw:leading-[1.28] tw:tracking-[-0.016em] tw:[font-family:'Inter',_sans-serif]">
             Проверочные вопросы
           </h2>
           <span className="tw:text-(--muted) tw:text-[0.86rem]">
-            При открытии начнётся новая попытка или продолжится текущая.
+            Нажмите кнопку, чтобы продолжить текущую попытку или начать новую.
           </span>
         </div>
         {error && (
@@ -462,7 +482,7 @@ function StudentTest({
             type="button"
             className={assessmentButton}
             onClick={startTest}
-            disabled={isLoading || !moduleId || !lessonId}
+            disabled={isLoading || !targetId}
           >
             {isLoading ? 'Готовим вопросы...' : 'Получить вопросы'}
           </button>
@@ -477,9 +497,6 @@ function StudentTest({
   ).length;
   const allChoices = choiceCount === questions.length;
   const mixed = choiceCount > 0 && !allChoices;
-  const answered = questions.filter((_, index) =>
-    String(answers[index] ?? '').trim(),
-  ).length;
   const locked = isSubmitted || isChecking || isLoading;
   return (
     <AssessmentPanel
@@ -499,24 +516,27 @@ function StudentTest({
             ? 'Выберите один вариант ответа в каждом вопросе.'
             : 'Ответьте на вопросы своими словами. Объясните ход мысли.')
       }
-      minutes={test.estimated_time_minutes}
-      maxAttempts={test.maxAttempts}
-      dueAt={test.dueAt}
+      rules={test}
       status={'Ответы заполнены: ' + answered + ' из ' + questions.length}
       ready={canSubmit && Boolean(practiceId)}
       busy={isLoading || isChecking}
       error={error || evaluationError}
       result={result}
+      onRecover={
+        courseId && practiceId && (error || isRecovering)
+          ? () => void recover(courseId)
+          : undefined
+      }
       onSubmit={submitTest}
       submitLabel={
-        isChecking
-          ? 'Проверяем…'
-          : result && result.score == null
-            ? 'Отправлено'
-            : isSubmitted
-              ? isPassed
-                ? 'Зачтено'
-                : 'Не зачтено'
+        isRecovering
+          ? 'Уточняем статус…'
+          : isChecking
+            ? 'Отправляем…'
+            : result
+              ? result.status === 'pending'
+                ? 'Отправлено'
+                : resultLabel(result)
               : 'Отправить ответы'
       }
       onRetry={startTest}
@@ -529,8 +549,13 @@ function StudentTest({
         const update = (value: string | number) =>
           setAnswers((prev) => ({ ...prev, [index]: value }));
         return (
-          <article key={index} className={card}>
-            <div className="tw:mb-[20px] tw:flex tw:items-start tw:gap-[14px]">
+          <article
+            key={index}
+            className={
+              card + ' tw:@min-[760px]:min-h-[260px] tw:@min-[760px]:p-[19px]'
+            }
+          >
+            <div className="tw:mb-[17px] tw:flex tw:items-start tw:gap-[14px]">
               <span
                 aria-hidden="true"
                 className="tw:rounded-[8px] tw:bg-(--surface) tw:px-[8px] tw:py-[5px] tw:text-[13px] tw:font-bold tw:tabular-nums tw:text-(--ink-accent)"
@@ -538,10 +563,10 @@ function StudentTest({
                 {String(index + 1).padStart(2, '0')}
               </span>
               <div className="tw:min-w-0">
-                <h3 className="tw:m-0 tw:text-[18px] tw:leading-[1.4] tw:whitespace-pre-line">
+                <h3 className="tw:m-0 tw:text-[17px] tw:leading-[24px] tw:whitespace-pre-line">
                   {question.text}
                 </h3>
-                <div className="tw:mt-[6px] tw:text-[14px] tw:text-(--muted)">
+                <div className="tw:mt-[6px] tw:text-[12px] tw:text-(--muted)">
                   {choice ? 'Выберите один ответ.' : 'Дайте развёрнутый ответ.'}
                   {question.points != null && ' Баллы: ' + question.points}
                 </div>
@@ -565,11 +590,11 @@ function StudentTest({
                   (option, i) => (
                     <label
                       key={i}
-                      className="tw:flex tw:items-center tw:gap-[13px] tw:min-h-[46px] tw:px-[15px] tw:py-[10px] tw:bg-(--panel-bg) tw:rounded-[11px] tw:border tw:border-solid tw:border-(--line) tw:cursor-pointer tw:has-disabled:cursor-default tw:hover:border-(--ink-accent) tw:has-checked:border-(--ink-accent) tw:dark:has-checked:border-(--contrast) tw:has-checked:bg-[color-mix(in_srgb,var(--contrast)_20%,var(--panel-bg))] tw:has-checked:font-semibold tw:has-focus-visible:outline-2 tw:has-focus-visible:outline-(--eyebrow)"
+                      className="tw:flex tw:items-center tw:gap-[13px] tw:min-h-[44px] tw:text-[14px] tw:px-[15px] tw:py-[10px] tw:bg-(--panel-bg) tw:rounded-[11px] tw:border tw:border-solid tw:border-(--line) tw:cursor-pointer tw:has-disabled:cursor-default tw:hover:border-(--ink-accent) tw:has-checked:border-(--ink-accent) tw:dark:has-checked:border-(--contrast) tw:has-checked:bg-[color-mix(in_srgb,var(--contrast)_25%,var(--panel-bg))] tw:dark:has-checked:bg-[color-mix(in_srgb,var(--contrast)_16%,var(--panel-bg))] tw:has-checked:font-semibold tw:has-focus-visible:outline-2 tw:has-focus-visible:outline-(--eyebrow)"
                     >
                       <input
                         type="radio"
-                        name={'lesson-test-' + lessonId + '-' + index}
+                        name={'lesson-test-' + practiceId + '-' + index}
                         value={i}
                         disabled={locked}
                         checked={String(answer) === String(i)}
@@ -582,19 +607,20 @@ function StudentTest({
                 )}
               </div>
             ) : (
-              <label className="tw:block tw:text-[14px] tw:font-semibold">
+              <label className="tw:block tw:text-[12px] tw:font-semibold">
                 Ваш ответ
-                <span className="tw:relative tw:mt-[9px] tw:block">
+                <span className="tw:relative tw:mt-[12px] tw:block">
                   <textarea
                     aria-label={'Ответ на вопрос ' + (index + 1)}
                     value={answer}
                     disabled={locked}
                     onChange={(event) => update(event.target.value)}
+                    maxLength={20000}
                     placeholder="Введите развёрнутый ответ"
-                    className="tw:block tw:w-full tw:min-h-[128px] tw:resize-y tw:rounded-[12px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:text-(--heading) tw:p-[14px_16px_34px] tw:text-[16px] tw:font-normal tw:leading-[1.55] tw:focus:outline-2 tw:focus:outline-(--eyebrow) tw:placeholder:text-(--muted)"
+                    className="tw:block tw:w-full tw:min-h-[122px] tw:resize-y tw:rounded-[12px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:text-(--heading) tw:p-[14px_16px_34px] tw:text-[15px] tw:font-normal tw:leading-[1.55] tw:focus:outline-2 tw:focus:outline-(--eyebrow) tw:placeholder:text-(--muted)"
                   />
                   <span className="tw:absolute tw:bottom-[10px] tw:right-[19px] tw:text-[12px] tw:font-normal tw:text-(--muted) tw:pointer-events-none">
-                    Символов: {String(answer).length}
+                    {String(answer).length} / 20 000
                   </span>
                 </span>
               </label>
@@ -603,7 +629,7 @@ function StudentTest({
         );
       })}
       {!result && (
-        <p className="tw:m-0 tw:text-[14px] tw:text-(--muted)">
+        <p className="tw:m-0 tw:text-[12px] tw:text-(--muted)">
           {canSubmit
             ? 'Проверьте ответы перед отправкой.'
             : 'Чтобы отправить тест, ответьте на все вопросы.'}
@@ -618,9 +644,12 @@ export function LessonPracticeAgent(props: LessonAssessmentProps) {
   return (
     <>
       <StudentPractice {...props} />
-      {props.courseId && props.lessonId && (
+      {props.courseId && (props.unitId || props.lessonId) && (
         <AttemptHistory
           courseId={props.courseId}
+          courseVersionId={props.courseVersionId}
+          unitType={props.unitType}
+          unitId={props.unitId}
           lessonId={props.lessonId}
           kind="practice"
         />
@@ -630,13 +659,35 @@ export function LessonPracticeAgent(props: LessonAssessmentProps) {
 }
 function StudentPractice({
   courseId,
+  courseVersionId = '',
+  unitType = 'LESSON',
+  unitId,
   moduleId,
   lessonId,
   onChecked,
   onBackToTheory,
 }: LessonAssessmentProps) {
-  const { state, setField, key, start, finish, isLoading, isChecking, error } =
-    useAssessmentState('practice', moduleId, lessonId);
+  const targetId = unitId ?? lessonId ?? '';
+  const context = {
+    unitType,
+    unitId: targetId,
+    courseId: courseId ?? '',
+    courseVersionId,
+    assignmentType: 'PRACTICE' as const,
+  };
+  const {
+    state,
+    setField,
+    applyAttempt,
+    recover,
+    isRecovering,
+    key,
+    start,
+    finish,
+    isLoading,
+    isChecking,
+    error,
+  } = useAssessmentState('practice', moduleId, lessonId, unitType, targetId);
   const { assignment, solution, entryMode, practiceId, result } = state;
   type StoredSolution = {
     data: Blob;
@@ -665,22 +716,13 @@ function StudentPractice({
   const [fileError, setFileError] = useState('');
 
   const startPractice = async () => {
-    if (!moduleId || !lessonId || !filesReady || !start('generate')) return;
+    if (!targetId || !filesReady || !start('generate')) return;
 
     try {
-      const response = await generateLessonPractice(lessonId);
-      setField('assignment', response.practice as PracticeAssignment);
-      setField('practiceId', response.practiceId);
-      setField('result', null);
-      setField('solution', '');
-      setField('solutionExtension', undefined);
-      setEntryMode(null);
-      setFile(null);
+      const response = await startAssessmentAttempt(context);
+      if (result || response.practiceId !== practiceId) setFile(null);
+      applyAttempt(response);
       setFileError('');
-      if (!response.practiceId) {
-        setField('assignment', null);
-        setError('Не удалось подготовить задание. Попробуйте ещё раз.');
-      }
     } catch (error) {
       setError(
         getErrorMessage(error, 'Не удалось подготовить практическое задание.'),
@@ -776,29 +818,53 @@ function StudentPractice({
 
   const submitPractice = async () => {
     if (!file || !practiceId || fileError || result || !start('check')) return;
+    let submissionRequested = false;
     try {
-      if (!lessonId) throw new Error('Урок не указан.');
-      await getLessonById(lessonId, true);
-      const response = await checkLessonPractice(practiceId, lessonId, file);
+      if (unitType === 'LESSON') await getLessonById(targetId, true);
+      submissionRequested = true;
+      const response = await submitAssessmentPractice(
+        practiceId,
+        context,
+        file,
+      );
       setField('result', response);
     } catch (error) {
-      setError(
-        getErrorMessage(error, 'Не удалось проверить практическое задание.'),
-      );
+      if (!submissionRequested) {
+        setError(getErrorMessage(error, 'Не удалось отправить работу.'));
+        return;
+      }
+      try {
+        const refreshed = await refreshAssessmentAfterSubmission(
+          practiceId,
+          courseId ?? '',
+        );
+        if (refreshed) setField('result', refreshed);
+        else
+          setError(
+            getErrorMessage(
+              error,
+              'Не удалось подтвердить отправку. Историю попыток обновите перед повторной отправкой.',
+            ),
+          );
+      } catch {
+        setError(
+          'Исход отправки неизвестен. Обновите историю попыток перед повторной отправкой.',
+        );
+      }
     } finally {
       finish();
     }
   };
 
-  if (!assignment) {
+  if (!assignment || !practiceId) {
     return (
-      <section className="lesson-agent-panel lesson-agent-start tw:grid tw:gap-[18px] tw:min-h-[260px] tw:p-[clamp(18px,_2.5vw,_28px)] tw:rounded-[18px] tw:[align-content:start] tw:[justify-items:start] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.18)] tw:[background:rgba(255,_255,_255,_0.18)] tw:[&_.btn]:rounded-[999px] tw:[&_.btn]:p-[11px_18px] tw:[&_.btn]:min-w-[170px] tw:[&_.btn]:flex-[0_0_auto] tw:[&_.btn]:whitespace-normal tw:[&_.btn]:w-[auto] tw:[&_.btn]:h-[auto] tw:[&_.btn]:min-h-[44px]">
+      <section className="lesson-agent-panel lesson-agent-start tw:grid tw:gap-[18px] tw:justify-items-start tw:p-[clamp(18px,2.5vw,28px)] tw:rounded-[18px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:text-(--heading)">
         <div className="lesson-agent-head tw:grid tw:gap-[6px] tw:max-w-[680px]">
           <h2 className="tw:text-[clamp(1.42rem,_2.4vw,_2rem)] tw:leading-[1.28] tw:tracking-[-0.016em] tw:[font-family:'Inter',_sans-serif]">
             Практика
           </h2>
           <span className="tw:text-(--muted) tw:text-[0.86rem]">
-            При открытии начнётся новая попытка или продолжится текущая.
+            Нажмите кнопку, чтобы продолжить текущую попытку или начать новую.
           </span>
         </div>
         {error && (
@@ -811,7 +877,7 @@ function StudentPractice({
             type="button"
             className={assessmentButton}
             onClick={startPractice}
-            disabled={isLoading || !filesReady || !moduleId || !lessonId}
+            disabled={isLoading || !filesReady || !targetId}
           >
             {isLoading ? 'Готовим задание...' : 'Получить задание'}
           </button>
@@ -841,18 +907,29 @@ function StudentPractice({
             : 'Введите решение'
           : file
             ? 'Файл прикреплён'
-            : 'Прикрепите файл'
+            : filesReady
+              ? 'Прикрепите файл'
+              : 'Восстанавливаем файл…'
       }
-      minutes={assignment.estimated_time_minutes}
-      maxAttempts={assignment.maxAttempts}
-      dueAt={assignment.dueAt}
+      rules={assignment}
       ready={Boolean(file && practiceId && !fileError)}
       busy={isChecking || isLoading || !filesReady}
       error={fileError || error || evaluationError}
       result={result}
+      onRecover={
+        courseId && practiceId && (error || isRecovering)
+          ? () => void recover(courseId)
+          : undefined
+      }
       onSubmit={submitPractice}
       submitLabel={
-        isChecking ? 'Отправляем…' : result ? 'Отправлено' : 'Отправить работу'
+        isRecovering
+          ? 'Уточняем статус…'
+          : isChecking
+            ? 'Отправляем…'
+            : result
+              ? 'Отправлено'
+              : 'Отправить работу'
       }
       onRetry={startPractice}
       retryLabel={isLoading ? 'Готовим задание...' : 'Получить новое задание'}
@@ -863,16 +940,20 @@ function StudentPractice({
           className={
             'tw:grid tw:gap-[20px] tw:grid-cols-[minmax(0,1fr)] ' +
             (assignment.description && criteria.length
-              ? 'tw:@min-[760px]:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]'
+              ? 'tw:@min-[760px]:min-h-[302px] tw:@min-[760px]:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]'
               : '')
           }
         >
           {assignment.description && (
             <article className={card}>
-              <h3 className="tw:m-[0_0_14px] tw:text-[19px]">
+              <h3 className="tw:m-[0_0_12px] tw:text-[18px]">
                 Что нужно сделать
               </h3>
-              <div className={'lesson-agent-description ' + markdown}>
+              <div
+                className={
+                  'lesson-agent-description tw:text-[14px] ' + markdown
+                }
+              >
                 <ReactMarkdown remarkPlugins={[remarkGfm]}>
                   {normalizeAssignmentText(assignment.description)}
                 </ReactMarkdown>
@@ -885,7 +966,7 @@ function StudentPractice({
                 <Glyph name="list" />
                 Критерии оценки
               </h3>
-              <ul className="tw:m-0 tw:p-0 tw:grid tw:gap-[15px] tw:list-none tw:text-[15px]">
+              <ul className="tw:m-0 tw:p-0 tw:grid tw:gap-[15px] tw:list-none tw:text-[13px]">
                 {criteria.map((item, i) => (
                   <li className="tw:flex tw:items-start tw:gap-[10px]" key={i}>
                     <span className="tw:mt-[3px] tw:flex">
@@ -903,16 +984,18 @@ function StudentPractice({
           )}
         </div>
       )}
-      <section className={card}>
+      <section className={card + ' tw:py-[13px]!'}>
         <div className="tw:flex tw:items-center tw:justify-between tw:gap-[12px] tw:flex-wrap">
-          <h3 className="tw:m-0 tw:text-[19px]">Ваше решение</h3>
-          {textExtension && (
+          <h3 className="tw:m-0 tw:text-[17px]">Ваше решение</h3>
+          {textExtension && !result && (
             <div className="tw:flex tw:flex-wrap tw:gap-[6px] tw:[&_button[aria-pressed=true]]:bg-(--surface) tw:[&_button[aria-pressed=true]]:border-(--ink-accent)">
               {(['text', 'file'] as const).map((mode) => (
                 <button
                   key={mode}
                   type="button"
-                  className={secondary}
+                  className={
+                    secondary + ' tw:py-[6px] tw:px-[12px] tw:text-[12px]'
+                  }
                   disabled={locked}
                   aria-pressed={mode === 'text' ? textMode : !textMode}
                   onClick={() => {
@@ -929,7 +1012,7 @@ function StudentPractice({
         {assignment.submission_instructions && (
           <div
             className={
-              markdown + ' tw:text-[14px] tw:text-(--muted) tw:mt-[10px]'
+              markdown + ' tw:text-[12px] tw:text-(--muted) tw:mt-[5px]'
             }
           >
             <ReactMarkdown remarkPlugins={[remarkGfm]}>
@@ -937,7 +1020,7 @@ function StudentPractice({
             </ReactMarkdown>
           </div>
         )}
-        <div className="tw:mt-[16px]">
+        <div className="tw:mt-[12px]">
           {textMode ? (
             <>
               {textExtensions.length > 1 && (
@@ -969,43 +1052,59 @@ function StudentPractice({
             </>
           ) : (
             <>
-              <label
-                className="tw:flex tw:flex-wrap tw:items-center tw:gap-[14px] tw:rounded-[12px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:p-[15px] tw:cursor-pointer tw:has-disabled:cursor-default tw:hover:border-(--ink-accent) tw:focus-within:outline-2 tw:focus-within:outline-(--eyebrow)"
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  e.dataTransfer.dropEffect = locked ? 'none' : 'copy';
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (!locked) pickFile(e.dataTransfer.files);
-                }}
-              >
-                <Glyph name="upload" />
-                <span className="tw:flex-1 tw:min-w-[140px]">
-                  <strong className="tw:block tw:text-[15px]">
-                    Перетащите файл сюда
-                  </strong>
-                </span>
-                <span className={secondary}>
-                  {file ? 'Заменить файл' : 'Выбрать файл'}
-                </span>
-                <input
-                  type="file"
-                  className="tw:sr-only"
-                  aria-label="Файл решения"
-                  accept={accept}
-                  disabled={locked}
-                  onChange={(e) => {
-                    if (e.target.files) pickFile(e.target.files);
-                    e.target.value = '';
+              {!result && (
+                <label
+                  className="tw:flex tw:flex-wrap tw:items-center tw:gap-[14px] tw:rounded-[12px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:min-h-[68px] tw:p-[10px_16px] tw:cursor-pointer tw:has-disabled:cursor-default tw:hover:border-(--ink-accent) tw:focus-within:outline-2 tw:focus-within:outline-(--eyebrow)"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = locked ? 'none' : 'copy';
                   }}
-                />
-              </label>
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (!locked) pickFile(e.dataTransfer.files);
+                  }}
+                >
+                  <Glyph name="upload" />
+                  <span className="tw:flex-1 tw:min-w-[140px]">
+                    <strong className="tw:block tw:text-[14px]">
+                      Перетащите файл сюда
+                    </strong>
+                    <span className="tw:text-[12px] tw:text-(--muted)">
+                      {accept
+                        ? 'Форматы: ' + accept.split(',').join(', ')
+                        : 'Один файл с решением'}
+                    </span>
+                  </span>
+                  <span className={secondary}>
+                    {file ? 'Заменить файл' : 'Выбрать файл'}
+                  </span>
+                  <input
+                    type="file"
+                    className="tw:sr-only"
+                    aria-label="Файл решения"
+                    accept={accept}
+                    disabled={locked}
+                    onChange={(e) => {
+                      if (e.target.files) pickFile(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              )}
+              {filesReady && !file && entryMode === 'file' && (
+                <p role="status">
+                  {result
+                    ? 'Локальная копия файла недоступна.'
+                    : 'Прикрепите файл с решением.'}
+                </p>
+              )}
               {file && (
-                <div className="tw:mt-[12px] tw:flex tw:items-center tw:gap-[12px] tw:rounded-[10px] tw:p-[10px_16px] tw:bg-[#deefdf] tw:dark:bg-[#293f32] tw:text-[#205634] tw:dark:text-[#9ae1af]">
+                <div className="tw:mt-[12px] tw:flex tw:items-center tw:gap-[12px] tw:rounded-[10px] tw:min-h-[54px] tw:p-[8px_16px] tw:bg-emerald-700/10 tw:dark:bg-emerald-300/10 tw:text-emerald-800 tw:dark:text-emerald-200">
                   <Glyph name="file" />
-                  <span className="tw:min-w-0 tw:flex-1 tw:text-(--heading) tw:text-[14px]">
-                    <strong className="tw:block">{file.name}</strong>
+                  <span className="tw:min-w-0 tw:flex-1 tw:text-(--heading) tw:text-[11px]">
+                    <strong className="tw:block tw:text-[13px]">
+                      {file.name}
+                    </strong>
                     {Math.ceil(file.size / 1024)} КБ · Файл прикреплён
                   </span>
                   <Glyph name="check" />

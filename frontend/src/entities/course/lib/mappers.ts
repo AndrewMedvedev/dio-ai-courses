@@ -19,6 +19,18 @@ import {
   sanitizeContentBlock,
 } from './content-blocks';
 
+function normalizeAssignmentTypes(
+  value: unknown,
+): ('TEST' | 'PRACTICE')[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.flatMap((item) => {
+    const normalized = toText(item).toUpperCase();
+    return normalized === 'TEST' || normalized === 'PRACTICE'
+      ? [normalized]
+      : [];
+  });
+}
+
 function apiFields(data: RawApiRecord): RawApiRecord {
   return {
     ...data,
@@ -197,6 +209,9 @@ export function mapCourseFromApi(data: RawApiRecord): LearningCourse {
       const module = normalizeModuleRef(rawModule);
       return {
         id: toText(module.id),
+        assignmentTypes: normalizeAssignmentTypes(
+          module.assignmentTypes ?? module.assignment_types,
+        ),
         rank: module.rank,
         title: toText(module.title || 'Модуль без названия'),
         description: toText(module.description || ''),
@@ -221,6 +236,9 @@ export function mapCourseFromApi(data: RawApiRecord): LearningCourse {
             );
             return {
               id: toText(lesson.id),
+              assignmentTypes: normalizeAssignmentTypes(
+                lesson.assignmentTypes ?? lesson.assignment_types,
+              ),
               rank: lesson.rank,
               title: toText(lesson.title || 'Урок без названия'),
               duration: Number.isFinite(lesson.estimated_time_minutes)
@@ -252,6 +270,9 @@ export function mapCourseFromApi(data: RawApiRecord): LearningCourse {
   return {
     ...data,
     id: toText(data.id),
+    assignmentTypes: normalizeAssignmentTypes(
+      data.assignmentTypes ?? data.assignment_types,
+    ),
     rank: data.rank,
     title: toText(data.title || ''),
     category: toText(data.category || ''),
@@ -353,6 +374,9 @@ export function courseBasicToLearningCourse(
       const module = normalizeModuleRef(rawModule);
       return {
         id: toText(module.id),
+        assignmentTypes: normalizeAssignmentTypes(
+          module.assignmentTypes ?? module.assignment_types,
+        ),
         rank: module.rank,
         title: toText(module.title || 'Модуль без названия'),
         description: toText(module.description || ''),
@@ -378,6 +402,15 @@ export function courseBasicToLearningCourse(
 
   return {
     ...data,
+    id: toText(data.id),
+    courseId: toText(data.courseId ?? data.course_id ?? data.id),
+    versionId: toText(data.versionId ?? data.id),
+    assignmentTypes: normalizeAssignmentTypes(
+      data.assignmentTypes ?? data.assignment_types,
+    ),
+    assignmentSettings: asRecord(
+      data.assignmentSettings ?? data.assignment_settings,
+    ),
     category: data.category || '',
     duration: data.duration || 'По индивидуальному темпу',
     level: data.difficulty ? formatCourseLevel(data.difficulty) : 'Не указан',
@@ -427,6 +460,11 @@ export function moduleBasicToLearningBlock(
   return {
     ...currentBlock,
     id: getModuleId(data, toText(currentBlock.id)),
+    assignmentTypes: normalizeAssignmentTypes(
+      data.assignmentTypes ??
+        data.assignment_types ??
+        currentBlock.assignmentTypes,
+    ),
     rank: data.rank,
     title: toText(data.title || 'Модуль без названия'),
     description: toText(data.description || ''),
@@ -465,10 +503,11 @@ export function lessonBasicToLearningLesson(
     data.learning_objectives || data.learningObjectives || [];
   return {
     ...currentLesson,
-    assignmentTypes:
+    assignmentTypes: normalizeAssignmentTypes(
       data.assignmentTypes ??
-      data.assignment_types ??
-      currentLesson.assignmentTypes,
+        data.assignment_types ??
+        currentLesson.assignmentTypes,
+    ),
     id: toText(data.id),
     rank: data.rank,
     title: toText(data.title || 'Урок без названия'),

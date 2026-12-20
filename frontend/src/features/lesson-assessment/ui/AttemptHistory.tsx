@@ -1,3 +1,5 @@
+import { AttemptResult } from './AttemptResult';
+import type { AssessmentResult } from '../model/types';
 import { secondaryActionClass } from '@/shared/ui/form-controls';
 import { useEffect, useState } from 'react';
 import {
@@ -7,7 +9,8 @@ import {
   type RawApiRecord,
 } from '@/shared/api';
 import { toText } from '@/shared/lib/text';
-import { getEvaluation } from '../api/assessment-api';
+import { getEvaluation, listAssessmentAttempts } from '../api/assessment-api';
+import type { AssessmentUnitType } from '../api/assessment-api';
 
 const labels: Record<string, string> = {
   in_progress: 'В работе',
@@ -21,10 +24,16 @@ const labels: Record<string, string> = {
 export function AttemptHistory({
   courseId,
   lessonId,
+  unitType = 'LESSON',
+  unitId,
+  courseVersionId = '',
   kind,
 }: {
   courseId: string;
-  lessonId: string;
+  lessonId?: string;
+  unitType?: AssessmentUnitType;
+  unitId?: string;
+  courseVersionId?: string;
   kind: 'test' | 'practice';
 }) {
   const [open, setOpen] = useState(false);
@@ -34,30 +43,41 @@ export function AttemptHistory({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [selected, select] = useState('');
-  const [detail, setDetail] = useState('');
+  const [detail, setDetail] = useState<string | AssessmentResult>('');
+  const [revision, refresh] = useState(0);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     const signal = controller.signal;
     setBusy(true);
     setError('');
+    setMore(false);
     setItems([]);
     select('');
-    void requestJson(
-      '/attempts/my/unit/' +
-        encodeURIComponent(lessonId) +
-        '/unit-type/lesson/type/' +
-        kind +
-        '?page=' +
-        page +
-        '&size=10',
-      { signal, cache: 'no-store' },
+    const targetId = unitId ?? lessonId ?? '';
+    if (!targetId) {
+      setError('Не выбрана образовательная единица.');
+      setBusy(false);
+      return () => controller.abort();
+    }
+    void listAssessmentAttempts(
+      {
+        unitType,
+        unitId: targetId,
+        courseId,
+        courseVersionId,
+        assignmentType: kind === 'test' ? 'TEST' : 'PRACTICE',
+      },
+      page,
+      10,
+      signal,
     )
       .then((data) => {
         if (signal.aborted) return;
         setItems(asRecords(data.items));
         setMore(
           Boolean(
+            asRecord(data.meta).hasNext ??
             asRecord(data.meta).has_next ??
             data.hasNext ??
             Number(data.pages) > page,
@@ -71,7 +91,17 @@ export function AttemptHistory({
         if (!signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [open, lessonId, kind, page]);
+  }, [
+    open,
+    lessonId,
+    unitType,
+    unitId,
+    courseId,
+    courseVersionId,
+    kind,
+    page,
+    revision,
+  ]);
   useEffect(() => {
     if (!open || !selected) return;
     const controller = new AbortController();
@@ -85,7 +115,7 @@ export function AttemptHistory({
           encodeURIComponent(courseId),
         { signal, cache: 'no-store' },
       );
-      const status = toText(attempt.status);
+      const status = toText(attempt.status).toLowerCase();
       const grade =
         status === 'submitted'
           ? await getEvaluation(courseId, selected, signal)
@@ -97,16 +127,10 @@ export function AttemptHistory({
             new Date(toText(attempt.expiresAt)).toLocaleString('ru-RU')
           : '';
       setDetail(
-        [
-          !grade && status === 'submitted'
-            ? 'Ожидает проверки'
-            : (labels[grade?.result ?? status] ?? status),
-          expires,
-          grade?.score != null ? 'Баллы — ' + grade.score : '',
-          grade?.ai_feedback,
-        ]
-          .filter(Boolean)
-          .join('\n'),
+        grade ??
+          (status === 'submitted'
+            ? { status: 'pending' }
+            : [labels[status] ?? status, expires].filter(Boolean).join('\n')),
       );
     }
     void load().catch(() => {
@@ -116,12 +140,31 @@ export function AttemptHistory({
   }, [selected, courseId, open]);
   return (
     <details
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-      className="tw:mt-[16px] tw:text-(--heading) tw:text-[15px] tw:rounded-[16px] tw:bg-(--panel-bg) tw:p-[18px]"
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open);
+        if (!e.currentTarget.open) {
+          select('');
+          setPage(1);
+        }
+      }}
+      className="tw:mt-[16px] tw:wrap-anywhere tw:border tw:border-solid tw:border-(--line) tw:text-(--heading) tw:text-[15px] tw:rounded-[16px] tw:bg-(--panel-bg) tw:p-[18px]"
     >
       <summary className="tw:cursor-pointer tw:font-semibold">
         История попыток
       </summary>
+      {open && (
+        <div className="tw:mt-[12px] tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-[10px] tw:text-(--muted)">
+          <span>Страница {page}</span>
+          <button
+            type="button"
+            disabled={busy}
+            className={secondaryActionClass}
+            onClick={() => refresh((value) => value + 1)}
+          >
+            Обновить историю
+          </button>
+        </div>
+      )}
       {busy ? (
         <p role="status">Загружаем…</p>
       ) : error ? (
@@ -130,7 +173,8 @@ export function AttemptHistory({
         <p>Попыток пока нет.</p>
       ) : (
         items.map((item) => {
-          const id = toText(item.id);
+          const id = toText(item.id ?? item.attemptId);
+          const status = toText(item.status).toLowerCase();
           return (
             <div
               key={id}
@@ -140,29 +184,39 @@ export function AttemptHistory({
                 className="tw:cursor-pointer tw:p-0 tw:border-0 tw:bg-transparent tw:text-(--heading) tw:flex tw:flex-wrap tw:w-full tw:text-left tw:justify-between tw:gap-[12px]"
                 type="button"
                 aria-expanded={selected === id}
-                onClick={() => select(id === selected ? '' : id)}
+                disabled={!id}
+                onClick={() => {
+                  setDetail('Загружаем результат…');
+                  select(id === selected ? '' : id);
+                }}
               >
                 <span>
-                  № {toText(item.attempt)} · {toText(item.title)}
+                  <strong>
+                    Попытка {toText(item.attempt ?? item.attemptNumber)}
+                  </strong>
+                  {item.title ? ' · ' + toText(item.title) : ''}
                 </span>
                 <span>
-                  {labels[toText(item.status)] ?? toText(item.status)} ·{' '}
+                  {labels[status] ?? status} ·{' '}
                   {selected === id ? 'Скрыть' : 'Подробнее'}
                 </span>
               </button>
-              {selected === id && (
-                <p
-                  role="status"
-                  className="tw:whitespace-pre-wrap tw:wrap-anywhere"
-                >
-                  {detail}
-                </p>
+              {id && selected === id && (
+                <div className="tw:mt-[12px]">
+                  {typeof detail === 'string' ? (
+                    <p role="status" className="tw:whitespace-pre-wrap">
+                      {detail}
+                    </p>
+                  ) : (
+                    <AttemptResult result={detail} />
+                  )}
+                </div>
               )}
             </div>
           );
         })
       )}
-      {!busy && !error && (
+      {!busy && (page > 1 || more) && (
         <div className="tw:flex tw:gap-[10px]">
           {page > 1 && (
             <button

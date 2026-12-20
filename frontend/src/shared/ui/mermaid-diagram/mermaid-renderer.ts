@@ -263,7 +263,7 @@ const splitStuckFlowchartStatements = (source: unknown) =>
     // A[Текст]end / A["Текст"]"end -> A[Текст]\nend
     .replace(/([\])])\s*["']?\s*(?=end\b)/gi, '$1\n')
     // endA[Текст] -> end\nA[Текст]
-    .replace(/\bend(?=[A-Za-z_][\w-]*\s*[[({])/gi, 'end\n')
+    .replace(/\bend(?=[A-Za-z][\w-]*\s*[[({])/gi, 'end\n')
     // subgraph Id[Название] -> subgraph Id [Название]
     .replace(/((?:^|\n)\s*subgraph\s+[A-Za-z_][\w-]*)(?=\s*\[)/g, '$1 ')
     // subgraph "Название"direction TB / subgraph "Название"node[Текст]
@@ -472,12 +472,66 @@ function escapeNoteSemicolons(source: string) {
   );
 }
 
+// Generated lessons may put a sequence diagram after a C4 view in one block.
+export function splitMermaidCharts(chart: unknown) {
+  const source = normalizeMermaidSource(chart);
+  return /^C4\w+\b/.test(source)
+    ? source.split(/\n(?=sequenceDiagram[ \t]*\n)/)
+    : [source];
+}
+
+function repairGeneratedSyntax(source: string) {
+  if (FLOWCHART_PATTERN.test(source)) {
+    return source
+      .replace(/\bend_(\w+)/g, 'node_end_$1')
+      .replace(/\{[ \t]+"/g, '{"')
+      .replace(/"[ \t]+\}/g, '"}')
+      .replace(
+        /^Note right of (\w+)\n([^\n]+)\nEnd note$/gim,
+        'Note over $1: $2',
+      )
+      .replace(
+        /^Note over (\w+):[ \t]*(.+)$/gim,
+        (_, node: string, label: string) =>
+          `${node} -.- note_${node}["${label.replace(/"/g, '#quot;')}"]`,
+      );
+  }
+  if (/^stateDiagram(?:-v2)?\b/.test(source)) {
+    return source.replace(/^state (\w+) as (".*")$/gm, 'state $2 as $1');
+  }
+  if (!/^sequenceDiagram\b/.test(source)) return source;
+  const participant = source.match(/^participant\s+(\w+)/m)?.[1];
+  const closed = new Set<string>();
+  return escapeNoteSemicolons(source)
+    .replace(
+      /^== (.+) ==$/gm,
+      participant ? `Note over ${participant}: $1` : '$&',
+    )
+    .replace(
+      /^([^:\n]*>>[^:\n]*:)(.*)$/gm,
+      (_, prefix: string, text: string) =>
+        prefix +
+        text.replace(/#(?:\d+|[a-zA-Z]+);|;(?=[ \t]+\S)/g, (token) =>
+          token === ';' ? '#59;' : token,
+        ),
+    )
+    .replace(
+      /^(activate|deactivate) (\w+)$/gm,
+      (line, command: string, name: string) => {
+        if (command === 'activate') closed.delete(name);
+        else if (closed.has(name)) return '';
+        else closed.add(name);
+        return line;
+      },
+    );
+}
+
 export const createRenderCandidates = (source: unknown): string[] => {
   const normalized = normalizeMermaidSource(source);
   const repaired = repairCommonErrors(normalized);
   const candidates: string[] = [];
 
-  if (repaired) candidates.push(repaired);
+  if (repaired) candidates.push(repaired, repairGeneratedSyntax(repaired));
   if (/^sequenceDiagram\b/i.test(repaired)) {
     candidates.push(escapeNoteSemicolons(repaired));
   }
@@ -491,6 +545,11 @@ export const createRenderCandidates = (source: unknown): string[] => {
 export const validateMermaidSource = async (
   chart: unknown,
 ): Promise<string> => {
+  const charts = splitMermaidCharts(chart);
+  if (charts.length > 1) {
+    const validated = await Promise.all(charts.map(validateMermaidSource));
+    return validated.join('\n\n');
+  }
   const candidates = createRenderCandidates(chart);
   if (!candidates.length) throw new Error('Код Mermaid пустой.');
   const mermaid = await getMermaid();

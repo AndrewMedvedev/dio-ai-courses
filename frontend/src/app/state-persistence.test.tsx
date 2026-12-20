@@ -1,5 +1,10 @@
 import { lessonLocks, lessonPolicy } from '@/entities/course';
-import { ReviewQueue, AssignmentEditor } from '@/features/lesson-assessment';
+import {
+  AssessmentBank,
+  usePassedAssessments,
+  ReviewQueue,
+  AssignmentEditor,
+} from '@/features/lesson-assessment';
 import { getLessonProgressStatus } from '@/entities/progress';
 /// <reference types="node" />
 import assert from 'node:assert/strict';
@@ -127,6 +132,7 @@ let responder: (
   url: string,
   options?: RequestInit,
 ) => Response | Promise<Response>;
+let mockPassedEvaluation = true;
 globalThis.fetch = (input, options) => {
   const url =
     typeof input === 'string'
@@ -139,7 +145,7 @@ globalThis.fetch = (input, options) => {
     return Promise.resolve(
       Response.json({ items: [{ id: url.split('/').pop() }] }),
     );
-  if (url.includes('/evaluations/my/attempt/'))
+  if (mockPassedEvaluation && url.includes('/evaluations/my/attempt/'))
     return Promise.resolve(
       Response.json({
         items: [
@@ -155,6 +161,7 @@ globalThis.fetch = (input, options) => {
   return Promise.resolve(responder(url, options));
 };
 beforeEach(() => {
+  mockPassedEvaluation = true;
   calls = [];
   uploadedFile = undefined;
   attachmentsApi.uploadAttachment = async (file, owner, id, options) => {
@@ -185,7 +192,7 @@ beforeEach(() => {
     if (url.endsWith('/submit')) return new Response(null, { status: 202 });
     if (url.endsWith('/assignment-type/practice'))
       return Response.json({
-        attemptId: 'practice-mock',
+        attemptId: 'practice-mock-' + calls.length,
         version: {
           title: 'Mock practice',
           content: { type: 'practice', allowedExtensions: ['.py'] },
@@ -941,6 +948,143 @@ void test('legacy layout drops the profile tab and retains catalog and lesson pr
   }
 });
 
+void test('tree restores only passed attempts for the pinned course version', async () => {
+  mockPassedEvaluation = false;
+  responder = (url) => {
+    if (url.includes('/attempts/my/'))
+      return Response.json({
+        items: [
+          { id: 'old', courseVersionId: 'previous', status: 'submitted' },
+          {
+            id: url.includes('/type/test?') ? 'good' : 'bad',
+            courseVersionId: 'pinned',
+            status: 'submitted',
+          },
+        ],
+      });
+    return Response.json({
+      items: [
+        {
+          examinerType: 'teacher',
+          status: 'completed',
+          result: url.endsWith('/bad') ? 'failed' : 'passed',
+        },
+      ],
+    });
+  };
+  function Probe() {
+    const { isPassed } = usePassedAssessments(
+      {
+        id: 'course',
+        versionId: 'pinned',
+        assignmentTypes: ['TEST', 'PRACTICE'],
+        title: 'Course',
+        category: '',
+        description: '',
+        duration: '',
+        level: '',
+        difficulty: '',
+        format: '',
+        tags: [],
+        learningObjectives: [],
+        learning_objectives: [],
+        blocks: [],
+        modules: [],
+      },
+      'student',
+      0,
+      { id: 'lesson', assignmentTypes: ['TEST', 'PRACTICE'] },
+    );
+    return (
+      <span
+        data-test-passed={isPassed('lesson', 'TEST')}
+        data-practice-passed={isPassed('lesson', 'PRACTICE')}
+      >
+        {String(isPassed('pinned', 'TEST'))}:
+        {String(isPassed('pinned', 'PRACTICE'))}
+      </span>
+    );
+  }
+  const page = await render(<Probe />);
+  try {
+    await act(tick);
+    const lesson = page.root.findByType('span');
+    assert.equal(lesson.props['data-test-passed'], true);
+    assert.equal(lesson.props['data-practice-passed'], false);
+    assert.ok(
+      calls.some((url) =>
+        url.includes('/unit/lesson/unit-type/lesson/type/test?'),
+      ),
+    );
+    assert.deepEqual(page.root.findByType('span').children, [
+      'true',
+      ':',
+      'false',
+    ]);
+    assert.equal(
+      calls.some((url) => url.endsWith('/old')),
+      false,
+    );
+  } finally {
+    await unmount(page);
+  }
+});
+
+void test('tree marks passed assignments by unit and type without marking neighbouring items', async () => {
+  const page = await render(
+    <CourseNavigationTree
+      lessonTabScope="student"
+      selectedCourse={{
+        title: 'Course',
+        versionId: 'v',
+        assignmentTypes: ['TEST', 'PRACTICE'],
+        blocks: [
+          {
+            id: 'm',
+            assignmentTypes: ['TEST', 'PRACTICE'],
+            lessons: [{ id: 'l', assignmentTypes: ['TEST', 'PRACTICE'] }],
+            practice: [],
+          },
+        ],
+      }}
+      selectedBlock={{ id: 'm' }}
+      selectedLessonId="l"
+      completedLessons={{}}
+      completedPractices={{}}
+      openBlock={() => {}}
+      openLesson={() => {}}
+      openPractice={() => {}}
+      onOpenAssessment={() => {}}
+      isAssessmentPassed={(unit, type) =>
+        type === (unit === 'm' ? 'PRACTICE' : 'TEST')
+      }
+    />,
+  );
+  try {
+    const marked = page.root.findAllByProps({ 'aria-description': 'Зачтено' });
+    assert.equal(marked.length, 3);
+    for (const item of marked) {
+      assert.doesNotMatch(String(item.props.className), /progress-done/);
+      assert.match(
+        String(
+          item.findByProps({ 'data-progress-status': 'completed' }).props
+            .className,
+        ),
+        /progress-done/,
+      );
+      assert.ok(item.findByProps({ 'data-progress-status': 'completed' }));
+    }
+    assert.equal(
+      page.root.findByProps({ 'aria-label': 'Практика' }).props[
+        'aria-description'
+      ],
+      undefined,
+    );
+  } finally {
+    await unmount(page);
+  }
+});
+
 void test('training tree shares scoped lesson tabs and keeps other accounts separate', async () => {
   const lessonId = 'local-training-lesson';
   const tree = (scope: string) => (
@@ -948,7 +1092,13 @@ void test('training tree shares scoped lesson tabs and keeps other accounts sepa
       lessonTabScope={scope}
       selectedCourse={{
         title: 'Training',
-        blocks: [{ id: 'module', lessons: [{ id: lessonId }], practice: [] }],
+        blocks: [
+          {
+            id: 'module',
+            lessons: [{ id: lessonId, assignmentTypes: ['TEST', 'PRACTICE'] }],
+            practice: [],
+          },
+        ],
       }}
       selectedBlock={{ id: 'module' }}
       selectedLessonId={lessonId}
@@ -1125,7 +1275,11 @@ for (const [index, tab] of [
               { content_type: 'text', md_content: 'Lesson text' },
             ]);
       if (url.endsWith(`/lessons/${first}`))
-        return Response.json({ id: first, title: 'Saved completed lesson' });
+        return Response.json({
+          id: first,
+          title: 'Saved completed lesson',
+          assignmentTypes: ['TEST', 'PRACTICE'],
+        });
       assert.fail(`Unexpected request: ${url}`);
     };
     const view = (path: string) => (
@@ -1331,6 +1485,36 @@ void test('Quick Start resumes unfinished creator answers and clears its start m
 });
 
 const editorCourse = 'editor-course';
+
+void test('course publication keeps flowchart node references and subgraph terminators distinct', () => {
+  const source =
+    'flowchart TD\nsubgraph API\nend_user["Client"]\nend_user --> mode{ "Sync?" }\nend';
+  const candidates = createRenderCandidates(source);
+  assert.ok(
+    candidates.some((value) =>
+      value.includes(
+        'node_end_user["Client"]\nnode_end_user --> mode{"Sync?"}\nend',
+      ),
+    ),
+  );
+  assert.ok(
+    createRenderCandidates(
+      'stateDiagram-v2\nstate Ready as "Ready now"',
+    ).includes('stateDiagram-v2\nstate "Ready now" as Ready'),
+  );
+});
+
+void test('sequence retries preserve messages and reject an isolated unmatched deactivation', () => {
+  const source =
+    'sequenceDiagram\nparticipant A\nactivate A\nalt ok\nA->>B: BEGIN; SELECT\ndeactivate A\nelse error\nA->>B: failed\ndeactivate A\nend';
+  const [original, retry] = createRenderCandidates(source);
+  assert.equal(original, source);
+  assert.match(retry, /BEGIN#59; SELECT/);
+  assert.match(retry, /A->>B: failed/);
+  assert.equal(retry.match(/deactivate A/g)?.length, 1);
+  const invalid = 'sequenceDiagram\nparticipant A\ndeactivate A';
+  assert.deepEqual(createRenderCandidates(invalid), [invalid]);
+});
 
 void test('sequence notes retry with escaped semicolons without changing valid syntax', () => {
   const source = [
@@ -2080,7 +2264,10 @@ void test('deep lesson reload requests theory immediately and ignores changes to
     }
     if (url.endsWith(`/lessons/${lessonId}/theory`)) return Response.json([]);
     if (url.endsWith(`/lessons/${lessonId}`))
-      return Response.json({ id: lessonId });
+      return Response.json({
+        id: lessonId,
+        assignmentTypes: ['TEST', 'PRACTICE'],
+      });
     if (url.includes('/members?')) return Response.json({ items: [] });
     if (url.endsWith('/courses/my-courses')) {
       return Response.json({
@@ -2777,6 +2964,110 @@ void test('practice submits the selected source extension after restoring a draf
   await unmount(page);
 });
 
+for (const [unitType, route, unitId] of [
+  ['COURSE_VERSION', 'course_version', 'version-bank'],
+  ['MODULE', 'module', 'module-bank'],
+  ['LESSON', 'lesson', 'lesson-bank'],
+] as const) {
+  for (const [kind, Agent, label] of [
+    ['TEST', LessonTestAgent, 'Получить вопросы'],
+    ['PRACTICE', LessonPracticeAgent, 'Получить задание'],
+  ] as const) {
+    void test(`${unitType} ${kind}: opening history does not start an attempt`, async () => {
+      const fallback = responder;
+      const requests: string[] = [];
+      responder = (url, options) => {
+        requests.push(
+          `${options?.method ?? 'GET'} ${url.slice(url.indexOf('/attempts/'))}`,
+        );
+        if (url.includes('/attempts/my/')) return Response.json({ items: [] });
+        return fallback(url, options);
+      };
+      const page = await render(
+        <Agent
+          courseId="course-bank"
+          courseVersionId="version-bank"
+          unitId={unitId}
+          unitType={unitType}
+          lessonId={unitType === 'LESSON' ? unitId : undefined}
+        />,
+      );
+      try {
+        assert.equal(calls.length, 0);
+        await act(async () => {
+          (
+            page.root.findByType('details').props.onToggle as (
+              event: unknown,
+            ) => void
+          )({ currentTarget: { open: true } });
+          await tick();
+        });
+        assert.match(JSON.stringify(page.toJSON()), /Попыток пока нет/);
+        const history = `GET /attempts/my/unit/${unitId}/unit-type/${route}/type/${kind.toLowerCase()}?page=1&size=10`;
+        assert.deepEqual(requests, [history]);
+        await click(button(page, label));
+        assert.deepEqual(requests, [
+          history,
+          `POST /attempts/unit/${unitId}/unit-type/${route}/assignment-type/${kind.toLowerCase()}`,
+        ]);
+        assert.equal(button(page, label), undefined);
+      } finally {
+        await unmount(page);
+      }
+    });
+  }
+}
+
+void test('teacher bank loads current titles and opens actions only inside the assignment', async () => {
+  responder = (url) => {
+    if (url.includes('/versions?'))
+      return Response.json({
+        items: [2, 1].map((version) => ({
+          id: 'v' + version,
+          version,
+          title: 'API ' + version,
+          content: { type: 'test', testType: 'multiple_choice' },
+          rules: {},
+        })),
+      });
+    return Response.json({
+      items: [{ id: 'task', type: 'test', status: 'draft' }],
+    });
+  };
+  const page = await render(
+    <AssessmentBank
+      course={{
+        id: 'course-bank',
+        versionId: 'version-bank',
+        title: 'Course',
+        category: '',
+        description: '',
+        duration: '',
+        level: '',
+        difficulty: '',
+        format: '',
+        tags: [],
+        learningObjectives: [],
+        learning_objectives: [],
+        blocks: [],
+        modules: [],
+      }}
+    />,
+  );
+  try {
+    const row = page.root.findByType('tbody').findByType('tr');
+    assert.deepEqual(row.findByType('button').children, ['API 2']);
+    assert.equal(row.findAllByType('details').length, 0);
+    await click(row);
+    assert.ok(button(page, 'Опубликовать'));
+    assert.ok(button(page, 'Удалить'));
+    assert.equal(calls.length, 2);
+    assert.ok(calls[1].includes('/assignments/task/versions?'));
+  } finally {
+    await unmount(page);
+  }
+});
+
 void test('teacher creates and publishes a test without starting a student attempt', async () => {
   let sent: unknown;
   responder = (url, options) => {
@@ -2801,9 +3092,11 @@ void test('teacher creates and publishes a test without starting a student attem
       act(() => {
         (field.props.onChange as (e: unknown) => void)({ target: { value } });
       });
+    change(page.root.findAllByType('textarea')[0], 'HTTP');
+    await click(button(page, 'Далее'));
+    await click(button(page, 'Далее'));
     const fields = page.root.findAllByType('textarea');
-    change(fields[0], 'HTTP');
-    change(fields[2], 'Какой метод получает данные?');
+    change(fields[0], 'Какой метод получает данные?');
     change(page.root.findByProps({ 'aria-label': 'Вариант 1' }), 'GET');
     change(page.root.findByProps({ 'aria-label': 'Вариант 2' }), 'POST');
     await act(async () => {
@@ -2838,7 +3131,7 @@ void test('review queue is permission gated and grades a pinned attempt rather t
   usePermissionStore.getState().setPermissions([]);
   let sent: unknown;
   responder = (url, options) => {
-    if (url.includes('/attempts/courses/course?needs_review=true'))
+    if (url.includes('/attempts/courses/course?needsReview=true'))
       return Response.json({
         items: [
           {
@@ -2881,12 +3174,13 @@ void test('review queue is permission gated and grades a pinned attempt rather t
       await tick();
     });
     await act(async () => {
-      (page.root.findByType('details').props.onToggle as (e: unknown) => void)({
-        currentTarget: { open: true },
-      });
       await tick();
     });
-    await click(page.root.findAllByType('button')[0]);
+    await click(button(page, 'Открыть'));
+    await act(async () => {
+      await tick();
+    });
+    await click(button(page, '3. Задание и ответ'));
     assert.match(JSON.stringify(page.toJSON()), /POST/);
     assert.equal(page.root.findAllByType('form').length, 0);
     await act(async () => {
@@ -2899,8 +3193,22 @@ void test('review queue is permission gated and grades a pinned attempt rather t
       act(() => {
         (field.props.onChange as (e: unknown) => void)({ target: { value } });
       });
-    change(page.root.findByType('input'), '8');
-    change(page.root.findByType('select'), 'passed');
+    change(
+      page.root
+        .findAllByType('input')
+        .find((field) => field.props.type === 'number')!,
+      '8',
+    );
+    change(
+      page.root
+        .findAllByType('select')
+        .find((field) =>
+          field
+            .findAllByType('option')
+            .some((option) => option.props.value === 'passed'),
+        )!,
+      'passed',
+    );
     change(page.root.findByType('textarea'), 'Верно');
     await act(async () => {
       (page.root.findByType('form').props.onSubmit as (e: unknown) => void)({
@@ -2935,14 +3243,19 @@ void test('lesson availability respects course switches and actual lesson assign
       { assignmentSettings: { autoGenerateMissing: true } },
       { assignmentTypes: [] },
     ).tests,
-    true,
+    false,
   );
+  assert.equal(lessonPolicy({}, {}).tests, false);
+  assert.equal(lessonPolicy({}, { assignmentTypes: ['TEST'] }).tests, true);
 });
 void test('navigation checks the preceding lesson across modules and skips disabled parts', () => {
   const course = {
     courseSettings: { navigationPolicy: 'sequential' },
     assignmentSettings: { practiceEnabled: false },
-    blocks: [{ lessons: [{ id: 'one' }] }, { lessons: [{ id: 'two' }] }],
+    blocks: [
+      { lessons: [{ id: 'one', assignmentTypes: ['TEST'] }] },
+      { lessons: [{ id: 'two', assignmentTypes: ['TEST'] }] },
+    ],
   };
   assert.equal(lessonLocks(course, {}).has('two'), true);
   assert.equal(lessonLocks(course, { one: { id: 'progress' } }).size, 0);

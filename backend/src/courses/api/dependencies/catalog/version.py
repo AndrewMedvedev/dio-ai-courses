@@ -191,10 +191,10 @@ async def publish_version(
         previous = await version_repo.read_with_course_id(course.id, course.published_version_id)
         if previous is None:
             raise NotFoundError("Published course version not found")
-        previous.change_status(CourseVersionStatus.ARCHIVED)
-        await version_repo.update(previous)
-        # Освобождаем уникальный индекс опубликованной версии до смены статуса черновика.
-        await session.flush()
+
+        if previous.status is CourseVersionStatus.PUBLISHED:
+            previous.change_status(CourseVersionStatus.ARCHIVED)
+            await version_repo.update(previous)
 
     version.change_status(CourseVersionStatus.PUBLISHED)
     apply_changes(course, published_version_id=version.id)

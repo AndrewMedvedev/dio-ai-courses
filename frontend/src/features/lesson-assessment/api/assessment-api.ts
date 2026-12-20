@@ -5,6 +5,7 @@ import {
   attachmentsApi,
   jsonRequest,
   requestJson,
+  type RawApiRecord,
 } from '@/shared/api';
 import type {
   AssessmentResult,
@@ -13,120 +14,274 @@ import type {
   TestAnswers,
 } from '../model/types';
 
-type Kind = 'test' | 'practice';
+export type AssessmentUnitType = 'COURSE_VERSION' | 'MODULE' | 'LESSON';
+export type AssessmentAssignmentType = 'TEST' | 'PRACTICE';
+export interface AssessmentUnitContext {
+  unitType: AssessmentUnitType;
+  unitId: string;
+  courseId: string;
+  courseVersionId: string;
+  assignmentType: AssessmentAssignmentType;
+}
 export interface CreatedPractice {
   practice: LessonTest | PracticeAssignment;
   practiceId: string;
+  assignmentId?: string;
+  versionId?: string;
 }
 const id = encodeURIComponent;
+export const serializeAssessmentUnitType = (unitType: AssessmentUnitType) =>
+  unitType === 'COURSE_VERSION' ? 'course_version' : unitType.toLowerCase();
+const unitBase = (unitType: AssessmentUnitType, unitId: string) =>
+  '/assignments/unit/' +
+  serializeAssessmentUnitType(unitType) +
+  '/' +
+  id(unitId);
+
+export async function listUnitAssignments(
+  unitType: AssessmentUnitType,
+  unitId: string,
+  page = 1,
+  size = 50,
+  signal?: AbortSignal,
+) {
+  return requestJson(
+    unitBase(unitType, unitId) + '?page=' + page + '&size=' + size,
+    {
+      ...(signal ? { signal } : {}),
+      cache: 'no-store',
+    },
+  );
+}
+
+export async function getLatestAssignmentVersion(
+  assignmentId: string,
+  signal: AbortSignal,
+) {
+  let latest: RawApiRecord | undefined;
+  for (let page = 1; ; page++) {
+    const result = await requestJson(
+      `/assignments/${id(assignmentId)}/versions?page=${page}&size=50`,
+      { signal, cache: 'no-store' },
+    );
+    for (const version of asRecords(result.items)) {
+      if (!latest || Number(version.version) > Number(latest.version))
+        latest = version;
+    }
+    const meta = asRecord(result.meta);
+    if (!(meta.hasNext ?? meta.has_next)) break;
+  }
+  if (!latest?.content || !latest.rules)
+    throw new Error('Версия задания недоступна.');
+  return latest;
+}
+
+export async function createAssignment(
+  unitType: AssessmentUnitType,
+  unitId: string,
+  body: {
+    title: string;
+    description: string;
+    content: RawApiRecord;
+    rules: RawApiRecord;
+  },
+) {
+  return jsonRequest(unitBase(unitType, unitId), 'POST', body);
+}
+
+export async function getAssignment(
+  assignmentId: string,
+  signal?: AbortSignal,
+) {
+  return requestJson(
+    '/assignments/' + id(assignmentId),
+    signal ? { signal } : {},
+  );
+}
+
+export async function getAssignmentVersion(
+  assignmentId: string,
+  versionId: string,
+  member = false,
+  signal?: AbortSignal,
+) {
+  return requestJson(
+    '/assignments/' +
+      id(assignmentId) +
+      '/versions/' +
+      id(versionId) +
+      (member ? '/member' : ''),
+    signal ? { signal } : {},
+  );
+}
+
+export async function createAssignmentVersion(
+  assignmentId: string,
+  body: {
+    title: string;
+    description: string;
+    content: RawApiRecord;
+    rules: RawApiRecord;
+  },
+) {
+  return jsonRequest(
+    '/assignments/' + id(assignmentId) + '/versions',
+    'POST',
+    body,
+  );
+}
+
+export async function updateAssignmentStatus(
+  assignmentId: string,
+  action: 'publish' | 'archive',
+) {
+  return requestJson('/assignments/' + id(assignmentId) + '/' + action, {
+    method: 'POST',
+  });
+}
+
+export async function deleteDraftAssignment(assignmentId: string) {
+  return requestJson('/assignments/' + id(assignmentId), { method: 'DELETE' });
+}
+
 async function startAttempt(
-  lessonId: string,
-  kind: Kind,
+  context: AssessmentUnitContext,
 ): Promise<CreatedPractice> {
   const data = await requestJson(
     '/attempts/unit/' +
-      id(lessonId) +
-      '/unit-type/lesson/assignment-type/' +
-      kind,
+      id(context.unitId) +
+      '/unit-type/' +
+      serializeAssessmentUnitType(context.unitType) +
+      '/assignment-type/' +
+      context.assignmentType.toLowerCase(),
     { method: 'POST' },
   );
-  const version = asRecord(data.version),
+  const attempt = asRecord(data.attempt),
+    version = asRecord(data.version ?? attempt.version),
     content = asRecord(version.content),
     rules = asRecord(version.rules);
+  const attemptId = toText(data.attemptId ?? attempt.id ?? data.id);
+  const kind = context.assignmentType;
+  const typeValue = toText(content.testType ?? content.test_type).toUpperCase();
   if (
-    typeof data.attemptId !== 'string' ||
-    !data.attemptId ||
-    content.type !== kind
+    !attemptId ||
+    (kind === 'TEST' && toText(content.type).toUpperCase() !== 'TEST') ||
+    (kind === 'PRACTICE' && toText(content.type).toUpperCase() !== 'PRACTICE')
   )
     throw new Error('Сервер не вернул задание для этой попытки.');
-  const title = toText(version.title ?? ''),
-    description = toText(version.description ?? '');
   const limits = {
     ...(typeof rules.maxAttempts === 'number'
       ? { maxAttempts: rules.maxAttempts }
       : {}),
     ...(typeof rules.dueAt === 'string' ? { dueAt: rules.dueAt } : {}),
-    ...(rules.timeLimitSeconds
-      ? {
-          estimated_time_minutes: Math.ceil(
-            Number(rules.timeLimitSeconds) / 60,
-          ),
-        }
+    ...(typeof rules.minScore === 'number'
+      ? { passing_score: rules.minScore }
+      : {}),
+    ...(typeof rules.maxScore === 'number' ? { maxScore: rules.maxScore } : {}),
+    ...(typeof rules.timeLimitSeconds === 'number'
+      ? { estimated_time_minutes: Math.ceil(rules.timeLimitSeconds / 60) }
       : {}),
   };
-  if (kind === 'test') {
-    const questions = asRecords(content.questions).map((q) => ({
-      text: toText(q.text ?? ''),
-      options: Array.isArray(q.options) ? q.options.map(String) : undefined,
+  const title = toText(version.title ?? ''),
+    description = toText(version.description ?? '');
+  if (kind === 'TEST') {
+    const questions = asRecords(content.questions).map((question) => ({
+      text: toText(question.text ?? ''),
+      options: Array.isArray(question.options)
+        ? question.options.map(String)
+        : undefined,
+      points: typeof question.points === 'number' ? question.points : undefined,
     }));
-    const type =
-      content.testType ??
-      content.test_type ??
-      (questions.every((q) => q.options?.length)
+    const testType =
+      typeValue === 'MULTIPLE_CHOICE'
         ? 'multiple_choice'
-        : 'detailed_answer');
+        : typeValue === 'DETAILED_ANSWER'
+          ? 'detailed_answer'
+          : '';
     if (
       !questions.length ||
-      !['multiple_choice', 'detailed_answer'].includes(toText(type)) ||
+      !testType ||
       questions.some(
-        (q) =>
-          !q.text ||
-          (type === 'multiple_choice' && (q.options?.length ?? 0) < 2) ||
-          (type === 'detailed_answer' && q.options?.length),
+        (question) =>
+          !question.text ||
+          (testType === 'multiple_choice' &&
+            (question.options?.length ?? 0) < 2),
       )
     )
       throw new Error('Не удалось определить формат вопросов.');
     return {
-      practiceId: data.attemptId,
+      practiceId: attemptId,
+      assignmentId:
+        toText(data.assignmentId ?? attempt.assignmentId) || undefined,
+      versionId: toText(data.versionId ?? version.id) || undefined,
       practice: {
         title,
         description,
         questions,
-        test_type: toText(type),
+        test_type: testType,
         ...limits,
       },
     };
   }
   const tasks = Array.isArray(content.tasks)
     ? content.tasks
-        .map((task, i) => toText(i + 1) + '. ' + toText(task))
+        .map((task, index) => `${index + 1}. ${toText(task)}`)
         .join('\n')
     : '';
   const extensions = content.allowedExtensions ?? content.allowed_extensions;
   const criteria = content.evaluationCriteria ?? content.evaluation_criteria;
   return {
-    practiceId: data.attemptId,
+    practiceId: attemptId,
+    assignmentId:
+      toText(data.assignmentId ?? attempt.assignmentId) || undefined,
+    versionId: toText(data.versionId ?? version.id) || undefined,
     practice: {
       title,
       ...limits,
       description: [description, content.instructions, tasks]
+        .map(toText)
         .filter(Boolean)
         .join('\n\n'),
       evaluation_criteria: Array.isArray(criteria) ? criteria.map(String) : [],
       allowed_extensions: Array.isArray(extensions)
         ? extensions.map(String)
         : ['*'],
-      submission_instructions: toText(
-        content.submissionInstructions ?? content.submission_instructions ?? '',
-      ),
+      submission_instructions: toText(content.submissionInstructions ?? ''),
     },
   };
 }
+
+export const startAssessmentAttempt = startAttempt;
 export const generateLessonTest = (lessonId: string) =>
-  startAttempt(lessonId, 'test');
+  startAttempt({
+    unitType: 'LESSON',
+    unitId: lessonId,
+    courseId: '',
+    courseVersionId: '',
+    assignmentType: 'TEST',
+  });
 export const generateLessonPractice = (lessonId: string) =>
-  startAttempt(lessonId, 'practice');
+  startAttempt({
+    unitType: 'LESSON',
+    unitId: lessonId,
+    courseId: '',
+    courseVersionId: '',
+    assignmentType: 'PRACTICE',
+  });
+
 async function submit(
   attemptId: string,
-  lessonId: string,
-  body: unknown,
+  context: AssessmentUnitContext,
+  body: RawApiRecord,
 ): Promise<AssessmentResult> {
   await jsonRequest(
     '/attempts/' +
       id(attemptId) +
       '/unit/' +
-      id(lessonId) +
-      '/unit-type/lesson/submit',
+      id(context.unitId) +
+      '/unit-type/' +
+      serializeAssessmentUnitType(context.unitType) +
+      '/submit',
     'POST',
     body,
   );
@@ -135,19 +290,24 @@ async function submit(
     ai_feedback: 'Работа отправлена. Ожидаем проверку.',
   };
 }
-export function checkLessonTest(
+
+export function submitAssessmentTest(
   attemptId: string,
-  lessonId: string,
+  context: AssessmentUnitContext,
   test: LessonTest,
   answers: TestAnswers,
 ) {
-  const responses = test.questions?.map((q, questionIndex) => {
+  const testType =
+    test.test_type === 'multiple_choice'
+      ? 'multiple_choice'
+      : 'detailed_answer';
+  const responses = test.questions?.map((question, questionIndex) => {
     const answer = answers[questionIndex];
-    if (test.test_type === 'multiple_choice') {
+    if (testType === 'multiple_choice') {
       if (
         typeof answer !== 'number' ||
         !Number.isInteger(answer) ||
-        q.options?.[answer] === undefined
+        question.options?.[answer] === undefined
       )
         throw new Error('Выберите один вариант для каждого вопроса.');
       return { questionIndex, optionIndex: answer };
@@ -157,15 +317,12 @@ export function checkLessonTest(
       throw new Error('Ответ должен содержать от 1 до 20 000 символов.');
     return { questionIndex, text };
   });
-  return submit(attemptId, lessonId, {
-    type: 'test',
-    testType: test.test_type,
-    responses,
-  });
+  return submit(attemptId, context, { type: 'test', testType, responses });
 }
-export async function checkLessonPractice(
+
+export async function submitAssessmentPractice(
   attemptId: string,
-  lessonId: string,
+  context: AssessmentUnitContext,
   file: File,
 ) {
   const uploaded = await attachmentsApi.uploadAttachment(
@@ -174,11 +331,85 @@ export async function checkLessonPractice(
     attemptId,
   );
   if (!uploaded.id) throw new Error('Хранилище не подтвердило загрузку файла.');
-  return submit(attemptId, lessonId, {
+  return submit(attemptId, context, {
     type: 'practice',
     storedObjectId: uploaded.id,
   });
 }
+
+export function checkLessonTest(
+  attemptId: string,
+  lessonId: string,
+  test: LessonTest,
+  answers: TestAnswers,
+) {
+  return submitAssessmentTest(
+    attemptId,
+    {
+      unitType: 'LESSON',
+      unitId: lessonId,
+      courseId: '',
+      courseVersionId: '',
+      assignmentType: 'TEST',
+    },
+    test,
+    answers,
+  );
+}
+export function checkLessonPractice(
+  attemptId: string,
+  lessonId: string,
+  file: File,
+) {
+  return submitAssessmentPractice(
+    attemptId,
+    {
+      unitType: 'LESSON',
+      unitId: lessonId,
+      courseId: '',
+      courseVersionId: '',
+      assignmentType: 'PRACTICE',
+    },
+    file,
+  );
+}
+
+export async function refreshAssessmentAfterSubmission(
+  attemptId: string,
+  courseId: string,
+  signal?: AbortSignal,
+): Promise<AssessmentResult | null> {
+  const attempt = await requestJson(
+    '/attempts/' + id(attemptId) + '/my/courses/' + id(courseId),
+    { ...(signal ? { signal } : {}), cache: 'no-store' },
+  );
+  const status = toText(attempt.status).toLowerCase();
+  return status === 'submitted'
+    ? { status: 'pending', ai_feedback: 'Работа отправлена. Ожидаем проверку.' }
+    : null;
+}
+
+export async function listAssessmentAttempts(
+  context: AssessmentUnitContext,
+  page = 1,
+  size = 10,
+  signal?: AbortSignal,
+) {
+  return requestJson(
+    '/attempts/my/unit/' +
+      id(context.unitId) +
+      '/unit-type/' +
+      serializeAssessmentUnitType(context.unitType) +
+      '/type/' +
+      context.assignmentType.toLowerCase() +
+      '?page=' +
+      page +
+      '&size=' +
+      size,
+    { ...(signal ? { signal } : {}), cache: 'no-store' },
+  );
+}
+
 export async function getEvaluation(
   courseId: string,
   attemptId: string,
@@ -191,7 +422,8 @@ export async function getEvaluation(
   const list = asRecords(page.items ?? page).sort((a, b) =>
     toText(b.createdAt ?? '').localeCompare(toText(a.createdAt ?? '')),
   );
-  const current = list.find((e) => e.examinerType === 'teacher') ?? list[0];
+  const current =
+    list.find((evaluation) => evaluation.examinerType === 'teacher') ?? list[0];
   if (
     !current ||
     current.status === 'pending' ||

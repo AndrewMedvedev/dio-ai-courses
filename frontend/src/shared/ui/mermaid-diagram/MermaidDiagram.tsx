@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { DiagramStatus } from './mermaid-renderer';
 import {
+  splitMermaidCharts,
   nextDiagramId,
   enqueueRender,
   formatMermaidError,
@@ -19,7 +20,18 @@ export interface MermaidDiagramProps {
   blockId?: string | number | null;
 }
 
-export function MermaidDiagram({
+export function MermaidDiagram(props: MermaidDiagramProps) {
+  const charts = splitMermaidCharts(props.chart);
+  return (
+    <>
+      {charts.map((chart, index) => (
+        <SingleDiagram key={index} {...props} chart={chart} />
+      ))}
+    </>
+  );
+}
+
+function SingleDiagram({
   chart,
   onRendered,
   lessonId,

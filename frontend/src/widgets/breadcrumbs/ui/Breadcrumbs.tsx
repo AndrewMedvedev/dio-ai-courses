@@ -86,6 +86,10 @@ export function Breadcrumbs({
       to: mode === 'edit' ? modeRoute : courseRoute,
     });
 
+    if (contentType === 'assignments') {
+      crumbs.push({ label: 'Задания курса', to: location.pathname });
+    }
+
     if (mode === 'metrics') {
       crumbs.push({ label: 'Статистика курса', to: modeRoute });
     }

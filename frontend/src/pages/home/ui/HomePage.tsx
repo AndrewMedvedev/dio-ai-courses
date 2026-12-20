@@ -51,7 +51,7 @@ export function HomePage({
               width="1254"
               height="1254"
               className="tw:block tw:h-auto tw:w-full tw:dark:hidden"
-              fetchPriority="high"
+              {...{ fetchpriority: 'high' }}
             />
             <img
               src={heroDark}
@@ -59,7 +59,7 @@ export function HomePage({
               width="1254"
               height="1254"
               className="tw:hidden tw:h-auto tw:w-full tw:dark:block"
-              fetchPriority="high"
+              {...{ fetchpriority: 'high' }}
             />
           </div>
         </header>

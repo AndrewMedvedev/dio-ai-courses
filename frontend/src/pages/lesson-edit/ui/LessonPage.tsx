@@ -1,5 +1,4 @@
 import { lessonPolicy } from '@/entities/course';
-import { AssignmentEditor } from '@/features/lesson-assessment';
 // Страница отдельного урока с навигацией по курсу и блочным редактором контента
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -88,16 +87,15 @@ export function LessonPage({
         ?.contentBlocks,
   );
   const draftRevision = useEditorDraftStore((state) => state.revision);
-  const policy = lessonPolicy(selectedCourse);
-  const readOnly =
-    selectedCourse.status === 'published' ||
-    selectedCourse.status === 'archived';
+  const policy = lessonPolicy(
+    selectedCourse,
+    isCourseEditMode ? undefined : selectedLesson,
+  );
   const activeTab = policy.allows(persistedActiveTab)
     ? persistedActiveTab
     : 'theory';
-  const isChatAvailable = isCourseEditMode
-    ? activeTab !== 'theory' && !readOnly
-    : activeTab === 'theory' && policy.mentor;
+  const isChatAvailable =
+    !isCourseEditMode && activeTab === 'theory' && policy.mentor;
   const lessonContentBlocks: RawApiRecord[] = Array.isArray(
     selectedLesson.contentBlocks,
   )
@@ -293,15 +291,7 @@ export function LessonPage({
                 )}
               </>
             </div>
-            {isCourseEditMode && activeTab !== 'theory' ? (
-              <AssignmentEditor
-                readOnly={readOnly}
-                manual={policy.manual}
-                key={selectedLesson.id + activeTab}
-                lessonId={selectedLesson.id}
-                kind={activeTab === 'questions' ? 'test' : 'practice'}
-              />
-            ) : activeTab === 'questions' ? (
+            {activeTab === 'questions' ? (
               <LessonTestAgent
                 courseId={selectedCourse.id}
                 key={`${selectedBlock.id}:${selectedLesson.id}:test`}

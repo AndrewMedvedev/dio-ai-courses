@@ -177,7 +177,11 @@ function getCourseRouteTarget(pathname: string): { type: string; id: string } {
   if (segments[0] !== 'course') return { type: '', id: '' };
 
   const routeModeOffset =
-    segments[2] === 'edit' || segments[2] === 'metrics' ? 1 : 0;
+    segments[2] === 'edit' ||
+    segments[2] === 'metrics' ||
+    segments[2] === 'assignments'
+      ? 1
+      : 0;
   const contentTypeIndex = 2 + routeModeOffset;
   const contentIdIndex = 3 + routeModeOffset;
   return {
@@ -1996,6 +2000,15 @@ function AppContent() {
                   }
                 />
                 <Route
+                  path="/course/:courseId/assignments"
+                  element={
+                    <CourseViewer
+                      localCourse={selectedCourse}
+                      mode="assignments"
+                    />
+                  }
+                />
+                <Route
                   path="/course/:courseId/metrics"
                   element={
                     <CourseViewer localCourse={selectedCourse} mode="metrics" />
@@ -2065,6 +2078,10 @@ function AppContent() {
               />
               <Route
                 path="/course/:courseId/practice/:practiceId"
+                element={<CourseViewer localCourse={selectedCourse} />}
+              />
+              <Route
+                path="/course/:courseId/assessment/:unitType/:unitId/:assignmentType"
                 element={<CourseViewer localCourse={selectedCourse} />}
               />
               <Route

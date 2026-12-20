@@ -53,6 +53,7 @@ export type {
   ContentType,
   CourseStatusResult,
   CoursesPage,
+  AssignmentType,
   LearningBlock,
   LearningCourse,
   LearningLesson,
