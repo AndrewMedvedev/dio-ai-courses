@@ -13,6 +13,7 @@ import {
 interface NotificationPreviewProps {
   href: string;
   count: number | null;
+  revision?: number;
   demoItems?: readonly UserNotification[];
   onRead?: (id: string) => void;
   buttonClass: string;
@@ -24,6 +25,7 @@ const focusClass =
 export function NotificationPreview({
   href,
   count,
+  revision = 0,
   demoItems,
   onRead,
   buttonClass,
@@ -76,7 +78,7 @@ export function NotificationPreview({
         if (!controller.signal.aborted) setLoadError(true);
       });
     return () => controller.abort();
-  }, [open, count, demo, retry]);
+  }, [open, demo, retry, revision]);
 
   useEffect(() => {
     if (!open) return;

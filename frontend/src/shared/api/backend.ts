@@ -96,12 +96,6 @@ async function refreshAccessToken(): Promise<string | null> {
   if (!refreshPromise) {
     refreshPromise = postRefreshToken(refresh)
       .then(async (response) => {
-        if (!response.ok && [400, 422].includes(response.status)) {
-          response = await postRefreshToken({
-            refresh_token: refresh,
-          });
-        }
-
         if (!response.ok) {
           throw await createApiError(
             response,

@@ -6,6 +6,9 @@ export {
   deleteDraftAssignment,
   generateLessonPractice,
   generateLessonTest,
+  getEvaluationById,
+  updateEvaluation,
+  type UpdateEvaluationRequest,
   getAssignment,
   getAssignmentVersion,
   listAssessmentAttempts,
@@ -22,6 +25,10 @@ export {
 } from './api/assessment-api';
 export type {
   AssessmentResult,
+  EvaluationOutcome,
+  EvaluationResponse,
+  EvaluationExaminerType,
+  EvaluationStatus,
   LessonTest,
   PracticeAssignment,
   TestQuestion,

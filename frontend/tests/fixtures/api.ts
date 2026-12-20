@@ -14,6 +14,11 @@ export interface TestBody extends Record<string, unknown> {
   contentBlocks?: unknown[];
 }
 export const calls: { path: string; method: string; body: TestBody }[] = [];
+export const requestOptions: {
+  signal?: AbortSignal;
+  clearOnUnauthorized?: boolean;
+}[] = [];
+export const requestBodyProvided: boolean[] = [];
 export let respond: (
   path: string,
   method: string,
@@ -21,12 +26,14 @@ export let respond: (
 ) => RawApiRecord | Promise<RawApiRecord> = () => ({});
 export function setResponder(next: typeof respond) {
   calls.length = 0;
+  requestOptions.length = 0;
+  requestBodyProvided.length = 0;
   respond = next;
 }
 export async function requestJson(
   path: string,
   options: RequestInit = {},
-  _auth?: unknown,
+  auth?: { clearOnUnauthorized?: boolean },
 ): Promise<RawApiRecord> {
   const body =
     typeof options.body === 'string'
@@ -34,6 +41,11 @@ export async function requestJson(
       : ((options.body || {}) as TestBody);
   const method = options.method || 'GET';
   calls.push({ path, method, body });
+  requestOptions.push({
+    signal: options.signal ?? undefined,
+    clearOnUnauthorized: auth?.clearOnUnauthorized,
+  });
+  requestBodyProvided.push(options.body !== undefined);
   return await respond(path, method, body);
 }
 export function jsonRequest(

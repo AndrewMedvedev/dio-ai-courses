@@ -11,3 +11,7 @@ export {
   fetchUnreadCount,
   markNotificationRead,
 } from './api/notification-api';
+export {
+  connectNotificationStream,
+  parseSseChunk,
+} from './api/notification-stream';

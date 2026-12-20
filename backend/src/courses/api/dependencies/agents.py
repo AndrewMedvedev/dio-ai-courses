@@ -141,13 +141,10 @@ async def get_mentor_agent(
     )
 
 
-def get_lesson_agent(
-    vector_repo: VectorRepoDep,
-) -> CompiledStateGraph[LessonAgentState]:
+def get_lesson_agent() -> CompiledStateGraph[LessonAgentState]:
 
     agent = LessonAgent(
         lesson_repo=SqlLessonRepository,
-        vector_repo=vector_repo,
     )
     return build_lesson_graph(agent=agent, checkpointer=database.checkpointer)
 

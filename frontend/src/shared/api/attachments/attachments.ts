@@ -39,17 +39,25 @@ export interface UploadAttachmentsOptions extends UploadAttachmentOptions {
 
 /** Сведения о файле, которые бэкенд вернул после подтверждения загрузки. */
 export interface Attachment {
-  id?: string;
-  storage_key?: string;
+  id: string;
+  storage_key: string;
+  content_type: string;
+  size_bytes: number;
+  sha256: string;
   original_filename?: string;
-  content_type?: string;
-  [key: string]: unknown;
 }
 
 interface StorageUpload {
   url: string;
   method: 'PUT';
   headers: Record<string, string>;
+  expiresIn: number;
+}
+
+interface PresignedDownloadResponse {
+  download_url: string;
+  storage_key: string;
+  expires_in: number;
 }
 
 interface PresignedUpload {
@@ -610,7 +618,7 @@ export const attachmentsApi = {
 
   async getPresignedDownloadUrl(
     attachmentId: string,
-  ): Promise<{ download_url: string }> {
+  ): Promise<PresignedDownloadResponse> {
     if (!UUID_RE.test(String(attachmentId || ''))) {
       throw new AttachmentError('Некорректный идентификатор файла.', {
         status: 422,
@@ -619,7 +627,7 @@ export const attachmentsApi = {
       });
     }
 
-    return requestAttachmentJson<{ download_url: string }>(
+    return requestAttachmentJson<PresignedDownloadResponse>(
       `/attachments/${encodeURIComponent(attachmentId)}/presigned-download`,
       { method: 'GET' },
       { step: 'presigned-download' },

@@ -15,8 +15,9 @@ async function hasPassed(context: AssessmentUnitContext, signal: AbortSignal) {
       if (
         attempt.status !== 'submitted' ||
         !attempt.id ||
-        (attempt.courseVersionId &&
-          attempt.courseVersionId !== context.courseVersionId)
+        attempt.unitId !== context.unitId ||
+        attempt.unitType !== context.unitType.toLowerCase() ||
+        attempt.courseVersionId !== context.courseVersionId
       )
         continue;
       const grade = await getEvaluation(

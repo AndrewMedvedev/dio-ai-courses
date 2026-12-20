@@ -69,7 +69,7 @@ assert get_permission_policies(REVIEW) == ((PermissionScope.COURSE, assessment.c
         (None, True, True, True),
         (MemberRole.TEACHER, False, True, True),
         (MemberRole.MODERATOR, False, True, False),
-        (MemberRole.STUDENT, False, False, False),
+        (MemberRole.MEMBER, False, False, False),
         (None, False, False, False),
     ],
 )

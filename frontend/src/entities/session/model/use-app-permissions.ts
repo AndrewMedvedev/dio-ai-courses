@@ -3,6 +3,7 @@ import { usePermissionStore } from './permission-store';
 import {
   AI_MODEL_PERMISSIONS,
   COURSE_PERMISSIONS,
+  FEEDBACK_PERMISSIONS,
   INVITATION_PERMISSIONS,
   ORGANIZATION_PERMISSIONS,
 } from './permissions';
@@ -21,6 +22,10 @@ export function useAppPermissions() {
   const isAuthenticated = Boolean(
     accessToken && expiresAt && (!isTokenExpired(expiresAt) || refreshToken),
   );
+  const canReadFeedback =
+    isAuthenticated &&
+    arePermissionsLoaded &&
+    hasPermission(FEEDBACK_PERMISSIONS.READ);
   const canCreateCourse =
     isAuthenticated &&
     arePermissionsLoaded &&
@@ -97,6 +102,7 @@ export function useAppPermissions() {
     isAuthenticated,
     arePermissionsLoaded,
     canCreateCourse,
+    canReadFeedback,
     canReadCourse,
     canOpenCourse,
     canBrowseCourses,

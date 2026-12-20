@@ -369,6 +369,11 @@ export function LessonPage({
                       <LessonContentEditor
                         key={`${selectedLesson.id}:${contentBlocksLessonId}:${draftRevision}`}
                         courseId={selectedCourse.id}
+                        versionId={
+                          typeof selectedCourse.versionId === 'string'
+                            ? selectedCourse.versionId
+                            : undefined
+                        }
                         lesson={editorLesson}
                         floatingAiEditor
                         onChange={(changes) =>

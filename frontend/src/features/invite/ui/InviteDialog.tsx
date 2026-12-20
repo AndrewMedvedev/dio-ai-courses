@@ -13,6 +13,7 @@ import { ApiError } from '@/shared/api';
 import { notify } from '@/shared/ui/toast';
 import { useEmailRows } from '../model/use-email-rows';
 import { EmailRowsField } from './EmailRowsField';
+import { UserSearchField } from './UserSearchField';
 
 export interface InviteDialogProps {
   open: boolean;
@@ -54,7 +55,7 @@ export function InviteDialog({
   const titleId = useId();
   const emailId = useId();
   const emailRef = useRef<HTMLInputElement>(null);
-  const emails = useEmailRows();
+  const emails = useEmailRows(`${open}:${organizationId ?? ''}`);
   const { draft, rows, reset: resetEmails, sendAll } = emails;
   const [roleIds, setRoleIds] = useState<string[]>([]);
   const [errors, setErrors] = useState<{ roles?: string; form?: string }>({});
@@ -213,6 +214,11 @@ export function InviteDialog({
             inputRef={emailRef}
             emails={emails}
             disabled={isSending}
+          />
+          <UserSearchField
+            emails={emails}
+            disabled={isSending}
+            contextKey={`${open}:${organizationId ?? ''}`}
           />
 
           <fieldset

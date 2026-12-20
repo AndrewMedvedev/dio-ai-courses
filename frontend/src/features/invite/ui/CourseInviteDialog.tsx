@@ -21,6 +21,7 @@ import { getErrorMessage } from '@/shared/lib/errors';
 import { notify } from '@/shared/ui/toast';
 import { useEmailRows } from '../model/use-email-rows';
 import { EmailRowsField } from './EmailRowsField';
+import { UserSearchField } from './UserSearchField';
 
 export interface CourseInviteDialogProps {
   open: boolean;
@@ -36,6 +37,7 @@ interface ListState {
   page: number;
   total: number;
   hasNext: boolean;
+  nextCursor?: string | null;
   loading: boolean;
   error: string;
   forbidden?: boolean;
@@ -96,7 +98,7 @@ export function CourseInviteDialog({
   // null — загружается, false — не удалось загрузить.
   const userCache = useRef(new Map<string, User | null | false>());
   const [tab, setTab] = useState<'invite' | 'members'>('invite');
-  const emails = useEmailRows();
+  const emails = useEmailRows(`${open}:${courseId}`);
   const { draft, rows, reset: resetEmails, sendAll } = emails;
   const [role, setRole] = useState<CourseMemberRole>('member');
   const [isSending, setIsSending] = useState(false);
@@ -113,21 +115,67 @@ export function CourseInviteDialog({
   const [revokingId, setRevokingId] = useState('');
   const [revokeError, setRevokeError] = useState('');
   const [, forceUsersRender] = useState(0);
+  const memberCursorHistory = useRef<(string | null)[]>([null]);
+  const memberPageIndex = useRef(0);
+  const memberController = useRef<AbortController | null>(null);
+  const memberRequestId = useRef(0);
+  const memberLastAttempt = useRef<{
+    index: number;
+    cursor: string | null;
+  } | null>(null);
 
   const loadMembers = useCallback(
-    async (page: number) => {
+    async (direction: 'next' | 'previous' | 'retry' = 'retry') => {
+      if (direction === 'next' && (!members.hasNext || !members.nextCursor))
+        return;
+      if (direction === 'previous' && memberPageIndex.current === 0) return;
+      memberController.current?.abort();
+      const controller = new AbortController();
+      memberController.current = controller;
+      const requestId = ++memberRequestId.current;
+      const targetIndex =
+        direction === 'retry' && memberLastAttempt.current
+          ? memberLastAttempt.current.index
+          : direction === 'next'
+            ? memberPageIndex.current + 1
+            : direction === 'previous'
+              ? memberPageIndex.current - 1
+              : memberPageIndex.current;
+      const cursor =
+        direction === 'retry' && memberLastAttempt.current
+          ? memberLastAttempt.current.cursor
+          : (memberCursorHistory.current[targetIndex] ?? null);
+      memberLastAttempt.current = { index: targetIndex, cursor };
       setMembers((current) => ({ ...current, loading: true, error: '' }));
       try {
-        const result = await fetchCourseMembersPage(courseId, {
-          page,
-          size: MEMBERS_PAGE_SIZE,
-        });
-        setMembers((current) => ({
-          items:
-            page === 1 ? result.items : [...current.items, ...result.items],
-          page: result.page,
-          total: result.total,
-          hasNext: result.hasNext,
+        const result = await fetchCourseMembersPage(
+          courseId,
+          {
+            cursor,
+            size: MEMBERS_PAGE_SIZE,
+          },
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted || requestId !== memberRequestId.current)
+          return;
+        memberPageIndex.current = targetIndex;
+        memberCursorHistory.current = memberCursorHistory.current.slice(
+          0,
+          targetIndex + 1,
+        );
+        const repeatedCursor = Boolean(
+          result.nextCursor &&
+          memberCursorHistory.current.includes(result.nextCursor),
+        );
+        if (result.hasNext && result.nextCursor && !repeatedCursor) {
+          memberCursorHistory.current.push(result.nextCursor);
+        }
+        setMembers(() => ({
+          items: result.items,
+          page: targetIndex + 1,
+          total: 0,
+          hasNext: result.hasNext && !repeatedCursor,
+          nextCursor: result.nextCursor,
           loading: false,
           error: '',
         }));
@@ -146,6 +194,8 @@ export function CourseInviteDialog({
         );
         if (missing.length) forceUsersRender((value) => value + 1);
       } catch (error) {
+        if (controller.signal.aborted || requestId !== memberRequestId.current)
+          return;
         setMembers((current) => ({
           ...current,
           loading: false,
@@ -153,7 +203,7 @@ export function CourseInviteDialog({
         }));
       }
     },
-    [courseId],
+    [courseId, members.hasNext, members.nextCursor],
   );
 
   const loadPending = useCallback(
@@ -235,6 +285,11 @@ export function CourseInviteDialog({
     setRevokeError('');
     resetEmails();
     setRole('member');
+    memberController.current?.abort();
+    memberCursorHistory.current = [null];
+    memberPageIndex.current = 0;
+    memberLastAttempt.current = null;
+    memberRequestId.current += 1;
     setMembers({
       items: [],
       page: 0,
@@ -250,6 +305,9 @@ export function CourseInviteDialog({
     return () => {
       window.clearTimeout(timer);
       document.body.style.overflow = previousOverflow;
+      memberController.current?.abort();
+      memberController.current = null;
+      memberRequestId.current += 1;
       if (previouslyFocused instanceof HTMLElement) previouslyFocused.focus();
     };
   }, [open, courseId, resetEmails]);
@@ -265,7 +323,7 @@ export function CourseInviteDialog({
 
   useEffect(() => {
     if (open && tab === 'members' && canViewMembers && members.page === 0) {
-      void loadMembers(1);
+      void loadMembers('retry');
     }
   }, [canViewMembers, loadMembers, members.page, open, tab]);
 
@@ -404,6 +462,11 @@ export function CourseInviteDialog({
               inputRef={inputRef}
               emails={emails}
               disabled={isSending}
+            />
+            <UserSearchField
+              emails={emails}
+              disabled={isSending}
+              contextKey={`${open}:${courseId}`}
             />
 
             <fieldset
@@ -585,11 +648,29 @@ export function CourseInviteDialog({
                 Загружаем участников…
               </p>
             ) : null}
-            {members.hasNext && !members.loading ? (
+            {members.page > 1 && !members.loading ? (
+              <button
+                type="button"
+                className="btn btn-outline course-invite-more"
+                onClick={() => loadMembers('previous')}
+              >
+                Назад
+              </button>
+            ) : null}
+            {members.error && !members.loading ? (
+              <button
+                type="button"
+                className="btn btn-outline course-invite-more"
+                onClick={() => loadMembers('retry')}
+              >
+                Повторить
+              </button>
+            ) : null}
+            {members.hasNext && members.nextCursor && !members.loading ? (
               <button
                 type="button"
                 className="btn btn-outline course-invite-more tw:justify-self-center tw:p-[12px_20px] tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
-                onClick={() => loadMembers(members.page + 1)}
+                onClick={() => loadMembers('next')}
               >
                 Показать ещё
               </button>

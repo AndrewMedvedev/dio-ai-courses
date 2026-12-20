@@ -6,16 +6,12 @@ import {
 } from '@/entities/course';
 import { getUserById, type UserProfile } from '@/entities/user';
 import { getTheorySessions, type TheorySession } from '@/entities/progress';
-import type { PageParams } from '@/shared/api';
+import type { CursorPageParams } from '@/shared/api';
 
 export interface StudentsMeta {
-  page: number;
   size: number;
-  total: number;
-  pages: number;
-  total_pages: number;
-  has_next: boolean;
-  has_prev: boolean;
+  nextCursor: string | null;
+  hasNext: boolean;
 }
 
 /** Период на странице метрик: "7" | "30" | "all" | "custom". */
@@ -32,6 +28,7 @@ export interface SessionsFilters {
 
 interface CourseMetricsState {
   students: CourseStudent[];
+  studentsCourseId: string;
   studentsMeta: StudentsMeta;
   isStudentsLoading: boolean;
   studentsError: string;
@@ -54,7 +51,7 @@ interface CourseMetricsState {
   setFilters: (filters: Partial<SessionsFilters>) => SessionsFilters;
   loadStudents: (
     courseId: string,
-    params?: PageParams,
+    params?: CursorPageParams,
   ) => Promise<CourseStudentsPage | null>;
   loadUsersForStudents: (
     students: CourseStudent[] | null | undefined,
@@ -66,13 +63,9 @@ interface CourseMetricsState {
 }
 
 const DEFAULT_STUDENTS_META: StudentsMeta = {
-  page: 1,
-  size: 10,
-  total: 0,
-  pages: 1,
-  total_pages: 1,
-  has_next: false,
-  has_prev: false,
+  size: 20,
+  nextCursor: null,
+  hasNext: false,
 };
 
 const DEFAULT_FILTERS: SessionsFilters = {
@@ -86,6 +79,7 @@ const DEFAULT_FILTERS: SessionsFilters = {
 };
 
 let studentsController: AbortController | null = null;
+const studentsCursorHistory = new Map<string, Set<string>>();
 let sessionsController: AbortController | null = null;
 let studentsRequestId = 0;
 let sessionsRequestId = 0;
@@ -132,6 +126,7 @@ function isDateRangeValid(filters: SessionsFilters): boolean {
 export const useCourseMetricsStore = create<CourseMetricsState>()(
   (set, get) => ({
     students: [],
+    studentsCourseId: '',
     studentsMeta: DEFAULT_STUDENTS_META,
     isStudentsLoading: false,
     studentsError: '',
@@ -189,10 +184,40 @@ export const useCourseMetricsStore = create<CourseMetricsState>()(
       return nextFilters;
     },
 
-    loadStudents: async (courseId, { page = 1, size = 10 } = {}) => {
+    loadStudents: async (courseId, { cursor, size = 20 } = {}) => {
       if (!courseId) return null;
+      if (!cursor) {
+        if (get().studentsCourseId !== courseId) {
+          set({
+            students: [],
+            studentsCourseId: courseId,
+            studentsMeta: DEFAULT_STUDENTS_META,
+            studentsError: '',
+            selectedStudentUserId: '',
+          });
+        }
+        studentsCursorHistory.set(courseId, new Set());
+      } else {
+        const history = studentsCursorHistory.get(courseId);
+        if (
+          get().studentsCourseId !== courseId ||
+          get().studentsMeta.nextCursor !== cursor
+        )
+          return null;
+        if (history?.has(cursor)) {
+          set({
+            studentsMeta: {
+              ...get().studentsMeta,
+              hasNext: false,
+              nextCursor: null,
+            },
+          });
+          return null;
+        }
+      }
       if (studentsController) studentsController.abort();
-      studentsController = new AbortController();
+      const controller = new AbortController();
+      studentsController = controller;
       const requestId = studentsRequestId + 1;
       studentsRequestId = requestId;
 
@@ -201,21 +226,36 @@ export const useCourseMetricsStore = create<CourseMetricsState>()(
       try {
         const response: CourseStudentsPage = await getCourseStudents(
           courseId,
-          { page, size },
-          { signal: studentsController.signal },
+          { cursor, size },
+          { signal: controller.signal },
         );
         if (requestId !== studentsRequestId) return null;
 
+        const sameCourse = get().studentsCourseId === courseId;
+        const existingIds = new Set(
+          cursor && sameCourse ? get().students.map((item) => item.id) : [],
+        );
+        const pageIds = new Set<string>();
+        const pageItems = response.items.filter((item) => {
+          if (!item.id || existingIds.has(item.id) || pageIds.has(item.id))
+            return false;
+          pageIds.add(item.id);
+          return true;
+        });
+        const students =
+          cursor && sameCourse ? [...get().students, ...pageItems] : pageItems;
+        if (cursor) studentsCursorHistory.get(courseId)?.add(cursor);
+        const repeatedNextCursor = Boolean(
+          response.nextCursor &&
+          studentsCursorHistory.get(courseId)?.has(response.nextCursor),
+        );
         set({
-          students: response.items,
+          students,
+          studentsCourseId: courseId,
           studentsMeta: {
-            page: response.page || page,
-            size: response.size || size,
-            total: response.total || 0,
-            pages: response.pages || response.total_pages || 1,
-            total_pages: response.total_pages || response.pages || 1,
-            has_next: Boolean(response.has_next),
-            has_prev: Boolean(response.has_prev),
+            size: response.size,
+            nextCursor: repeatedNextCursor ? null : response.nextCursor,
+            hasNext: response.hasNext && !repeatedNextCursor,
           },
           isStudentsLoading: false,
         });
@@ -223,14 +263,10 @@ export const useCourseMetricsStore = create<CourseMetricsState>()(
         void get().loadUsersForStudents(response.items);
         return response;
       } catch (error) {
-        if (
-          studentsController?.signal.aborted ||
-          requestId !== studentsRequestId
-        ) {
+        if (controller.signal.aborted || requestId !== studentsRequestId) {
           return null;
         }
         set({
-          students: [],
           studentsError: getErrorMessage(
             error,
             'Не удалось загрузить студентов курса.',

@@ -21,6 +21,32 @@ export async function latestVersion(
 export async function versionId(courseId: string) {
   return toText((await latestVersion(courseId)).id);
 }
+export interface CourseVersionResponse {
+  id: string;
+  courseId: string;
+  version: number;
+  title: string;
+  description: string;
+  difficulty: string;
+  tags: string[];
+  imageId: string | null;
+  learningObjectives: string[];
+  courseSettings: Record<string, unknown>;
+  assignmentSettings: Record<string, unknown>;
+  status: string;
+  changelog: string | null;
+}
+
+export function getCourseVersion(
+  id: string,
+  options: RequestInit = {},
+): Promise<CourseVersionResponse> {
+  return requestJson<CourseVersionResponse>(
+    '/versions/' + encodeURIComponent(id),
+    { cache: 'no-store', ...options },
+  );
+}
+
 export function readBasicVersion(id: string, options: RequestInit = {}) {
   return requestJson(
     '/versions/' + encodeURIComponent(id) + '/basic-info',

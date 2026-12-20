@@ -26,6 +26,7 @@ import { getMediaUrl, MEDIA_FOLDERS } from '@/shared/lib/media';
 import { fetchModelsPage } from '@/entities/ai-model';
 import {
   ContentBlocks,
+  cancelAndResolveGeneration,
   getCourseLearningStructure,
   getLessonById,
   getLessonContentBlocks,
@@ -47,7 +48,10 @@ import {
   CreatorChatView,
   CreatorTrainingView,
   useTrainingStore,
+  readGenerationState,
+  writeGenerationState,
 } from '@/features/create-course-chat';
+
 import { CourseCatalog } from '@/widgets/course-catalog';
 import { Breadcrumbs } from '@/widgets/breadcrumbs';
 import { CourseNavigationTree } from '@/entities/course';
@@ -81,6 +85,7 @@ import {
   readStoredFiles,
   writeStoredFiles,
 } from '@/shared/lib/storage';
+import { useGenerationJobsWatcher } from '@/features/track-generation';
 
 class MemoryStorage implements Storage {
   private values = new Map<string, string>();
@@ -120,6 +125,8 @@ Object.assign(globalThis, {
     }),
     setTimeout,
     clearTimeout,
+    setInterval,
+    clearInterval,
     requestAnimationFrame: (callback: FrameRequestCallback) =>
       setTimeout(() => callback(0), 0),
     cancelAnimationFrame: clearTimeout,
@@ -161,13 +168,21 @@ globalThis.fetch = (input, options) => {
   return Promise.resolve(responder(url, options));
 };
 beforeEach(() => {
+  useGenerationJobsStore.setState({ jobs: {} });
+  storage.removeItem('ai-course-generation-jobs-v1');
   mockPassedEvaluation = true;
   calls = [];
   uploadedFile = undefined;
   attachmentsApi.uploadAttachment = async (file, owner, id, options) => {
     if (owner !== 'practice') return uploadAttachment(file, owner, id, options);
     uploadedFile = file;
-    return { id: 'stored-file' };
+    return {
+      id: 'stored-file',
+      storage_key: 'stored-file',
+      content_type: file.type,
+      size_bytes: file.size,
+      sha256: 'test-hash',
+    };
   };
   storage.failWrites = false;
   useSessionStore.setState({
@@ -707,6 +722,236 @@ void test('binary files round-trip through IndexedDB and are removed independent
   assert.deepEqual(await readStoredFiles('files-a'), []);
 });
 
+void test('course generation cancellation states restore without losing task identity', () => {
+  const scope = getPersistenceScope();
+  const record = {
+    versionId: 'course-version',
+    chatId: 'chat-id',
+    taskId: 'generation-task',
+    generatedCourseId: null,
+    generationStartedAt: '2026-12-20T10:00:00Z',
+    status: 'cancelling',
+  };
+  writeGenerationState(record, scope);
+  assert.deepEqual(readGenerationState(record.versionId, scope), record);
+  writeGenerationState({ ...record, status: 'cancelled' }, scope);
+  assert.equal(
+    readGenerationState(record.versionId, scope)?.status,
+    'cancelled',
+  );
+});
+
+void test('a failed POST and GET leave a running module job recoverable by the next watcher poll', async () => {
+  const taskId = 'task-cancel-network-failure';
+  const courseId = '71000000-0000-4000-8000-000000000001';
+  const key = generationJobKey('module', courseId);
+  useGenerationJobsStore.getState().startJob({
+    key,
+    kind: 'module',
+    courseId,
+    taskId,
+    chatKey: 'module-chat',
+  });
+  responder = () => {
+    throw new Error('network unavailable');
+  };
+  await assert.rejects(
+    cancelAndResolveGeneration(taskId),
+    /Не удалось подтвердить состояние генерации/,
+  );
+  assert.equal(
+    useGenerationJobsStore.getState().getJob(key)?.status,
+    'running',
+  );
+
+  responder = (url) => {
+    assert.ok(url.endsWith(`/generation-sessions/${taskId}`));
+    return Response.json({
+      id: 'session-id',
+      createdAt: '2026-12-20T10:00:00Z',
+      updatedAt: '2026-12-20T10:02:00Z',
+      creatorId: 'creator-id',
+      generationKey: taskId,
+      status: 'running',
+    });
+  };
+  function Watcher() {
+    useGenerationJobsWatcher({});
+    return null;
+  }
+  const page = await render(<Watcher />);
+  try {
+    assert.equal(
+      useGenerationJobsStore.getState().getJob(key)?.status,
+      'running',
+    );
+    assert.equal(
+      calls.filter((url) => url.endsWith(`/generation-sessions/${taskId}`))
+        .length,
+      2,
+    );
+  } finally {
+    await unmount(page);
+    useGenerationJobsStore.getState().removeJob(key);
+  }
+});
+
+for (const kind of ['module', 'lesson'] as const) {
+  void test(`${kind} watcher preserves confirmed cancellation against a stale running response`, async () => {
+    const taskId = `task-stale-${kind}`;
+    const courseId =
+      kind === 'module'
+        ? '72000000-0000-4000-8000-000000000001'
+        : '73000000-0000-4000-8000-000000000001';
+    const moduleId = '74000000-0000-4000-8000-000000000001';
+    const key = generationJobKey(
+      kind,
+      courseId,
+      kind === 'lesson' ? moduleId : '',
+    );
+    useGenerationJobsStore.getState().startJob({
+      key,
+      kind,
+      courseId,
+      moduleId: kind === 'lesson' ? moduleId : undefined,
+      taskId,
+      chatKey: `${kind}-chat`,
+      status: 'cancelling',
+    });
+    responder = (url) => {
+      assert.ok(url.endsWith(`/generation-sessions/${taskId}`));
+      return Response.json({
+        id: 'session-id',
+        createdAt: '2026-12-20T10:00:00Z',
+        updatedAt: '2026-12-20T10:01:00Z',
+        creatorId: 'creator-id',
+        generationKey: taskId,
+        status: 'running',
+      });
+    };
+    function Watcher() {
+      useGenerationJobsWatcher({});
+      return null;
+    }
+    const page = await render(<Watcher />);
+    try {
+      assert.equal(
+        useGenerationJobsStore.getState().getJob(key)?.status,
+        'cancelling',
+      );
+    } finally {
+      await unmount(page);
+      useGenerationJobsStore.getState().removeJob(key);
+    }
+  });
+}
+
+for (const kind of ['module', 'lesson'] as const) {
+  void test(`${kind} completed during cancellation updates the editor once and terminates the job`, async () => {
+    const taskId = `task-completed-${kind}`;
+    const courseId =
+      kind === 'module'
+        ? '75000000-0000-4000-8000-000000000001'
+        : '76000000-0000-4000-8000-000000000001';
+    const moduleId = '77000000-0000-4000-8000-000000000001';
+    const lessonId = '78000000-0000-4000-8000-000000000001';
+    const key = generationJobKey(
+      kind,
+      courseId,
+      kind === 'lesson' ? moduleId : '',
+    );
+    useGenerationJobsStore.getState().startJob({
+      key,
+      kind,
+      courseId,
+      moduleId: kind === 'lesson' ? moduleId : undefined,
+      order: 1,
+      taskId,
+      chatKey: `${kind}-chat`,
+      status: 'cancelling',
+    });
+    let editorUpdates = 0;
+    let completions = 0;
+    responder = (url) => {
+      if (url.endsWith(`/generation-sessions/${taskId}`)) {
+        return Response.json({
+          id: 'session-id',
+          createdAt: '2026-12-20T10:00:00Z',
+          updatedAt: '2026-12-20T10:02:00Z',
+          creatorId: 'creator-id',
+          generationKey: taskId,
+          status: 'completed',
+        });
+      }
+      if (kind === 'module' && url.endsWith(`/versions/courses/${courseId}`)) {
+        return Response.json({
+          items: [{ id: '79000000-0000-4000-8000-000000000001' }],
+        });
+      }
+      if (
+        kind === 'module' &&
+        (url.endsWith(`/versions/${courseId}/basic-info`) ||
+          url.endsWith(
+            '/versions/79000000-0000-4000-8000-000000000001/basic-info',
+          ))
+      ) {
+        return Response.json({
+          modules: [{ id: moduleId, title: 'Generated module', order: 1 }],
+        });
+      }
+      if (url.endsWith(`/modules/${moduleId}`)) {
+        return Response.json({
+          id: moduleId,
+          title: 'Generated module',
+          lessons:
+            kind === 'lesson'
+              ? [{ id: lessonId, title: 'Generated lesson', order: 1 }]
+              : [],
+        });
+      }
+      if (url.endsWith(`/lessons/${lessonId}`)) {
+        return Response.json({
+          id: lessonId,
+          title: 'Generated lesson',
+          order: 1,
+        });
+      }
+      throw new Error(`Unexpected generation request: ${url}`);
+    };
+    function Watcher() {
+      useGenerationJobsWatcher({
+        onModule: () => {
+          editorUpdates += 1;
+        },
+        onLesson: () => {
+          editorUpdates += 1;
+        },
+        onDone: () => {
+          completions += 1;
+        },
+      });
+      return null;
+    }
+    const page = await render(<Watcher />);
+    try {
+      assert.equal(editorUpdates, 1);
+      assert.equal(completions, 1);
+      assert.equal(
+        useGenerationJobsStore.getState().getJob(key)?.status,
+        'done',
+      );
+      assert.equal(
+        calls.filter((url) => url.endsWith(`/generation-sessions/${taskId}`))
+          .length,
+        1,
+      );
+    } finally {
+      await unmount(page);
+      useGenerationJobsStore.getState().removeJob(key);
+    }
+  });
+}
+
 void test('generation job keys are scoped and task identity survives hydration', async () => {
   const key = generationJobKey('module', 'course');
   useGenerationJobsStore.getState().startJob({
@@ -719,6 +964,18 @@ void test('generation job keys are scoped and task identity survives hydration',
   assert.equal(
     useGenerationJobsStore.getState().getJob(key)?.taskId,
     'task-saved',
+  );
+  useGenerationJobsStore.getState().updateJob(key, { status: 'cancelling' });
+  await useGenerationJobsStore.persist.rehydrate();
+  assert.equal(
+    useGenerationJobsStore.getState().getJob(key)?.status,
+    'cancelling',
+  );
+  useGenerationJobsStore.getState().updateJob(key, { status: 'cancelled' });
+  await useGenerationJobsStore.persist.rehydrate();
+  assert.equal(
+    useGenerationJobsStore.getState().getJob(key)?.status,
+    'cancelled',
   );
   useSessionStore.setState({ user: { id: 'other-student' } });
   assert.equal(
@@ -951,13 +1208,24 @@ void test('legacy layout drops the profile tab and retains catalog and lesson pr
 void test('tree restores only passed attempts for the pinned course version', async () => {
   mockPassedEvaluation = false;
   responder = (url) => {
-    if (url.includes('/attempts/my/'))
+    const pathname = new URL(url, window.location.origin).pathname;
+    if (pathname.includes('/attempts/my/'))
       return Response.json({
         items: [
-          { id: 'old', courseVersionId: 'previous', status: 'submitted' },
           {
-            id: url.includes('/type/test?') ? 'good' : 'bad',
+            id: 'old',
+            courseVersionId: 'previous',
+            unitId: 'lesson',
+            unitType: 'lesson',
+            status: 'submitted',
+          },
+          {
+            id: pathname.includes('/type/test') ? 'good' : 'bad',
             courseVersionId: 'pinned',
+            unitId: pathname.includes('/unit/lesson/') ? 'lesson' : 'pinned',
+            unitType: pathname.includes('/unit/lesson/')
+              ? 'lesson'
+              : 'course_version',
             status: 'submitted',
           },
         ],
@@ -965,9 +1233,15 @@ void test('tree restores only passed attempts for the pinned course version', as
     return Response.json({
       items: [
         {
+          id: 'evaluation-' + pathname,
+          examinerId: 'teacher-id',
           examinerType: 'teacher',
+          canEdit: false,
           status: 'completed',
-          result: url.endsWith('/bad') ? 'failed' : 'passed',
+          result: pathname.endsWith('/bad') ? 'failed' : 'passed',
+          score: 85,
+          feedback: 'Проверено',
+          completedAt: null,
         },
       ],
     });
@@ -1022,7 +1296,9 @@ void test('tree restores only passed attempts for the pinned course version', as
       'false',
     ]);
     assert.equal(
-      calls.some((url) => url.endsWith('/old')),
+      calls.some((url) =>
+        new URL(url, window.location.origin).pathname.endsWith('/old'),
+      ),
       false,
     );
   } finally {
@@ -1742,6 +2018,7 @@ void test('an empty lesson lets the author write a first block without inserting
   const page = await render(
     <LessonContentEditor
       courseId={editorCourse}
+      versionId="editor-version"
       lesson={{ id: 'manual-lesson-content', contentBlocks: [] }}
       allowEmptyLesson
       showInsertControls="after-last"
@@ -1791,7 +2068,7 @@ async function openEditor(page: ReactTestRenderer) {
 }
 async function editorProposal(lessonId: string) {
   responder = (url) => {
-    assert.match(url, /agents\/editor\/editor-course$/);
+    assert.match(url, /agents\/editor\/editor-version$/);
     return Response.json({
       chat_id: 'local-editor-chat',
       content: {
@@ -1804,6 +2081,7 @@ async function editorProposal(lessonId: string) {
   const page = await render(
     <LessonContentEditor
       courseId={editorCourse}
+      versionId="editor-version"
       lesson={{ id: lessonId, contentBlocks: editorBlocks }}
       onChange={() => {}}
     />,
@@ -1826,6 +2104,7 @@ void test('AI editor restores an unsent prompt and open panel without making a r
   const element = (
     <LessonContentEditor
       courseId={editorCourse}
+      versionId="editor-version"
       lesson={{ id: 'editor-draft', contentBlocks: editorBlocks }}
       onChange={() => {}}
     />
@@ -1851,6 +2130,7 @@ void test('AI proposal restores after UI ids change and applies to its original 
   page = await render(
     <LessonContentEditor
       courseId={editorCourse}
+      versionId="editor-version"
       lesson={{ id: 'editor-proposal', contentBlocks: editorBlocks }}
       onChange={(value) => {
         change = value;
@@ -1866,6 +2146,7 @@ void test('AI proposal restores after UI ids change and applies to its original 
   page = await render(
     <LessonContentEditor
       courseId={editorCourse}
+      versionId="editor-version"
       lesson={{ id: 'editor-proposal', contentBlocks: change?.contentBlocks }}
       onChange={() => {}}
     />,
@@ -1881,6 +2162,7 @@ void test('AI proposal is retained but cannot apply to modified content', async 
   page = await render(
     <LessonContentEditor
       courseId={editorCourse}
+      versionId="editor-version"
       lesson={{
         id: 'editor-stale',
         contentBlocks: [
@@ -1907,6 +2189,7 @@ void test('AI proposal is retained but cannot apply to modified content', async 
   page = await render(
     <LessonContentEditor
       courseId={editorCourse}
+      versionId="editor-version"
       lesson={{ id: 'editor-stale', contentBlocks: editorBlocks }}
       onChange={() => {}}
     />,
@@ -1920,6 +2203,7 @@ void test('AI editor restores reference images from IndexedDB without persisting
   let page = await render(
     <LessonContentEditor
       courseId={editorCourse}
+      versionId="editor-version"
       lesson={{ id: 'editor-image', contentBlocks: images }}
       onChange={() => {}}
     />,
@@ -1950,6 +2234,7 @@ void test('AI editor restores reference images from IndexedDB without persisting
   page = await render(
     <LessonContentEditor
       courseId={editorCourse}
+      versionId="editor-version"
       lesson={{ id: 'editor-image-restored', contentBlocks: images }}
       onChange={() => {}}
     />,
@@ -1968,6 +2253,7 @@ void test('AI editor saves a late proposal after leaving the page and keeps it a
   const element = (
     <LessonContentEditor
       courseId={editorCourse}
+      versionId="editor-version"
       lesson={{ id: 'editor-late', contentBlocks: editorBlocks }}
       onChange={() => {}}
     />
@@ -3130,8 +3416,23 @@ void test('review queue is permission gated and grades a pinned attempt rather t
   const permissions = usePermissionStore.getState().permissions;
   usePermissionStore.getState().setPermissions([]);
   let sent: unknown;
+  let created = false;
+  let historyFails = true;
+  let putCount = 0;
+  let evaluationGetCount = 0;
+  const updatedBodies: Record<string, unknown>[] = [];
+  let currentScore = 8;
+  let currentFeedback = 'Верно';
+  let freshCanEdit = true;
+  let putMode: 'success' | 'confirm-after-network' | 'not-saved' = 'success';
+  let failNextEvaluationGet = false;
   responder = (url, options) => {
-    if (url.includes('/attempts/courses/course?needsReview=true'))
+    if (
+      new URL(url, window.location.origin).pathname ===
+        '/api/v1/attempts/courses/course' &&
+      new URL(url, window.location.origin).searchParams.get('needs_review') ===
+        'true'
+    )
       return Response.json({
         items: [
           {
@@ -3140,6 +3441,9 @@ void test('review queue is permission gated and grades a pinned attempt rather t
             assignmentId: 'task',
             versionId: 'v2',
             courseVersion: 3,
+            courseVersionId: 'course-version',
+            unitType: 'lesson',
+            unitId: 'lesson-id',
           },
         ],
       });
@@ -3158,15 +3462,142 @@ void test('review queue is permission gated and grades a pinned attempt rather t
           ],
         },
       });
-    if (url.endsWith('/courses/course/evaluations/attempt/submission'))
-      return Response.json({ items: [] });
+    if (url.endsWith('/courses/course/evaluations/graded')) {
+      if (options?.method !== 'PUT' && failNextEvaluationGet) {
+        failNextEvaluationGet = false;
+        return Response.json({ error: 'temporary' }, { status: 500 });
+      }
+      if (options?.method === 'PUT') {
+        putCount += 1;
+        const body = JSON.parse(
+          typeof options.body === 'string' ? options.body : '{}',
+        ) as Record<string, unknown>;
+        updatedBodies.push(body);
+        if (putMode !== 'not-saved') {
+          if (typeof body.score === 'number') currentScore = body.score;
+          if (typeof body.feedback === 'string')
+            currentFeedback = body.feedback;
+        }
+        if (putMode !== 'success')
+          return Promise.reject(new TypeError('network unavailable'));
+      } else {
+        evaluationGetCount += 1;
+      }
+      return Response.json({
+        id: 'graded',
+        examinerId: 'teacher-id',
+        examinerType: 'teacher',
+        canEdit: freshCanEdit,
+        status: 'completed',
+        result: 'passed',
+        score: currentScore,
+        feedback: currentFeedback,
+        completedAt: null,
+      });
+    }
+    if (
+      new URL(url, window.location.origin).pathname ===
+      '/api/v1/courses/course/evaluations/attempt/submission'
+    ) {
+      if (historyFails)
+        return Response.json({ error: 'history unavailable' }, { status: 500 });
+      const pageNumber = new URL(url, window.location.origin).searchParams.get(
+        'page',
+      );
+      if (created && pageNumber === '1')
+        return Response.json({
+          items: [
+            {
+              id: 'foreign-teacher',
+              examinerId: 'other-id',
+              examinerType: 'teacher',
+              canEdit: false,
+              status: 'completed',
+              result: 'failed',
+              score: 2,
+              feedback: 'Другой проверяющий',
+              completedAt: null,
+            },
+            {
+              id: 'ai-review',
+              examinerId: null,
+              examinerType: 'ai',
+              canEdit: false,
+              status: 'completed',
+              result: 'passed',
+              score: 10,
+              feedback: 'AI',
+              completedAt: null,
+            },
+          ],
+          meta: { hasNext: true },
+        });
+      return Response.json({
+        items: created
+          ? [
+              {
+                id: 'graded',
+                examinerId: 'teacher-id',
+                examinerType: 'teacher',
+                canEdit: true,
+                status: 'completed',
+                result: 'passed',
+                score: 8,
+                feedback: 'Верно',
+                completedAt: null,
+              },
+            ]
+          : [
+              {
+                id: 'foreign-teacher',
+                examinerId: 'other-id',
+                examinerType: 'teacher',
+                canEdit: false,
+                status: 'completed',
+                result: 'failed',
+                score: 2,
+                feedback: 'Другой проверяющий',
+                completedAt: null,
+              },
+              {
+                id: 'ai-review',
+                examinerId: null,
+                examinerType: 'ai',
+                canEdit: false,
+                status: 'completed',
+                result: 'passed',
+                score: 10,
+                feedback: 'AI',
+                completedAt: null,
+              },
+            ],
+        meta: { hasNext: false },
+      });
+    }
     assert.ok(url.endsWith('/courses/course/evaluations/submission'));
     assert.equal(options?.method, 'POST');
     assert.ok(typeof options.body === 'string');
     sent = JSON.parse(options.body);
-    return Response.json({ id: 'graded' });
+    created = true;
+    return Response.json({
+      id: 'graded',
+      examinerId: 'teacher-id',
+      examinerType: 'teacher',
+      canEdit: true,
+      status: 'completed',
+      result: 'passed',
+      score: 8,
+      feedback: 'Верно',
+      completedAt: null,
+    });
   };
-  const page = await render(<ReviewQueue courseId="course" />);
+  const page = await render(
+    <ReviewQueue
+      courseId="course"
+      evaluationPolicy="HYBRID"
+      evaluationPolicyVersionId="course-version"
+    />,
+  );
   try {
     assert.equal(page.toJSON(), null);
     await act(async () => {
@@ -3180,6 +3611,14 @@ void test('review queue is permission gated and grades a pinned attempt rather t
     await act(async () => {
       await tick();
     });
+    assert.equal(
+      calls.some(
+        (url) =>
+          new URL(url, window.location.origin).pathname ===
+          '/api/v1/assignments/task',
+      ),
+      false,
+    );
     await click(button(page, '3. Задание и ответ'));
     assert.match(JSON.stringify(page.toJSON()), /POST/);
     assert.equal(page.root.findAllByType('form').length, 0);
@@ -3189,6 +3628,37 @@ void test('review queue is permission gated and grades a pinned attempt rather t
         .setPermissions(['assessment:read_review', 'assessment:review']);
       await tick();
     });
+    assert.equal(page.root.findAllByType('form').length, 0);
+    assert.match(
+      JSON.stringify(page.toJSON()),
+      /Не удалось проверить историю оценок/,
+    );
+    historyFails = false;
+    await click(button(page, '← К работам учащихся'));
+    await click(button(page, 'Открыть'));
+    await act(async () => {
+      await tick();
+    });
+    await click(button(page, '2. История проверок'));
+    const detailButtons = page.root.findAllByType('button').filter((item) =>
+      item.children
+        .filter((child) => typeof child === 'string')
+        .join('')
+        .includes('Актуальные подробности'),
+    );
+    await click(detailButtons.at(-1)!);
+    await act(async () => {
+      await tick();
+    });
+    assert.ok(
+      calls.some((url) =>
+        /\/evaluations\/(ai-review|foreign-teacher|graded)(\?|$)/.test(url),
+      ),
+    );
+    assert.doesNotMatch(JSON.stringify(page.toJSON()), /Invalid Date/);
+    assert.match(JSON.stringify(page.toJSON()), /Дата не указана/);
+    await click(button(page, '3. Задание и ответ'));
+    assert.equal(page.root.findAllByType('form').length, 1);
     const change = (field: ReactTestInstance, value: string) =>
       act(() => {
         (field.props.onChange as (e: unknown) => void)({ target: { value } });
@@ -3211,12 +3681,580 @@ void test('review queue is permission gated and grades a pinned attempt rather t
     );
     change(page.root.findByType('textarea'), 'Верно');
     await act(async () => {
-      (page.root.findByType('form').props.onSubmit as (e: unknown) => void)({
-        preventDefault: () => undefined,
-      });
+      const submit = page.root.findByType('form').props.onSubmit as (
+        e: unknown,
+      ) => void;
+      submit({ preventDefault: () => undefined });
+      submit({ preventDefault: () => undefined });
       await tick();
     });
     assert.deepEqual(sent, { score: 8, result: 'passed', feedback: 'Верно' });
+    assert.equal(
+      calls.filter((url) =>
+        url.endsWith('/courses/course/evaluations/submission'),
+      ).length,
+      1,
+    );
+    await act(async () => {
+      await tick();
+    });
+    assert.equal(page.root.findAllByType('form').length, 0);
+    assert.match(JSON.stringify(page.toJSON()), /Оценка сохранена/);
+    await click(button(page, 'Обновить'));
+    await act(async () => {
+      await tick();
+    });
+    await click(button(page, 'Открыть'));
+    await act(async () => {
+      await tick();
+    });
+    await click(button(page, '3. Задание и ответ'));
+    assert.equal(page.root.findAllByType('form').length, 0);
+    assert.match(JSON.stringify(page.toJSON()), /Ваша оценка/);
+    freshCanEdit = false;
+    const getsBeforeReadOnlyCheck = evaluationGetCount;
+    await click(button(page, 'Редактировать'));
+    await act(async () => {
+      await tick();
+    });
+    assert.equal(page.root.findAllByType('form').length, 0);
+    assert.equal(evaluationGetCount, getsBeforeReadOnlyCheck + 1);
+    freshCanEdit = true;
+    await click(button(page, 'Редактировать'));
+    await act(async () => {
+      await tick();
+    });
+    assert.equal(page.root.findAllByType('form').length, 1);
+    assert.equal(page.root.findByType('textarea').props.value, 'Верно');
+    const editSubmit = async () => {
+      await act(async () => {
+        const handler = page.root.findByType('form').props.onSubmit as (
+          e: unknown,
+        ) => void;
+        handler({ preventDefault: () => undefined });
+        handler({ preventDefault: () => undefined });
+        await tick();
+      });
+    };
+    change(page.root.findByType('textarea'), 'Первое изменение');
+    await editSubmit();
+    assert.equal(putCount, 1);
+    assert.equal(page.root.findAllByType('form').length, 0);
+    assert.match(JSON.stringify(page.toJSON()), /Первое изменение/);
+    await click(button(page, 'Редактировать'));
+    assert.equal(
+      page.root.findByType('textarea').props.value,
+      'Первое изменение',
+    );
+    change(
+      page.root
+        .findAllByType('input')
+        .find((field) => field.props.type === 'number')!,
+      '9',
+    );
+    await editSubmit();
+    assert.equal(putCount, 2);
+    assert.deepEqual(updatedBodies, [
+      { feedback: 'Первое изменение' },
+      { score: 9 },
+    ]);
+    assert.equal(currentScore, 9);
+    assert.equal(page.root.findAllByType('form').length, 0);
+    assert.equal(
+      calls.filter((url) =>
+        url.endsWith('/courses/course/evaluations/submission'),
+      ).length,
+      1,
+    );
+    putMode = 'confirm-after-network';
+    await click(button(page, 'Редактировать'));
+    await act(async () => {
+      await tick();
+    });
+    change(page.root.findByType('textarea'), 'Подтверждено после ошибки сети');
+    await editSubmit();
+    assert.equal(putCount, 3);
+    assert.equal(page.root.findAllByType('form').length, 0);
+    assert.match(
+      JSON.stringify(page.toJSON()),
+      /Подтверждено после ошибки сети/,
+    );
+
+    putMode = 'not-saved';
+    await click(button(page, 'Редактировать'));
+    await act(async () => {
+      await tick();
+    });
+    change(page.root.findByType('textarea'), 'Черновик без подтверждения');
+    await editSubmit();
+    assert.equal(putCount, 4);
+    assert.equal(page.root.findAllByType('form').length, 1);
+    assert.equal(
+      page.root.findByType('textarea').props.value,
+      'Черновик без подтверждения',
+    );
+    putMode = 'success';
+    await editSubmit();
+    assert.equal(putCount, 5);
+    assert.equal(page.root.findAllByType('form').length, 0);
+
+    putMode = 'confirm-after-network';
+    freshCanEdit = false;
+    failNextEvaluationGet = true;
+    await click(button(page, 'Редактировать'));
+    await act(async () => {
+      await tick();
+    });
+    assert.equal(page.root.findAllByType('form').length, 0);
+    freshCanEdit = true;
+    await click(button(page, 'Редактировать'));
+    await act(async () => {
+      await tick();
+    });
+    change(page.root.findByType('textarea'), 'Неопределённый ответ');
+    failNextEvaluationGet = true;
+    await editSubmit();
+    assert.equal(putCount, 6);
+    assert.equal(page.root.findAllByType('form').length, 1);
+    assert.equal(
+      page.root.findByType('textarea').props.value,
+      'Неопределённый ответ',
+    );
+    freshCanEdit = false;
+    await click(button(page, 'Сверить оценку'));
+    await act(async () => {
+      await tick();
+    });
+    assert.equal(putCount, 6);
+    assert.equal(page.root.findAllByType('form').length, 0);
+    assert.match(
+      JSON.stringify(page.toJSON()),
+      /недоступна для редактирования/,
+    );
+  } finally {
+    await unmount(page);
+    usePermissionStore.getState().setPermissions(permissions);
+  }
+});
+
+void test('review policy gates creation and editing only for the matching course version', async () => {
+  const previousPermissions = usePermissionStore.getState().permissions;
+  usePermissionStore
+    .getState()
+    .setPermissions(['assessment:read_review', 'assessment:review']);
+  let evaluations: Array<Record<string, unknown>> = [];
+  let createCount = 0;
+  responder = (url, options) => {
+    const pathname = new URL(url, window.location.origin).pathname;
+    if (pathname === '/api/v1/attempts/courses/policy-course')
+      return Response.json({
+        items: [
+          {
+            id: 'policy-attempt',
+            memberId: 'learner',
+            assignmentId: 'policy-task',
+            versionId: 'task-version',
+            courseVersionId: 'attempt-version',
+            unitType: 'lesson',
+            unitId: 'lesson',
+          },
+        ],
+      });
+    if (pathname === '/api/v1/attempts/policy-attempt/courses/policy-course')
+      return Response.json({ status: 'submitted', answers: {} });
+    if (pathname === '/api/v1/assignments/policy-task/versions/task-version')
+      return Response.json({
+        title: 'Policy test',
+        version: 1,
+        rules: { maxScore: 10 },
+        content: {},
+      });
+    if (
+      pathname ===
+      '/api/v1/courses/policy-course/evaluations/attempt/policy-attempt'
+    )
+      return Response.json({ items: evaluations, meta: { hasNext: false } });
+    if (
+      pathname === '/api/v1/courses/policy-course/evaluations/policy-attempt' &&
+      options?.method === 'POST'
+    ) {
+      createCount += 1;
+      return Response.json({
+        id: 'new-evaluation',
+        examinerId: 'teacher',
+        examinerType: 'teacher',
+        canEdit: true,
+        status: 'completed',
+        result: 'passed',
+        score: 10,
+        feedback: 'ok',
+        completedAt: null,
+      });
+    }
+    throw new Error('Unexpected request: ' + pathname);
+  };
+  async function openReview(policy: string, policyVersionId: string) {
+    const page = await render(
+      <ReviewQueue
+        courseId="policy-course"
+        evaluationPolicy={policy}
+        evaluationPolicyVersionId={policyVersionId}
+      />,
+    );
+    await click(button(page, 'Открыть'));
+    await act(async () => {
+      await tick();
+    });
+    await click(button(page, '3. Задание и ответ'));
+    return page;
+  }
+  try {
+    evaluations = [];
+    const aiOnlyCreate = await openReview('AI_ONLY', 'attempt-version');
+    assert.equal(aiOnlyCreate.root.findAllByType('form').length, 0);
+    assert.match(JSON.stringify(aiOnlyCreate.toJSON()), /AI_ONLY/);
+    await unmount(aiOnlyCreate);
+
+    evaluations = [
+      {
+        id: 'own',
+        examinerId: 'teacher',
+        examinerType: 'teacher',
+        canEdit: true,
+        status: 'completed',
+        result: 'passed',
+        score: 10,
+        feedback: 'ok',
+        completedAt: null,
+      },
+    ];
+    const aiOnlyEdit = await openReview('AI_ONLY', 'attempt-version');
+    assert.equal(
+      aiOnlyEdit.root
+        .findAllByType('button')
+        .some((item) => item.children.includes('Редактировать')),
+      false,
+    );
+    assert.match(JSON.stringify(aiOnlyEdit.toJSON()), /AI_ONLY/);
+    await unmount(aiOnlyEdit);
+
+    evaluations = [
+      {
+        id: 'ai-pending',
+        examinerId: null,
+        examinerType: 'ai',
+        canEdit: false,
+        status: 'processing',
+        result: 'needs_revision',
+        score: 4,
+        feedback: 'pending',
+        completedAt: null,
+      },
+    ];
+    const hybridPending = await openReview('HYBRID', 'attempt-version');
+    assert.equal(hybridPending.root.findAllByType('form').length, 0);
+    assert.match(
+      JSON.stringify(hybridPending.toJSON()),
+      /после завершения проверки ИИ/,
+    );
+    await unmount(hybridPending);
+
+    evaluations = [];
+    const mismatchedVersion = await openReview('AI_ONLY', 'different-version');
+    assert.equal(mismatchedVersion.root.findAllByType('form').length, 1);
+    assert.equal(createCount, 0);
+    await unmount(mismatchedVersion);
+  } finally {
+    usePermissionStore.getState().setPermissions(previousPermissions);
+  }
+});
+
+void test('late evaluation GET cannot overwrite the queue after switching courses', async () => {
+  const previousPermissions = usePermissionStore.getState().permissions;
+  usePermissionStore
+    .getState()
+    .setPermissions(['assessment:read_review', 'assessment:review']);
+  let resolvePending: ((response: Response) => void) | undefined;
+  responder = (url) => {
+    const pathname = new URL(url, window.location.origin).pathname;
+    if (pathname === '/api/v1/attempts/courses/course-one')
+      return Response.json({
+        items: [
+          {
+            id: 'attempt-one',
+            memberId: 'learner-one',
+            assignmentId: 'task-one',
+            versionId: 'version-one',
+            courseVersionId: 'course-version-one',
+            unitType: 'lesson',
+            unitId: 'lesson-one',
+          },
+        ],
+      });
+    if (pathname === '/api/v1/attempts/courses/course-two')
+      return Response.json({
+        items: [
+          {
+            id: 'attempt-two',
+            memberId: 'learner-two',
+            assignmentId: 'task-two',
+            versionId: 'version-two',
+            courseVersionId: 'course-version-two',
+            unitType: 'lesson',
+            unitId: 'lesson-two',
+          },
+        ],
+      });
+    if (
+      pathname === '/api/v1/attempts/attempt-one/courses/course-one' ||
+      pathname === '/api/v1/attempts/attempt-two/courses/course-two'
+    )
+      return Response.json({ status: 'submitted', answers: {} });
+    if (
+      pathname === '/api/v1/assignments/task-one/versions/version-one' ||
+      pathname === '/api/v1/assignments/task-two/versions/version-two'
+    )
+      return Response.json({
+        title: 'Task',
+        rules: { maxScore: 10 },
+        content: {},
+      });
+    if (
+      pathname === '/api/v1/courses/course-one/evaluations/attempt/attempt-one'
+    )
+      return Response.json({
+        items: [
+          {
+            id: 'evaluation-one',
+            examinerId: 'teacher',
+            examinerType: 'teacher',
+            canEdit: true,
+            status: 'completed',
+            result: 'passed',
+            score: 9,
+            feedback: 'stale old evaluation',
+            completedAt: null,
+          },
+        ],
+        meta: { hasNext: false },
+      });
+    if (
+      pathname === '/api/v1/courses/course-two/evaluations/attempt/attempt-two'
+    )
+      return Response.json({ items: [], meta: { hasNext: false } });
+    if (pathname === '/api/v1/courses/course-one/evaluations/evaluation-one')
+      return new Promise<Response>((resolve) => {
+        resolvePending = resolve;
+      });
+    throw new Error('Unexpected request: ' + pathname);
+  };
+  const page = await render(<ReviewQueue courseId="course-one" />);
+  try {
+    await click(button(page, 'Открыть'));
+    await act(async () => {
+      await tick();
+    });
+    await click(button(page, '3. Задание и ответ'));
+    await click(button(page, 'Редактировать'));
+    assert.ok(resolvePending);
+    await act(async () => {
+      page.update(<ReviewQueue courseId="course-two" />);
+      await tick();
+    });
+    const resolve = resolvePending;
+    assert.ok(resolve);
+    await act(async () => {
+      resolve(
+        Response.json({
+          id: 'evaluation-one',
+          examinerId: 'teacher',
+          examinerType: 'teacher',
+          canEdit: true,
+          status: 'completed',
+          result: 'passed',
+          score: 9,
+          feedback: 'stale old evaluation',
+          completedAt: null,
+        }),
+      );
+      await tick();
+    });
+    const tree = JSON.stringify(page.toJSON());
+    assert.match(tree, /rner-two/);
+    assert.doesNotMatch(tree, /stale old evaluation/);
+  } finally {
+    await unmount(page);
+    usePermissionStore.getState().setPermissions(previousPermissions);
+  }
+});
+
+void test('PUT reconciliation rebases unchanged fields and requires explicit resolution for same-field conflicts', async () => {
+  const previousPermissions = usePermissionStore.getState().permissions;
+  usePermissionStore
+    .getState()
+    .setPermissions(['assessment:read_review', 'assessment:review']);
+  let evaluation: Record<string, unknown> = {
+    id: 'rebase-evaluation',
+    examinerId: 'teacher',
+    examinerType: 'teacher',
+    canEdit: true,
+    status: 'completed',
+    result: 'passed',
+    score: 8,
+    feedback: 'Original feedback',
+    completedAt: null,
+  };
+  let failNextPut = false;
+  let scoreOnNextGet: number | null = null;
+  const putBodies: Record<string, unknown>[] = [];
+  responder = (url, options) => {
+    const pathname = new URL(url, window.location.origin).pathname;
+    if (pathname === '/api/v1/attempts/courses/rebase-course')
+      return Response.json({
+        items: [
+          {
+            id: 'rebase-attempt',
+            memberId: 'learner',
+            assignmentId: 'rebase-task',
+            versionId: 'rebase-version',
+            courseVersionId: 'rebase-course-version',
+            unitType: 'lesson',
+            unitId: 'lesson',
+          },
+        ],
+      });
+    if (pathname === '/api/v1/attempts/rebase-attempt/courses/rebase-course')
+      return Response.json({ status: 'submitted', answers: {} });
+    if (pathname === '/api/v1/assignments/rebase-task/versions/rebase-version')
+      return Response.json({
+        title: 'Rebase test',
+        rules: { maxScore: 10 },
+        content: {},
+      });
+    if (
+      pathname ===
+      '/api/v1/courses/rebase-course/evaluations/attempt/rebase-attempt'
+    )
+      return Response.json({ items: [evaluation], meta: { hasNext: false } });
+    if (
+      pathname === '/api/v1/courses/rebase-course/evaluations/rebase-evaluation'
+    ) {
+      if (options?.method === 'PUT') {
+        const body = JSON.parse(
+          typeof options.body === 'string' ? options.body : '{}',
+        ) as Record<string, unknown>;
+        putBodies.push(body);
+        if (failNextPut) {
+          failNextPut = false;
+          return Promise.reject(new TypeError('network unavailable'));
+        }
+        evaluation = {
+          ...evaluation,
+          ...(typeof body.result === 'string' ? { result: body.result } : {}),
+          ...(typeof body.score === 'number' ? { score: body.score } : {}),
+          ...(typeof body.feedback === 'string'
+            ? { feedback: body.feedback }
+            : {}),
+        };
+        return Response.json(evaluation);
+      }
+      if (scoreOnNextGet !== null) {
+        evaluation = { ...evaluation, score: scoreOnNextGet };
+        scoreOnNextGet = null;
+      }
+      return Response.json(evaluation);
+    }
+    throw new Error('Unexpected request: ' + pathname);
+  };
+  const page = await render(<ReviewQueue courseId="rebase-course" />);
+  try {
+    await click(button(page, 'Открыть'));
+    await act(async () => {
+      await tick();
+    });
+    await click(button(page, '3. Задание и ответ'));
+    await click(button(page, 'Редактировать'));
+    await act(async () => {
+      await tick();
+    });
+    const change = (field: ReactTestInstance, value: string) =>
+      act(() => {
+        (field.props.onChange as (event: unknown) => void)({
+          target: { value },
+        });
+      });
+    const submit = async () =>
+      act(async () => {
+        const handler = page.root.findByType('form').props.onSubmit as (
+          event: unknown,
+        ) => void;
+        handler({ preventDefault: () => undefined });
+        await tick();
+      });
+
+    change(page.root.findByType('textarea'), 'Updated feedback');
+    failNextPut = true;
+    scoreOnNextGet = 9;
+    await submit();
+    assert.equal(page.root.findByType('input').props.value, '9');
+    assert.equal(
+      page.root.findByType('textarea').props.value,
+      'Updated feedback',
+    );
+    await submit();
+    assert.deepEqual(putBodies, [
+      { feedback: 'Updated feedback' },
+      { feedback: 'Updated feedback' },
+    ]);
+    assert.equal(evaluation.score, 9);
+    assert.equal(evaluation.feedback, 'Updated feedback');
+
+    await click(button(page, 'Редактировать'));
+    await act(async () => {
+      await tick();
+    });
+    change(
+      page.root
+        .findAllByType('input')
+        .find((field) => field.props.type === 'number')!,
+      '10',
+    );
+    failNextPut = true;
+    scoreOnNextGet = 7;
+    await submit();
+    assert.equal(
+      page.root
+        .findAllByType('input')
+        .find((field) => field.props.type === 'number')!.props.value,
+      '7',
+    );
+    assert.match(JSON.stringify(page.toJSON()), /10 баллов/);
+    await click(button(page, 'Применить мой черновик'));
+    assert.equal(
+      page.root
+        .findAllByType('input')
+        .find((field) => field.props.type === 'number')!.props.value,
+      '10',
+    );
+    await submit();
+    assert.deepEqual(putBodies.at(-1), { score: 10 });
+    assert.equal(evaluation.score, 10);
+  } finally {
+    await unmount(page);
+    usePermissionStore.getState().setPermissions(previousPermissions);
+  }
+});
+
+void test('review queue remains hidden without read-review permission', async () => {
+  const permissions = usePermissionStore.getState().permissions;
+  usePermissionStore.getState().setPermissions([]);
+  const page = await render(<ReviewQueue courseId="course" />);
+  try {
+    assert.equal(page.toJSON(), null);
+    assert.equal(
+      calls.some((url) => url.includes('/attempts/courses/course')),
+      false,
+    );
   } finally {
     await unmount(page);
     usePermissionStore.getState().setPermissions(permissions);

@@ -2,7 +2,7 @@ import { toText } from '@/shared/lib/text';
 // Список адресов для приглашения: ввод нескольких email, проверка формата,
 // подсказка «есть в системе / нет в системе» и последовательная отправка.
 // Общий для окон «Пригласить на курс», «в организацию» и «в систему».
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { EMAIL_RE } from '@/entities/invitation';
 import { findUserByEmail, type User } from '@/entities/user';
 
@@ -20,11 +20,20 @@ export type EmailRows = ReturnType<typeof useEmailRows>;
 
 export const MAX_EMAILS = 20;
 
-export function useEmailRows() {
+export function useEmailRows(contextKey = '') {
   const lookupCache = useRef(new Map<string, User | null>());
+  const contextGeneration = useRef(0);
   const [draft, setDraft] = useState('');
   const [draftError, setDraftError] = useState('');
   const [rows, setRows] = useState<EmailRow[]>([]);
+
+  useEffect(() => {
+    contextGeneration.current += 1;
+    lookupCache.current.clear();
+    setRows([]);
+    setDraft('');
+    setDraftError('');
+  }, [contextKey]);
 
   const updateRow = useCallback(
     (
@@ -46,6 +55,7 @@ export function useEmailRows() {
   // Пользователь проверяется точечным запросом по email только когда адрес введён целиком.
   const checkEmail = useCallback(
     async (email: string) => {
+      const generation = contextGeneration.current;
       if (lookupCache.current.has(email)) {
         const user = lookupCache.current.get(email) ?? null;
         updateRow(email, { status: user ? 'found' : 'new', user }, 'checking');
@@ -53,9 +63,11 @@ export function useEmailRows() {
       }
       try {
         const user = await findUserByEmail(email);
+        if (generation !== contextGeneration.current) return;
         lookupCache.current.set(email, user);
         updateRow(email, { status: user ? 'found' : 'new', user }, 'checking');
       } catch {
+        if (generation !== contextGeneration.current) return;
         // Проверка — только подсказка: приглашение всё равно можно отправить.
         updateRow(email, { status: 'unknown', user: null }, 'checking');
       }
@@ -110,11 +122,33 @@ export function useEmailRows() {
     [checkEmail, rows],
   );
 
+  const addFoundUser = useCallback(
+    (user: User): boolean => {
+      const email = toText(user.email).trim().toLowerCase();
+      if (!EMAIL_RE.test(email)) return false;
+      if (rows.some((row) => row.email.toLowerCase() === email)) return true;
+      if (rows.length >= MAX_EMAILS) {
+        setDraftError(`За один раз можно пригласить до ${MAX_EMAILS} человек.`);
+        return false;
+      }
+      lookupCache.current.set(email, user);
+      setRows((current) => [
+        ...current,
+        { email, status: 'found', user, message: '' },
+      ]);
+      setDraftError('');
+      return true;
+    },
+    [rows],
+  );
+
   const removeRow = useCallback((email: string) => {
     setRows((current) => current.filter((row) => row.email !== email));
   }, []);
 
   const reset = useCallback(() => {
+    contextGeneration.current += 1;
+    lookupCache.current.clear();
     setRows([]);
     setDraft('');
     setDraftError('');
@@ -162,6 +196,7 @@ export function useEmailRows() {
     setDraftError,
     rows,
     addEmails,
+    addFoundUser,
     removeRow,
     reset,
     sendAll,

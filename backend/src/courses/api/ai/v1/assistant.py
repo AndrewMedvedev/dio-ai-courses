@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from uuid import UUID
 
 from ddf.ratelimit import TokenBucketPolicy
@@ -66,7 +65,7 @@ async def chat_with_editor(
     return ChatDTO(
         chat_id=request.chat_id,
         role="assistant",
-        content=asdict(result),
+        content=result.model_dump(),
     )
 
 

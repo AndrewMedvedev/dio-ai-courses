@@ -27,6 +27,7 @@ const QUICK_PROMPTS = [
 
 export interface LessonAiChatProps {
   courseId: string;
+  courseVersionId?: string;
   lessonId?: string;
   lessonTitle?: string;
   contentBlocks?: unknown[];
@@ -41,6 +42,7 @@ export interface LessonAiChatProps {
 /** Чат с ИИ-наставником по материалам урока — в общей панели ИИ-чата справа. */
 export function LessonAiChat({
   courseId,
+  courseVersionId,
   lessonId,
   lessonTitle,
   contentBlocks = [],
@@ -55,8 +57,14 @@ export function LessonAiChat({
   const latestAssistantMessageRef = useRef<string | null>(null);
   const didObserveMessagesRef = useRef(false);
   const conversationKey = useMemo(
-    () => createAgentConversationKey('mentor', courseId, lessonId, scope),
-    [courseId, lessonId, scope],
+    () =>
+      createAgentConversationKey(
+        'mentor',
+        courseId,
+        `${courseVersionId || 'unresolved'}:${lessonId || ''}`,
+        scope,
+      ),
+    [courseId, courseVersionId, lessonId, scope],
   );
   const [inputValue, setInputValue] = useLocalState(
     `mentor-input:${conversationKey}`,
@@ -108,7 +116,7 @@ export function LessonAiChat({
 
   const sendMessage = async (value: string = inputValue) => {
     const prompt = value.trim();
-    if (!prompt || isSending || !courseId) return;
+    if (!prompt || isSending || !courseId || !courseVersionId) return;
 
     setInputValue('');
     try {
@@ -116,6 +124,7 @@ export function LessonAiChat({
         key: conversationKey,
         agent: 'mentor',
         courseId,
+        versionId: courseVersionId,
         content: prompt,
         contentBlocks,
       });
@@ -162,7 +171,7 @@ export function LessonAiChat({
                 void sendMessage(prompt);
                 inputRef.current?.focus({ preventScroll: true });
               }}
-              disabled={isSending || !courseId}
+              disabled={isSending || !courseId || !courseVersionId}
               label="Быстрые запросы"
             />
           </ChatEmpty>
@@ -185,7 +194,7 @@ export function LessonAiChat({
         onSubmit={() => sendMessage()}
         busy={isSending}
         onStop={() => cancelRequest(conversationKey)}
-        disabled={!courseId}
+        disabled={!courseId || !courseVersionId}
         textareaRef={inputRef}
         placeholder={
           isSending ? 'Можно написать следующий вопрос…' : 'Спросите про урок…'

@@ -103,6 +103,8 @@ def _install_isolated_imports():
     repos.ModuleRepoDep = Annotated[Any, Dependency(_module_repo_provider)]
     repos.get_module_repo = _module_repo_provider
     repos.get_member_repo = _member_provider
+    repos.get_generation_session_repo = _repo_provider
+    repos.GenerationSessionRepoDep = Annotated[Any, Dependency(_repo_provider)]
     repos.UnitRepoDep = Annotated[Any, Dependency(_repo_provider)]
     sys.modules[repos.__name__] = repos
 
@@ -122,6 +124,11 @@ def _install_isolated_imports():
         raise AssertionError("Progress services are outside the learning structure HTTP test")
 
     learning_services.get_progress = _unexpected_progress
+
+    async def _unexpected_basic_info(*args, **kwargs):
+        raise AssertionError("Basic info is outside the course versioning HTTP test")
+
+    learning_services.get_basic_info = _unexpected_basic_info
     sys.modules[learning_services.__name__] = learning_services
     for package_name, package_path in (
         ("src.courses.api.learning", _SRC / "courses" / "api" / "learning"),
@@ -164,7 +171,8 @@ def _install_isolated_imports():
         THEORY_SESSION_ROUTER, \
         THEORY_READ_PERMISSION, \
         COURSE_READ_PERMISSION, \
-        LESSON_PROGRESS_CREATE
+        LESSON_PROGRESS_CREATE, \
+        NAVIGATION_POLICY
     COURSE_ROUTER = course_router
     MATERIAL_ROUTERS = (lesson_router, module_router)
     ENROLLMENT_ROUTER = enrollment_router
@@ -173,6 +181,9 @@ def _install_isolated_imports():
     THEORY_SESSION_ROUTER = theory_session_router
     LESSON_PROGRESS_CREATE = lesson_progress_create
     import src.courses.application.learning.policies
+    from src.courses.application.catalog.enums import NavigationPolicy
+
+    NAVIGATION_POLICY = NavigationPolicy
     from src.courses.domain.catalog.entities import Course, CourseVersion
     from src.courses.domain.catalog.enums import CourseVersionStatus, DifficultyLevel
     from src.courses.domain.enrollment.vo import MemberRole
@@ -300,7 +311,7 @@ def _version(context, course_id, version_id, status=None, **changes):
         description="Old description",
         difficulty=context["DifficultyLevel"].BEGINNER,
         tags=["old"],
-        image_url="https://image.test/old.png",
+        image_id="image-id",
         learning_objectives=["old objective"],
         course_settings={"navigation_policy": "free"},
         assignment_settings={"practice_enabled": True},
@@ -314,7 +325,7 @@ def _set_update_version(context, course_id, version, *, archived_course=False):
     context["course_repo"].lock_for_update.return_value = context["Course"](
         creator_id=context["identity"].id,
         organization_id=context["identity"].organization_id,
-        archived_at=None if not archived_course else __import__("datetime").datetime.now(),
+        deleted_at=__import__("datetime").datetime.now() if archived_course else None,
     )
     context["version_repo"].lock_for_update.return_value = version
     _authorize_course(context, course_id)
@@ -1084,7 +1095,7 @@ def test_version_creation_http_authorization(identity_case, expected_status, api
     if identity_case == "foreign_org":
         org_id = uuid4()
     elif identity_case == "student":
-        role = api_client["MemberRole"].STUDENT
+        role = api_client["MemberRole"].MEMBER
     elif identity_case == "no_permission":
         permissions = set()
     api_client["identity_holder"]["value"] = api_client["Identity"](
@@ -1392,7 +1403,7 @@ def test_lesson_progress_create_http_checks_exact_module_parent(api_client, monk
         id=uuid4(),
         user_id=user_id,
         course_id=course_id,
-        role=api_client["MemberRole"].STUDENT,
+        role=api_client["MemberRole"].MEMBER,
         course_version_id=version_id,
     )
     api_client["identity_holder"]["value"] = api_client["Identity"](
@@ -1403,7 +1414,7 @@ def test_lesson_progress_create_http_checks_exact_module_parent(api_client, monk
         roles=frozenset(),
     )
     api_client["member_repo"].read_active_student_for_course.return_value = member
-    api_client["member_repo"].read_role.return_value = api_client["MemberRole"].STUDENT
+    api_client["member_repo"].read_role.return_value = api_client["MemberRole"].MEMBER
     api_client["lesson_repo"].read_course_ownership.side_effect = lambda lesson_id: (
         course_id,
         api_client["identity"].id,
@@ -1480,11 +1491,11 @@ def test_theory_session_history_http_checks_member_version_and_preserves_teacher
         id=member_id,
         user_id=uuid4(),
         course_id=course_id,
-        role=member_role.STUDENT,
+        role=member_role.MEMBER,
         course_version_id=version_id,
     )
     api_client["course_repo"].find.return_value = []
-    api_client["member_repo"].read_role.return_value = member_role.STUDENT
+    api_client["member_repo"].read_role.return_value = member_role.MEMBER
     api_client["member_repo"].read_active_student_for_course.return_value = SimpleNamespace(
         id=uuid4(),
         course_version_id=version_id,
@@ -1560,7 +1571,7 @@ def test_student_can_read_own_theory_session_history_http(api_client):
         id=member_id,
         user_id=identity.id,
         course_id=course_id,
-        role=member_role.STUDENT,
+        role=member_role.MEMBER,
         course_version_id=version_id,
     )
     api_client["member_repo"].read_active_member_for_course.return_value = member
@@ -1605,7 +1616,7 @@ def test_lesson_theory_session_create_and_patch_check_member_and_version_http(ap
         id=member_id,
         user_id=identity.id,
         course_id=course_id,
-        role=MemberRole.STUDENT,
+        role=MemberRole.MEMBER,
         course_version_id=version_id,
     )
     api_client["course_repo"].create.return_value = SimpleNamespace(

@@ -105,6 +105,7 @@ export interface LessonContentChange {
 
 export interface LessonContentEditorProps {
   courseId: string;
+  versionId?: string;
   lesson: EditableLesson;
   onChange: (change: LessonContentChange) => void;
   contentLabel?: string;
@@ -134,6 +135,7 @@ function readEditorBlocks(lesson: EditableLesson, allowEmptyLesson: boolean) {
 /** Редактор контента урока: блоки, вставка, импорт файлов и ИИ-редактор блока. */
 export function LessonContentEditor({
   courseId,
+  versionId,
   lesson,
   onChange,
   contentLabel = 'Теория',
@@ -191,7 +193,7 @@ export function LessonContentEditor({
   const aiTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const aiConversationKey = createAgentConversationKey(
     'editor',
-    courseId,
+    versionId || 'unresolved-version',
     `${lesson.id}:${conversationId}`,
   );
   const aiConversation = useAgentStore(
@@ -530,6 +532,10 @@ export function LessonContentEditor({
     if (!activeBlock || activeBlock.content_type === 'video') {
       return;
     }
+    if (!versionId) {
+      setProposalError('Не удалось определить редактируемую версию курса.');
+      return;
+    }
 
     const currentBlock = stripUiFields(activeBlock);
     setProposalError('');
@@ -558,6 +564,7 @@ export function LessonContentEditor({
         key: aiConversationKey,
         agent: 'editor',
         courseId,
+        versionId,
         content: prompt,
         contentBlocks: blocks
           .filter((block) => block.id !== activeBlock.id)
@@ -1160,7 +1167,7 @@ export function LessonContentEditor({
           value={aiInput}
           onChange={setAiInput}
           onSubmit={askAi}
-          disabled={!referenceImagesReady}
+          disabled={!referenceImagesReady || !versionId}
           attachDisabled={!referenceImagesReady || isAiSending}
           busy={isAiSending}
           onStop={() => cancelAgentRequest(aiConversationKey)}

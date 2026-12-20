@@ -14,6 +14,7 @@ import {
   ChatNotice,
   ChatThread,
   ChatTyping,
+  GenerationControl,
   IconNewChat,
   IconRetry,
 } from '@/shared/ui/ai-chat';
@@ -27,6 +28,7 @@ import {
   looksLikeLaunchConfirmation,
   useAgentStore,
 } from '@/entities/agent-chat';
+import { cancelAndResolveGeneration } from '@/entities/course';
 import { isAgentMockEnabled } from '@/shared/lib/agent-mock';
 import {
   useGenerationJobsStore,
@@ -106,7 +108,8 @@ export function AgentInterviewDialog({
   const messages = conversation?.messages || [];
   const isThinking = conversation?.status === 'loading';
   const error = conversation?.status === 'error' ? conversation.error : '';
-  const isRunning = job?.status === 'running';
+  const isRunning = job?.status === 'running' || job?.status === 'cancelling';
+
   const isDone = job?.status === 'done';
   const isFailed = job?.status === 'error';
   const awaitingConfirmation =
@@ -180,6 +183,7 @@ export function AgentInterviewDialog({
   };
 
   const resetDialog = () => {
+    if (job?.status === 'cancelling') return;
     cancelRequest(conversationKey);
     clearConversation(conversationKey);
     removeJob(jobKey);
@@ -198,6 +202,11 @@ export function AgentInterviewDialog({
     const result = job;
     resetDialog();
     onStartAnother?.(result);
+  };
+
+  const startAfterCancellation = () => {
+    resetDialog();
+    onStartAnother?.(null);
   };
 
   const finishAndOpen = () => {
@@ -265,23 +274,63 @@ export function AgentInterviewDialog({
           }
         >
           <span className="tw:text-(--muted)">
-            Агент подготовил описание и цели. После запуска генерацию нельзя
-            отменить.
+            Агент подготовил описание и цели. После запуска генерацию можно
+            остановить.
           </span>
         </ChatCard>
       ) : null}
-      {isRunning ? (
-        <ChatCard
-          className="agent-chat-status"
-          role="status"
+      {isRunning && job ? (
+        <GenerationControl
           title={texts.running(job)}
-        >
-          <ChatTyping label="Генерация идёт" />
-          <span className="tw:text-(--muted)">
-            Новые данные появятся в редакторе автоматически.
-          </span>
-        </ChatCard>
+          material={kind === 'module' ? 'module' : 'lesson'}
+          state={job.status === 'cancelling' ? 'cancelling' : 'running'}
+          canCancel={!isAgentMockEnabled() && Boolean(job.taskId)}
+          onCancel={async () => {
+            const taskId = job.taskId;
+            if (!taskId)
+              throw new Error('Не удалось определить ключ генерации.');
+            const store = useGenerationJobsStore.getState();
+            const current = store.jobs[jobKey];
+            if (
+              current?.taskId !== taskId ||
+              current.chatKey !== conversationKey
+            )
+              return;
+            const resolution = await cancelAndResolveGeneration(taskId);
+            const latest = useGenerationJobsStore.getState().jobs[jobKey];
+            if (
+              latest?.taskId !== taskId ||
+              latest.chatKey !== conversationKey ||
+              latest.status === 'done' ||
+              latest.status === 'error' ||
+              latest.status === 'cancelled'
+            )
+              return;
+            if (resolution.session.generationKey !== taskId) {
+              throw new Error('Сервер вернул состояние другого задания.');
+            }
+            if (resolution.session.status === 'cancelled') {
+              store.updateJob(jobKey, { status: 'cancelled', error: '' });
+            } else if (resolution.session.status === 'cancelling') {
+              store.updateJob(jobKey, { status: 'cancelling', error: '' });
+            } else if (
+              resolution.session.status === 'running' ||
+              resolution.session.status === 'pending'
+            ) {
+              store.updateJob(jobKey, { status: 'running' });
+              if (resolution.requestError) throw resolution.requestError;
+            }
+          }}
+        />
+      ) : job?.status === 'cancelled' ? (
+        <GenerationControl
+          title="Генерация отменена"
+          material={kind === 'module' ? 'module' : 'lesson'}
+          state="cancelled"
+          onNewScenario={startAfterCancellation}
+        />
       ) : null}
+
       {isDone ? (
         <ChatCard
           className="agent-chat-status is-done"
@@ -348,7 +397,7 @@ export function AgentInterviewDialog({
               <ChatIconButton
                 label="Начать новый диалог"
                 onClick={() => setIsResetOpen(true)}
-                disabled={isThinking}
+                disabled={isThinking || job?.status === 'cancelling'}
               >
                 <IconNewChat />
               </ChatIconButton>
@@ -371,7 +420,7 @@ export function AgentInterviewDialog({
               {canReset ? (
                 <ChatButton
                   onClick={() => setIsResetOpen(true)}
-                  disabled={isThinking}
+                  disabled={isThinking || job?.status === 'cancelling'}
                 >
                   Начать новый диалог
                 </ChatButton>

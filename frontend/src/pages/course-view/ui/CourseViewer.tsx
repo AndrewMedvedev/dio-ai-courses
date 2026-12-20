@@ -1011,6 +1011,7 @@ export function CourseViewer({
                 allowGrade={access.canReview}
                 unitNames={assessmentUnitNames}
                 evaluationPolicy={evaluationPolicy}
+                evaluationPolicyVersionId={course.versionId ?? ''}
               />
             )}
             {activeAssessmentSection === 'settings' &&
@@ -1315,6 +1316,7 @@ export function CourseViewer({
         chatKey={selectedLesson?.id || 'no-lesson'}
         chatProps={{
           courseId: course.id,
+          courseVersionId: course.versionId,
           lessonId: selectedLesson?.id,
           lessonTitle: selectedLesson?.title,
           contentBlocks,

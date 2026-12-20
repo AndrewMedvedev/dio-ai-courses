@@ -24,7 +24,7 @@ from src.iam.domain.exceptions import PermissionDeniedError
 from src.shared.domain.exceptions import ForbiddenError
 
 
-def _setup(role=MemberRole.STUDENT):
+def _setup(role=MemberRole.MEMBER):
     course_id, version_id, user_id, org_id = uuid4(), uuid4(), uuid4(), uuid4()
     course = Course(
         id=course_id,
@@ -63,6 +63,7 @@ def _setup(role=MemberRole.STUDENT):
     course_repo.lock_for_update.return_value = course
     version_repo.read_for_course.return_value = version
     version_repo.read.return_value = version
+    version_repo.read_with_course_id.return_value = version
     member_repo.read_with_course_id.return_value = None
     member_repo.exists.return_value = False
     member_repo.create.side_effect = lambda member: member

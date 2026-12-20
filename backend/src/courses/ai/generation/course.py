@@ -10,7 +10,6 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.courses.ai.agents.reasoner import reasoner_agent
@@ -92,7 +91,7 @@ class CourseAgent:
     async def plan_course_structure(
         self,
         state: CourseAgentState,
-    ) -> dict[str, CourseStructure | Course]:
+    ) -> dict[str, CourseStructure | Course | CourseVersion]:
         """Планирование структуры курса используя информацию, полученную в ходе размышлений"""
 
         logger.info(
@@ -108,7 +107,11 @@ class CourseAgent:
             messages=[{"role": "user", "content": state.get("thinks", "")}],
         )
         if result.output is None:
-            raise ValueError
+            raise RuntimeError(
+                f"Course planner returned no structured output: "
+                f"course_version_id={state['generation_context'].course_version_id}"
+            )
+
         course = Course(
             creator_id=state["generation_context"].user_id,
             organization_id=state["generation_context"].organization_id,
@@ -134,19 +137,30 @@ class CourseAgent:
             "version": version,
         }
 
-    async def save_course(
-        self,
-        state: CourseAgentState,
-    ) -> None:
-        course, version = state["course"], state["version"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
+    async def save_course(self, state: CourseAgentState) -> None:
+        course, version = state["course"], state["version"]  # type: ignore
+
         try:
-            await self._course_repo.create(course)
+            existing_version = await self._version_repo.read(version.id)
+
+            if existing_version is not None:
+                if existing_version.course_id != course.id:
+                    raise RuntimeError(
+                        f"Course version {version.id} belongs to "
+                        f"another course: {existing_version.course_id}"
+                    )
+                await self._session.commit()
+                logger.info("Course version %s already exists", version.id)
+                return
+
+            if not await self._course_repo.exists(course.id):
+                await self._course_repo.create(course)
+
             await self._version_repo.create(version)
-            logger.info("Saving course '%s' to database ...", version.title)
             await self._session.commit()
-        except IntegrityError:
-            await self._session.rollback()
-            logger.exception("Integrity error while saving course %s", version.title)
+
+            logger.info("Course version %s saved", version.id)
+
         except Exception:
             await self._session.rollback()
             raise
@@ -169,6 +183,7 @@ class CourseAgent:
         async with self.semaphore:
             result = await invoke_or_resume(
                 self._module_agent,
+                required_keys=("module",),
                 input_data={
                     "generation_context": generation_context,
                     "audience_description": audience_description,
@@ -221,13 +236,31 @@ class CourseAgent:
     async def update_course(
         self,
         state: CourseAgentState,
-    ) -> None:
+    ) -> dict[str, CourseVersion]:
         version = state["version"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
-        version.change_status(CourseVersionStatus.DRAFT)
-        await self._version_repo.update(version)
-        logger.info("Update course '%s' to database ...", version.title)
 
-        await self._session.commit()
+        try:
+            current = await self._version_repo.read(version.id)
+
+            if current is None:
+                raise RuntimeError(f"Course version {version.id} not found")
+
+            if current.status != CourseVersionStatus.DRAFT:
+                current.change_status(CourseVersionStatus.DRAFT)
+                await self._version_repo.update(current)
+
+            await self._session.commit()
+
+            if version.status != CourseVersionStatus.DRAFT:
+                version.change_status(CourseVersionStatus.DRAFT)
+
+            logger.info("Course version %s finalized", version.id)
+
+            return {"version": version}
+
+        except Exception:
+            await self._session.rollback()
+            raise
 
 
 def build_course_graph(

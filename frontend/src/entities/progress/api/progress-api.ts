@@ -1,24 +1,33 @@
 import { asRecord, asRecords } from '@/shared/api';
 // Прогресс прохождения курса (backend: /progress/*).
-import { requestJson, type PageParams, type RawApiRecord } from '@/shared/api';
+import {
+  requestJson,
+  type CursorPageParams,
+  type RawApiRecord,
+} from '@/shared/api';
 
 // Прогресс всех учеников курса — для автора и преподавателей (страница метрик).
 export async function fetchCourseStudentsProgress(
   courseId: string,
-  { page = 1, size = 100 }: PageParams = {},
+  { cursor, size = 100 }: CursorPageParams = {},
   options: RequestInit = {},
-): Promise<{ items: RawApiRecord[]; total: number; hasNext: boolean }> {
-  const query = new URLSearchParams({ page: String(page), size: String(size) });
+): Promise<{
+  items: RawApiRecord[];
+  nextCursor: string | null;
+  hasNext: boolean;
+  size: number;
+}> {
+  const query = `size=${size}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
   const data = await requestJson(
-    `/progress/courses/${encodeURIComponent(courseId)}/members?${query.toString()}`,
+    `/progress/courses/${encodeURIComponent(courseId)}/members?${query}`,
     options,
   );
   const meta = asRecord(data?.meta);
-  const items = Array.isArray(data) ? data : data?.items || [];
   return {
-    items: asRecords(items),
-    total: Number(meta.total ?? data?.total) || asRecords(items).length,
-    hasNext: Boolean(meta.has_next ?? data?.has_next ?? data?.hasNext),
+    items: asRecords(data?.items),
+    nextCursor: typeof meta.next_cursor === 'string' ? meta.next_cursor : null,
+    hasNext: meta.has_next === true,
+    size: Number(meta.size) || size,
   };
 }
 

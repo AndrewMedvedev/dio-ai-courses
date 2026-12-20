@@ -12,6 +12,8 @@ import type {
   LessonTest,
   PracticeAssignment,
   TestAnswers,
+  EvaluationResponse,
+  EvaluationOutcome,
 } from '../model/types';
 
 export type AssessmentUnitType = 'COURSE_VERSION' | 'MODULE' | 'LESSON';
@@ -29,6 +31,40 @@ export interface CreatedPractice {
   assignmentId?: string;
   versionId?: string;
 }
+
+export type AssessmentUnitDto = 'course_version' | 'module' | 'lesson';
+
+export interface ReadAttemptBasicInfoDTO extends RawApiRecord {
+  id: string;
+  assignmentId: string;
+  versionId: string;
+  memberId: string;
+  courseVersionId?: string | null;
+  courseVersion?: number | null;
+  unitId: string;
+  unitType: AssessmentUnitDto;
+}
+
+export interface MyAttemptHistory extends ReadAttemptBasicInfoDTO {
+  title: string;
+  attempt: number;
+  status: string;
+  createdAt: string;
+}
+
+export interface AssessmentPage<T> {
+  items: T[];
+  meta?: {
+    total?: number;
+    pages?: number;
+    hasNext?: boolean;
+    has_next?: boolean;
+  };
+  total?: number;
+  pages?: number;
+  hasNext?: boolean;
+  has_next?: boolean;
+}
 const id = encodeURIComponent;
 export const serializeAssessmentUnitType = (unitType: AssessmentUnitType) =>
   unitType === 'COURSE_VERSION' ? 'course_version' : unitType.toLowerCase();
@@ -37,6 +73,21 @@ const unitBase = (unitType: AssessmentUnitType, unitId: string) =>
   serializeAssessmentUnitType(unitType) +
   '/' +
   id(unitId);
+
+export function listCourseAttempts(
+  courseId: string,
+  page: number,
+  size: number,
+  needsReview?: boolean,
+  signal?: AbortSignal,
+): Promise<AssessmentPage<ReadAttemptBasicInfoDTO>> {
+  const query = new URLSearchParams({ page: String(page), size: String(size) });
+  if (needsReview !== undefined) query.set('needs_review', String(needsReview));
+  return requestJson(
+    '/attempts/courses/' + id(courseId) + '?' + query.toString(),
+    { ...(signal ? { signal } : {}), cache: 'no-store' },
+  );
+}
 
 export async function listUnitAssignments(
   unitType: AssessmentUnitType,
@@ -80,6 +131,7 @@ export async function createAssignment(
   unitType: AssessmentUnitType,
   unitId: string,
   body: {
+    type: 'test' | 'practice';
     title: string;
     description: string;
     content: RawApiRecord;
@@ -156,11 +208,10 @@ async function startAttempt(
       context.assignmentType.toLowerCase(),
     { method: 'POST' },
   );
-  const attempt = asRecord(data.attempt),
-    version = asRecord(data.version ?? attempt.version),
+  const version = asRecord(data.version),
     content = asRecord(version.content),
     rules = asRecord(version.rules);
-  const attemptId = toText(data.attemptId ?? attempt.id ?? data.id);
+  const attemptId = toText(data.attemptId);
   const kind = context.assignmentType;
   const typeValue = toText(content.testType ?? content.test_type).toUpperCase();
   if (
@@ -174,10 +225,7 @@ async function startAttempt(
       ? { maxAttempts: rules.maxAttempts }
       : {}),
     ...(typeof rules.dueAt === 'string' ? { dueAt: rules.dueAt } : {}),
-    ...(typeof rules.minScore === 'number'
-      ? { passing_score: rules.minScore }
-      : {}),
-    ...(typeof rules.maxScore === 'number' ? { maxScore: rules.maxScore } : {}),
+
     ...(typeof rules.timeLimitSeconds === 'number'
       ? { estimated_time_minutes: Math.ceil(rules.timeLimitSeconds / 60) }
       : {}),
@@ -190,7 +238,6 @@ async function startAttempt(
       options: Array.isArray(question.options)
         ? question.options.map(String)
         : undefined,
-      points: typeof question.points === 'number' ? question.points : undefined,
     }));
     const testType =
       typeValue === 'MULTIPLE_CHOICE'
@@ -211,9 +258,8 @@ async function startAttempt(
       throw new Error('Не удалось определить формат вопросов.');
     return {
       practiceId: attemptId,
-      assignmentId:
-        toText(data.assignmentId ?? attempt.assignmentId) || undefined,
-      versionId: toText(data.versionId ?? version.id) || undefined,
+      assignmentId: toText(version.assignmentId) || undefined,
+      versionId: toText(version.id) || undefined,
       practice: {
         title,
         description,
@@ -232,9 +278,8 @@ async function startAttempt(
   const criteria = content.evaluationCriteria ?? content.evaluation_criteria;
   return {
     practiceId: attemptId,
-    assignmentId:
-      toText(data.assignmentId ?? attempt.assignmentId) || undefined,
-    versionId: toText(data.versionId ?? version.id) || undefined,
+    assignmentId: toText(version.assignmentId) || undefined,
+    versionId: toText(version.id) || undefined,
     practice: {
       title,
       ...limits,
@@ -394,7 +439,7 @@ export async function listAssessmentAttempts(
   page = 1,
   size = 10,
   signal?: AbortSignal,
-) {
+): Promise<AssessmentPage<MyAttemptHistory>> {
   return requestJson(
     '/attempts/my/unit/' +
       id(context.unitId) +
@@ -410,18 +455,91 @@ export async function listAssessmentAttempts(
   );
 }
 
+export interface UpdateEvaluationRequest {
+  result?: EvaluationOutcome;
+  score?: number;
+  feedback?: string;
+}
+
+export function getEvaluationById(
+  courseId: string,
+  evaluationId: string,
+  signal?: AbortSignal,
+): Promise<EvaluationResponse> {
+  return requestJson(
+    '/courses/' + id(courseId) + '/evaluations/' + id(evaluationId),
+    { ...(signal ? { signal } : {}), cache: 'no-store' },
+  );
+}
+
+export function updateEvaluation(
+  courseId: string,
+  evaluationId: string,
+  body: UpdateEvaluationRequest,
+  signal?: AbortSignal,
+): Promise<EvaluationResponse> {
+  if (!Object.keys(body).length)
+    throw new Error('Не указаны изменённые поля оценки.');
+  return jsonRequest(
+    '/courses/' + id(courseId) + '/evaluations/' + id(evaluationId),
+    'PUT',
+    body,
+    signal ? { signal } : {},
+  );
+}
+
+export async function listAttemptEvaluations(
+  courseId: string,
+  attemptId: string,
+  examiner: 'student' | 'teacher',
+  signal: AbortSignal,
+): Promise<EvaluationResponse[]> {
+  const items: EvaluationResponse[] = [];
+  for (let pageNumber = 1; !signal.aborted; pageNumber += 1) {
+    const path =
+      '/courses/' +
+      id(courseId) +
+      '/evaluations/' +
+      (examiner === 'student' ? 'my/' : '') +
+      'attempt/' +
+      id(attemptId) +
+      '?page=' +
+      pageNumber +
+      '&size=50';
+    const page = await requestJson<AssessmentPage<EvaluationResponse>>(path, {
+      signal,
+      cache: 'no-store',
+    });
+    items.push(...page.items);
+    const meta = asRecord(page.meta);
+    const hasNext = meta.hasNext ?? meta.has_next;
+    if (
+      typeof hasNext === 'boolean'
+        ? !hasNext
+        : !(Number(meta.pages) > pageNumber)
+    )
+      break;
+  }
+  return items;
+}
+
 export async function getEvaluation(
   courseId: string,
   attemptId: string,
   signal: AbortSignal,
 ): Promise<AssessmentResult | null> {
-  const page = await requestJson(
-    '/courses/' + id(courseId) + '/evaluations/my/attempt/' + id(attemptId),
-    { signal, cache: 'no-store' },
+  const list = await listAttemptEvaluations(
+    courseId,
+    attemptId,
+    'student',
+    signal,
   );
-  const list = asRecords(page.items ?? page).sort((a, b) =>
-    toText(b.createdAt ?? '').localeCompare(toText(a.createdAt ?? '')),
-  );
+  if (signal.aborted) return null;
+  list.sort((a, b) => {
+    if (a.completedAt === null) return b.completedAt === null ? 0 : 1;
+    if (b.completedAt === null) return -1;
+    return b.completedAt.localeCompare(a.completedAt);
+  });
   const current =
     list.find((evaluation) => evaluation.examinerType === 'teacher') ?? list[0];
   if (

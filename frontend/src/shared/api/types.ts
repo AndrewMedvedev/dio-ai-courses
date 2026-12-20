@@ -31,3 +31,19 @@ export interface ItemsPage<T> {
   total: number;
   hasNext: boolean;
 }
+
+/** Cursor page returned by DDF: cursor metadata is nested under meta. */
+export interface CursorPage<T> {
+  items: T[];
+  meta: {
+    type: 'cursor';
+    next_cursor: string | null;
+    has_next: boolean;
+    size: number;
+  };
+}
+
+export interface CursorPageParams {
+  cursor?: string | null;
+  size?: number;
+}

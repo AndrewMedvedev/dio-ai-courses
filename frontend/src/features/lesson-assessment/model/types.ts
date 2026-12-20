@@ -30,7 +30,24 @@ export interface PracticeAssignment extends AttemptRules {
   submission_instructions?: string;
 }
 
-/** Результат проверки теста или практики. */
+export type EvaluationExaminerType = 'ai' | 'teacher' | 'hybrid';
+export type EvaluationStatus = 'pending' | 'processing' | 'completed' | 'error';
+export type EvaluationOutcome = 'passed' | 'failed' | 'needs_revision';
+
+/** Серверное представление конкретной оценки. */
+export interface EvaluationResponse {
+  id: string;
+  examinerId: string | null;
+  examinerType: EvaluationExaminerType;
+  canEdit: boolean;
+  status: EvaluationStatus;
+  result: EvaluationOutcome;
+  score: number;
+  feedback: string;
+  completedAt: string | null;
+}
+
+/** Результат проверки теста или практики в клиентской модели. */
 export interface AssessmentResult {
   status?: string;
   result?: string;

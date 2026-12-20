@@ -71,6 +71,7 @@ import {
 } from '@/shared/lib/ui-layout';
 import {
   COURSE_PERMISSIONS,
+  FEEDBACK_PERMISSIONS,
   INVITATION_PERMISSIONS,
   ORGANIZATION_PERMISSIONS,
   usePermissionStore,
@@ -148,6 +149,11 @@ const DragAndDropCoursePreviewPage = lazy(() =>
 );
 const ProfilePage = lazy(() =>
   import('@/pages/profile').then((module) => ({ default: module.ProfilePage })),
+);
+const FeedbackPage = lazy(() =>
+  import('@/pages/feedback').then((module) => ({
+    default: module.FeedbackPage,
+  })),
 );
 const NotificationsPage = lazy(() =>
   import('@/pages/notifications').then((module) => ({
@@ -282,6 +288,7 @@ function AppContent() {
     accessToken,
     arePermissionsLoaded,
     canCreateCourse,
+    canReadFeedback,
     canOpenCourse,
     canBrowseCourses,
     canViewCourseInfo,
@@ -303,12 +310,19 @@ function AppContent() {
   const [notificationRevision, setNotificationRevision] = useState(0);
   const [notificationPreviewRevision, setNotificationPreviewRevision] =
     useState(0);
+  const onNotificationEvent = useCallback(() => {
+    setNotificationRevision((value) => value + 1);
+    setNotificationPreviewRevision((value) => value + 1);
+  }, []);
   const unreadNotifications = useUnreadCount(
     Boolean(accessToken) && !demoNotifications,
     notificationRevision,
+    scope,
+    onNotificationEvent,
   );
-  const refreshUnreadNotifications = () =>
+  const refreshUnreadNotifications = useCallback(() => {
     setNotificationRevision((value) => value + 1);
+  }, []);
   const demoItems = demoNotifications
     ? notificationExamples.map((item) =>
         demoReadIds.includes(item.id) ? { ...item, read: true } : item,
@@ -1803,6 +1817,7 @@ function AppContent() {
         theme={appliedTheme}
         canCreateCourse={canCreateCourse}
         canReadCourse={canBrowseCourses}
+        canReadFeedback={canReadFeedback}
         notificationsHref={
           demoNotifications
             ? '/notifications?notifications-demo=1'
@@ -1810,6 +1825,7 @@ function AppContent() {
               ? '/notifications'
               : undefined
         }
+        notificationRevision={notificationPreviewRevision}
         unreadNotifications={
           demoItems
             ? demoItems.filter((item) => !item.read).length
@@ -2141,6 +2157,14 @@ function AppContent() {
               </Route>
               <Route path="/quick-start" element={<QuickStartPage />} />
               <Route path="/quick-start/training" element={<CreatorPage />} />
+              <Route
+                path="/feedbacks"
+                element={
+                  <ProtectedRoute permission={FEEDBACK_PERMISSIONS.READ}>
+                    <FeedbackPage key={scope} />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/notifications"
                 element={

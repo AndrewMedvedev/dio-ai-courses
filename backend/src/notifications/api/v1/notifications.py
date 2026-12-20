@@ -1,6 +1,7 @@
 from typing import Annotated
 
 import asyncio
+import json
 import logging
 from uuid import UUID
 
@@ -91,7 +92,7 @@ async def notification_stream(
                     "type_": "notification",
                     "notification": jsonable_encoder(notification),
                 }
-                yield ServerSentEvent(data=payload)
+                yield ServerSentEvent(data=json.dumps(payload))
 
             # 2. Основной цикл прослушивания очереди
             while True:
@@ -106,7 +107,7 @@ async def notification_stream(
                         "type_": "notification",
                         "notification": jsonable_encoder(message),
                     }
-                    yield ServerSentEvent(data=payload)
+                    yield ServerSentEvent(data=json.dumps(payload))
                 except TimeoutError:
                     # Heartbeat - для удержания соединения
                     yield ServerSentEvent(comment="ping")

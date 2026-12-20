@@ -4,6 +4,7 @@ from ddf.application.dtos import OffsetPagination, Page, create_page
 from ddf.infra.database.sqlalchemy import SqlAlchemyRepository
 from sqlalchemy import Select, String, func, or_, select
 from sqlalchemy.orm import aliased
+from sqlalchemy.sql import exists
 
 from src.courses.application.catalog.dtos.basic import CourseVersionBasicInfoDTO
 from src.courses.application.catalog.dtos.course import PublicCourseFilters
@@ -21,6 +22,10 @@ from .version import SqlCourseVersionRepository
 class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
     model = CourseOrm
     data_mapper = CourseMapper
+
+    async def exists(self, uid: UUID) -> bool:
+        stmt = select(exists().where(self.model.id == uid))
+        return bool(await self._session.scalar(stmt))
 
     async def _paginate_versions(
         self, stmt: Select, pagination: OffsetPagination
@@ -76,7 +81,9 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
         self, user_id: UUID, pagination: OffsetPagination, *, organization_id: UUID
     ) -> Page[CourseVersionBasicInfoDTO]:
         version = aliased(CourseVersionOrm)
-        working = version.status.in_((CourseVersionStatus.DRAFT, CourseVersionStatus.IN_GENERATION))
+        working = version.status.in_(
+            (CourseVersionStatus.DRAFT, CourseVersionStatus.IN_GENERATION)
+        )
         selected_id = (
             select(version.id)
             .where(
@@ -142,7 +149,7 @@ class SqlCourseRepository(SqlAlchemyRepository[Course, CourseOrm]):
             CourseOrm.id == course_id,
             CourseVersionOrm.id == course_version_id,
         )
-        row = (await self. _session.execute(stmt)).one_or_none()
+        row = (await self._session.execute(stmt)).one_or_none()
         return None if row is None else CourseVersionMapper.basic_info_mapper(*row)
 
     async def read_course_settings(self, course_id: UUID) -> CourseSettingsDTO | None:

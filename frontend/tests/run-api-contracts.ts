@@ -13,9 +13,17 @@ buildSync({
   alias: {
     '@/shared/api': './tests/fixtures/api.ts',
     '@/shared/ui/mermaid-diagram': './tests/fixtures/mermaid.ts',
+    '@/shared/ui/confirm-dialog': './tests/fixtures/confirm-dialog.tsx',
+    'react-dom': './tests/fixtures/react-dom.ts',
+
     '@': './src',
   },
 });
 process.exitCode =
-  spawnSync(process.execPath, ['--test', outfile], { stdio: 'inherit' })
-    .status ?? 1;
+  spawnSync(
+    process.execPath,
+    ['--test', '--test-concurrency=1', '--test-force-exit', outfile],
+    {
+      stdio: 'inherit',
+    },
+  ).status ?? 1;

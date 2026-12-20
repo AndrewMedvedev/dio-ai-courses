@@ -2,8 +2,10 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSessionStore, usePersistenceScope } from '@/entities/session';
 import { useLocalState } from '@/shared/lib/storage';
-import { ApiError, requestJson } from '@/shared/api';
+import { ApiError } from '@/shared/api';
+import { submitFeedback } from '@/entities/feedback';
 import { AppModal } from '@/shared/ui/app-modal';
+import type { FeedbackResponse } from '@/entities/feedback';
 import starEmpty from '../assets/star-empty.svg';
 import starLow from '../assets/star-low.svg';
 import starMid from '../assets/star-mid.svg';
@@ -119,6 +121,11 @@ export function FeedbackDialog({ onClose }: FeedbackDialogProps) {
     const controller = new AbortController();
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
+      const feedbackRequest: Promise<FeedbackResponse> = submitFeedback(
+        rating,
+        comment.trim(),
+        controller.signal,
+      );
       await Promise.race([
         new Promise<never>((_, reject) => {
           timeoutId = setTimeout(() => {
@@ -128,16 +135,7 @@ export function FeedbackDialog({ onClose }: FeedbackDialogProps) {
             );
           }, FEEDBACK_TIMEOUT_MS);
         }),
-        requestJson<unknown>(
-          '/feedbacks',
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ rating, comment: comment.trim() }),
-            signal: controller.signal,
-          },
-          { clearOnUnauthorized: false },
-        ),
+        feedbackRequest,
       ]);
       setSent(true);
       setRating(0);

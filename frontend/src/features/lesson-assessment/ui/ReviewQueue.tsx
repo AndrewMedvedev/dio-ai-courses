@@ -5,7 +5,7 @@ import {
   secondaryActionClass as btn,
   primaryActionClass,
 } from '@/shared/ui/form-controls';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   asRecord,
   asRecords,
@@ -15,11 +15,31 @@ import {
   requestJson,
   type RawApiRecord,
 } from '@/shared/api';
-import { usePermissionStore, useSessionStore } from '@/entities/session';
+import { usePermissionStore } from '@/entities/session';
 import { toText } from '@/shared/lib/text';
+import {
+  getEvaluationById,
+  listAttemptEvaluations,
+  listCourseAttempts,
+  updateEvaluation,
+  type ReadAttemptBasicInfoDTO,
+  type UpdateEvaluationRequest,
+} from '../api/assessment-api';
+import type { EvaluationOutcome, EvaluationResponse } from '../model/types';
 
 const key = (value: unknown) => encodeURIComponent(toText(value));
 const row = 'tw:flex tw:flex-wrap tw:items-center tw:gap-[12px]';
+function requestFailureMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 403) return 'Нет доступа к дополнительным данным.';
+    if (error.status === 404) return 'Дополнительные данные больше недоступны.';
+    if (error.status && error.status >= 500)
+      return 'Временная ошибка загрузки дополнительных данных.';
+  }
+  return error instanceof DOMException && error.name === 'AbortError'
+    ? ''
+    : 'Не удалось загрузить дополнительные данные.';
+}
 const statuses: Record<string, string> = {
   submitted: 'Сдано',
   in_progress: 'В работе',
@@ -29,6 +49,19 @@ const statuses: Record<string, string> = {
   pending: 'Ожидает проверки',
   failed: 'Ошибка',
 };
+function unitLabel(item: RawApiRecord, unitNames: Record<string, string>) {
+  const unitId = toText(item.unitId);
+  const knownName = unitNames[unitId];
+  if (knownName) return knownName;
+  const type =
+    item.unitType === 'lesson'
+      ? 'Урок'
+      : item.unitType === 'module'
+        ? 'Модуль'
+        : 'Весь курс';
+  const version = toText(item.courseVersion);
+  return version ? `${type} · версия курса ${version}` : type;
+}
 function status(value: unknown) {
   const code = toText(value).toLowerCase();
   return statuses[code] ?? (code || '—');
@@ -38,30 +71,86 @@ const results: Record<string, string> = {
   needs_revision: 'Требует доработки',
   failed: 'Не зачтено',
 };
+function isEvaluationOutcome(value: string): value is EvaluationOutcome {
+  return value === 'passed' || value === 'failed' || value === 'needs_revision';
+}
 const panel =
   'tw:grid tw:min-w-0 tw:gap-[16px] tw:rounded-[16px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:p-[20px]';
-function isAI(g: RawApiRecord) {
-  return toText(g.examinerType ?? g.examiner_type).toLowerCase() === 'ai';
+type ReviewQueueDetail = RawApiRecord & {
+  evaluations?: EvaluationResponse[] | null;
+};
+function isAI(g: EvaluationResponse) {
+  return g.examinerType === 'ai';
 }
-function History({ grades, max }: { grades: RawApiRecord[]; max: number }) {
-  const [filter, setFilter] = useState('Все');
-  const user = useSessionStore((s) => s.user);
-  const me = toText(user?.id || user?.user_id || user?.userId);
-  function ownership(g: RawApiRecord) {
-    const author = toText(g.examinerId ?? g.examiner_id);
-    return author && me ? (author === me ? 'Мои' : 'Чужие') : '';
-  }
+function updateConfirmed(
+  actual: EvaluationResponse,
+  expected: UpdateEvaluationRequest,
+) {
+  return (
+    (expected.result === undefined || actual.result === expected.result) &&
+    (expected.score === undefined || actual.score === expected.score) &&
+    (expected.feedback === undefined || actual.feedback === expected.feedback)
+  );
+}
+function History({
+  grades,
+  max,
+  courseId,
+}: {
+  grades: EvaluationResponse[];
+  max: number;
+  courseId: string;
+}) {
+  const [details, setDetails] = useState<Record<string, EvaluationResponse>>(
+    {},
+  );
+  const [loadingId, setLoadingId] = useState('');
+  const [detailError, setDetailError] = useState('');
+  const [detailErrorId, setDetailErrorId] = useState('');
+  const detailRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => detailRequest.current?.abort(), []);
   const ai = grades.filter(isAI);
   const teachers = grades.filter((g) => !isAI(g));
-  const visible = teachers.filter(
-    (g) => filter === 'Все' || ownership(g) === filter,
-  );
-  function card(g: RawApiRecord, i: number) {
-    const date = new Date(toText(g.createdAt ?? g.created_at));
-    const result = toText(g.result).toLowerCase();
-    const author = toText(
-      g.examinerName ?? g.examiner_name ?? g.examinerId ?? g.examiner_id,
-    );
+  async function showDetails(g: EvaluationResponse) {
+    if (details[g.id] || loadingId) return;
+    const controller = new AbortController();
+    detailRequest.current = controller;
+    setLoadingId(g.id);
+    setDetailError('');
+    setDetailErrorId('');
+    try {
+      const current = await getEvaluationById(
+        courseId,
+        g.id,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (current.id !== g.id) {
+        setDetailErrorId(g.id);
+        setDetailError(
+          'Сервер вернул другую оценку. Повторите получение данных.',
+        );
+        return;
+      }
+      setDetails((existing) => ({ ...existing, [g.id]: current }));
+    } catch (reason) {
+      if (!controller.signal.aborted) {
+        setDetailErrorId(g.id);
+        setDetailError(
+          reason instanceof ApiError
+            ? reason.userMessage
+            : 'Не удалось загрузить оценку.',
+        );
+      }
+    } finally {
+      if (!controller.signal.aborted) setLoadingId('');
+    }
+  }
+  function card(g: EvaluationResponse, i: number) {
+    const shown = details[g.id] ?? g;
+    const date =
+      shown.completedAt === null ? null : new Date(shown.completedAt);
+    const result = toText(shown.result).toLowerCase();
     return (
       <article
         key={toText(g.id) || i}
@@ -69,27 +158,50 @@ function History({ grades, max }: { grades: RawApiRecord[]; max: number }) {
       >
         <div className={row + ' tw:justify-between'}>
           <strong>
-            {isAI(g)
-              ? 'AI'
-              : ownership(g) === 'Мои'
-                ? 'Вы'
-                : author
-                  ? 'Преподаватель · ' + author
-                  : 'Преподаватель · автор не передан'}
+            {shown.canEdit
+              ? 'Ваша оценка'
+              : isAI(shown)
+                ? 'ИИ'
+                : 'Преподаватель'}
           </strong>
           <small>
-            {Number.isNaN(date.getTime())
+            {!date || Number.isNaN(date.getTime())
               ? 'Дата не указана'
               : date.toLocaleString('ru-RU')}
           </small>
         </div>
         <p>
           {results[result] ?? (result || status(g.status))} ·{' '}
-          {toText(g.score) || '—'} / {Number.isFinite(max) ? max : '—'}
+          {toText(shown.score) || '—'} / {Number.isFinite(max) ? max : '—'}
         </p>
         <p className="tw:mb-0 tw:whitespace-pre-wrap">
-          {toText(g.feedback) || 'Без комментария'}
+          {toText(shown.feedback) || 'Без комментария'}
         </p>
+        <p>Статус: {status(shown.status)}</p>
+        {details[g.id] ? (
+          <span>Подробности загружены</span>
+        ) : (
+          <button
+            type="button"
+            className={btn}
+            disabled={Boolean(loadingId)}
+            onClick={() => void showDetails(g)}
+          >
+            {loadingId === g.id ? 'Загружаем…' : 'Актуальные подробности'}
+          </button>
+        )}
+        {detailError && detailErrorId === g.id && (
+          <p role="alert">
+            {detailError}{' '}
+            <button
+              type="button"
+              className={btn}
+              onClick={() => void showDetails(g)}
+            >
+              Повторить
+            </button>
+          </p>
+        )}
       </article>
     );
   }
@@ -98,43 +210,15 @@ function History({ grades, max }: { grades: RawApiRecord[]; max: number }) {
       <p className="tw:m-0 tw:text-[14px] tw:text-(--muted)">
         Каждое ревью показано отдельно, без общей оценки.
       </p>{' '}
-      <div className={row}>
-        {['Все', 'Мои', 'Чужие'].map((f) => (
-          <button
-            type="button"
-            key={f}
-            aria-pressed={filter === f}
-            className={
-              (filter === f ? primaryActionClass : btn) +
-              ' tw:min-w-[148px] tw:justify-center tw:rounded-full'
-            }
-            onClick={() => setFilter(f)}
-          >
-            {f}
-          </button>
-        ))}
-        <small className="tw:text-(--muted)">
-          Фильтр относится только к проверкам преподавателей.
-        </small>
-      </div>
       <section className={panel}>
         <h3 className="tw:m-0">AI-ревью · только чтение</h3>
         {ai.length ? ai.map(card) : 'AI-ревью пока нет.'}
       </section>
       <section className={panel}>
         <h3 className="tw:m-0">Проверки преподавателей</h3>
-        {visible.length
-          ? visible.map(card)
-          : filter === 'Все'
-            ? 'Проверок преподавателей пока нет.'
-            : filter === 'Мои'
-              ? 'Ваших проверок не найдено.'
-              : 'Проверок других преподавателей не найдено.'}
-        {teachers.some((g) => !ownership(g)) && (
-          <small>
-            Проверки без подтверждённого авторства видны только в разделе «Все».
-          </small>
-        )}
+        {teachers.length
+          ? teachers.map(card)
+          : 'Проверок преподавателей пока нет.'}
       </section>
     </>
   );
@@ -146,7 +230,10 @@ function Submission({
   item,
   allowGrade,
   courseId,
+  evaluationPolicy,
+  policyVersionId,
   done,
+  updated,
 }: {
   name: string;
   unit: string;
@@ -154,48 +241,98 @@ function Submission({
   item: RawApiRecord;
   allowGrade: boolean;
   courseId: string;
+  evaluationPolicy: string;
+  policyVersionId: string;
   done: () => void;
+  updated: (evaluation: EvaluationResponse) => void;
 }) {
   const [data, setData] = useState<{
     attempt: RawApiRecord;
     version: RawApiRecord;
-    grades: RawApiRecord[];
+    grades: EvaluationResponse[];
+    gradesError: string;
   } | null>(null);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [uncertain, setUncertain] = useState(false);
+  const [needsReconcile, setNeedsReconcile] = useState(false);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [score, setScore] = useState('');
-  const [result, setResult] = useState('');
+  const [result, setResult] = useState<EvaluationOutcome | ''>('');
   const [feedback, setFeedback] = useState('');
+  const [editing, setEditing] = useState<EvaluationResponse | null>(null);
+  const [conflictDraft, setConflictDraft] =
+    useState<UpdateEvaluationRequest | null>(null);
+  const [readOnlyExisting, setReadOnlyExisting] = useState(false);
   const [tab, setTab] = useState<'overview' | 'history' | 'answer'>('overview');
   const allowed = usePermissionStore(
     (s) => allowGrade && s.hasPermission('assessment:review'),
   );
   const path = '/courses/' + key(courseId) + '/evaluations/';
+  const policyMatchesAttempt = Boolean(
+    policyVersionId && toText(item.courseVersionId) === policyVersionId,
+  );
+  const confirmedPolicy = policyMatchesAttempt
+    ? evaluationPolicy.toUpperCase()
+    : '';
+  const hybridReady =
+    data?.grades.some(
+      (evaluation) =>
+        evaluation.examinerType === 'ai' && evaluation.status === 'completed',
+    ) ?? false;
+  const policyAllowsManual =
+    confirmedPolicy !== 'AI_ONLY' &&
+    (confirmedPolicy !== 'HYBRID' || hybridReady);
+  const editController = useRef<AbortController | null>(null);
+  const pendingUpdate = useRef<{
+    evaluationId: string;
+    previous: EvaluationResponse;
+    expected: UpdateEvaluationRequest;
+  } | null>(null);
+  useEffect(() => () => editController.current?.abort(), [item.id]);
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
     async function load() {
-      const [attempt, version, grades] = await Promise.all([
-        requestJson('/attempts/' + key(item.id) + '/courses/' + key(courseId), {
-          signal,
-        }),
-        requestJson(
-          '/assignments/' +
-            key(item.assignmentId) +
-            '/versions/' +
-            key(item.versionId),
-          { signal },
-        ),
-        requestJson(path + 'attempt/' + key(item.id), { signal }),
-      ]);
-      if (!signal.aborted)
-        setData({ attempt, version, grades: asRecords(grades.items) });
+      const [attemptResult, versionResult, gradesResult] =
+        await Promise.allSettled([
+          requestJson(
+            '/attempts/' + key(item.id) + '/courses/' + key(courseId),
+            {
+              signal,
+            },
+          ),
+          requestJson(
+            '/assignments/' +
+              key(item.assignmentId) +
+              '/versions/' +
+              key(item.versionId),
+            { signal },
+          ),
+          listAttemptEvaluations(courseId, toText(item.id), 'teacher', signal),
+        ]);
+      if (signal.aborted) return;
+      if (attemptResult.status === 'rejected') {
+        setError(requestFailureMessage(attemptResult.reason));
+        return;
+      }
+      if (versionResult.status === 'rejected') {
+        setError(requestFailureMessage(versionResult.reason));
+        return;
+      }
+      setData({
+        attempt: attemptResult.value,
+        version: versionResult.value,
+        grades: gradesResult.status === 'fulfilled' ? gradesResult.value : [],
+        gradesError:
+          gradesResult.status === 'rejected'
+            ? requestFailureMessage(gradesResult.reason)
+            : '',
+      });
     }
-    void load().catch(() => {
-      if (!signal.aborted)
-        setError('Не удалось получить ответы и условия задания.');
+    void load().catch((reason: unknown) => {
+      if (!signal.aborted) setError(requestFailureMessage(reason));
     });
     return () => controller.abort();
   }, [item, courseId, path, retry]);
@@ -238,12 +375,15 @@ function Submission({
   async function refresh() {
     setSaving(true);
     try {
-      const refreshed = await requestJson(path + 'attempt/' + key(item.id), {
-        cache: 'no-store',
-      });
+      const refreshed = await listAttemptEvaluations(
+        courseId,
+        toText(item.id),
+        'teacher',
+        new AbortController().signal,
+      );
       setData(
         (current) =>
-          current && { ...current, grades: asRecords(refreshed.items) },
+          current && { ...current, grades: refreshed, gradesError: '' },
       );
       setError(
         'История обновлена. Проверьте, появилось ли ваше ревью. Повторная отправка заблокирована.',
@@ -254,28 +394,245 @@ function Submission({
       setSaving(false);
     }
   }
-  async function submit() {
+  async function beginEdit(evaluation: EvaluationResponse) {
     if (
       !allowed ||
-      saving ||
-      uncertain ||
-      !Number.isFinite(max) ||
-      Number(score) < 0 ||
-      !result ||
-      score === '' ||
-      !feedback.trim() ||
-      Number(score) > max
+      evaluation.canEdit !== true ||
+      savingRef.current ||
+      toText(data?.attempt.status).toLowerCase() !== 'submitted' ||
+      !policyAllowsManual
     )
       return;
+    editController.current?.abort();
+    const controller = new AbortController();
+    editController.current = controller;
+    setError('');
+    setSaving(true);
+    try {
+      const current = await getEvaluationById(
+        courseId,
+        evaluation.id,
+        controller.signal,
+      );
+      if (controller.signal.aborted) return;
+      if (current.id !== evaluation.id) {
+        setError('Сервер вернул другую оценку. Повторите получение данных.');
+        return;
+      }
+      if (
+        !current.canEdit ||
+        !allowed ||
+        toText(data?.attempt.status).toLowerCase() !== 'submitted' ||
+        !policyAllowsManual
+      ) {
+        if (!current.canEdit) setReadOnlyExisting(true);
+        setError(
+          'Оценку нельзя редактировать: изменились права или условия проверки.',
+        );
+        return;
+      }
+      setReadOnlyExisting(false);
+      setData((existing) =>
+        existing
+          ? {
+              ...existing,
+              grades: existing.grades.map((grade) =>
+                grade.id === current.id ? current : grade,
+              ),
+            }
+          : existing,
+      );
+      updated(current);
+      setEditing(current);
+      setConflictDraft(null);
+      setScore(String(current.score));
+      setResult(current.result);
+      setFeedback(current.feedback);
+    } catch (reason) {
+      if (!controller.signal.aborted)
+        setError(
+          reason instanceof ApiError
+            ? reason.userMessage
+            : 'Не удалось получить актуальную оценку.',
+        );
+    } finally {
+      if (!controller.signal.aborted) setSaving(false);
+    }
+  }
+  async function reconcileUpdate(
+    evaluationId: string,
+    previous: EvaluationResponse,
+    expected: UpdateEvaluationRequest,
+  ) {
+    try {
+      const actual = await getEvaluationById(courseId, evaluationId);
+      if (actual.id !== evaluationId) {
+        setNeedsReconcile(true);
+        setError('Сервер вернул другую оценку. Повторите сверку.');
+        return;
+      }
+      pendingUpdate.current = null;
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              grades: current.grades.map((grade) =>
+                grade.id === actual.id ? actual : grade,
+              ),
+            }
+          : current,
+      );
+      updated(actual);
+      if (!actual.canEdit) {
+        setConflictDraft(null);
+        setReadOnlyExisting(true);
+        setEditing(null);
+        setNeedsReconcile(false);
+        setError(
+          'Оценка больше недоступна для редактирования. Данные обновлены.',
+        );
+        return;
+      }
+      setReadOnlyExisting(false);
+      setNeedsReconcile(false);
+      if (updateConfirmed(actual, expected)) {
+        setConflictDraft(null);
+        setEditing(null);
+        setError('Изменения подтверждены сервером.');
+        return;
+      }
+      const conflicts: UpdateEvaluationRequest = {};
+      const resultDraft =
+        expected.result !== undefined && actual.result === previous.result
+          ? expected.result
+          : actual.result;
+      const scoreDraft =
+        expected.score !== undefined && actual.score === previous.score
+          ? expected.score
+          : actual.score;
+      const feedbackDraft =
+        expected.feedback !== undefined && actual.feedback === previous.feedback
+          ? expected.feedback
+          : actual.feedback;
+      if (
+        expected.result !== undefined &&
+        actual.result !== previous.result &&
+        actual.result !== expected.result
+      )
+        conflicts.result = expected.result;
+      if (
+        expected.score !== undefined &&
+        actual.score !== previous.score &&
+        actual.score !== expected.score
+      )
+        conflicts.score = expected.score;
+      if (
+        expected.feedback !== undefined &&
+        actual.feedback !== previous.feedback &&
+        actual.feedback !== expected.feedback
+      )
+        conflicts.feedback = expected.feedback;
+      setResult(resultDraft);
+      setScore(String(scoreDraft));
+      setFeedback(feedbackDraft);
+      setConflictDraft(Object.keys(conflicts).length ? conflicts : null);
+      setEditing(actual);
+      setError(
+        Object.keys(conflicts).length
+          ? 'Оценка изменилась на сервере в том же поле. В форме показано серверное значение; примените черновик явно, если хотите заменить его.'
+          : 'Изменения не подтверждены. Черновик сохранён; повторное сохранение доступно после проверки.',
+      );
+    } catch (reason) {
+      setNeedsReconcile(true);
+      setError(
+        reason instanceof ApiError
+          ? reason.userMessage
+          : 'Не удалось сверить оценку. Повторите сверку перед отправкой.',
+      );
+    }
+  }
+  async function retryReconcile() {
+    const pending = pendingUpdate.current;
+    if (!pending || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    await reconcileUpdate(
+      pending.evaluationId,
+      pending.previous,
+      pending.expected,
+    );
+    savingRef.current = false;
+    setSaving(false);
+  }
+  async function submit() {
+    const scoreValue = Number(score);
+    if (
+      !data ||
+      !allowed ||
+      !policyAllowsManual ||
+      toText(data.attempt.status).toLowerCase() !== 'submitted' ||
+      (editing !== null && editing.canEdit !== true) ||
+      savingRef.current ||
+      saving ||
+      uncertain ||
+      needsReconcile ||
+      readOnlyExisting ||
+      !Number.isFinite(max) ||
+      score === '' ||
+      !Number.isFinite(scoreValue) ||
+      scoreValue < 0 ||
+      !result ||
+      !feedback.trim() ||
+      scoreValue > max
+    )
+      return;
+    savingRef.current = true;
     setSaving(true);
     setError('');
+    let updateBody: UpdateEvaluationRequest | null = null;
     try {
-      await jsonRequest(path + key(item.id), 'POST', {
-        result,
-        score: Number(score),
-        feedback: feedback.trim(),
-      });
-      done();
+      let evaluation: EvaluationResponse;
+      if (editing) {
+        const body: UpdateEvaluationRequest = {};
+        if (result && result !== editing.result) body.result = result;
+        if (Number(score) !== editing.score) body.score = Number(score);
+        if (feedback.trim() !== editing.feedback)
+          body.feedback = feedback.trim();
+        if (!Object.keys(body).length) {
+          setEditing(null);
+          savingRef.current = false;
+          setSaving(false);
+          return;
+        }
+        updateBody = body;
+        evaluation = await updateEvaluation(courseId, editing.id, body);
+      } else {
+        evaluation = await jsonRequest<EvaluationResponse>(
+          path + key(item.id),
+          'POST',
+          { result, score: Number(score), feedback: feedback.trim() },
+        );
+      }
+      setData((current) =>
+        current
+          ? {
+              ...current,
+              grades: current.grades.some((grade) => grade.id === evaluation.id)
+                ? current.grades.map((grade) =>
+                    grade.id === evaluation.id ? evaluation : grade,
+                  )
+                : [...current.grades, evaluation],
+              gradesError: '',
+            }
+          : current,
+      );
+      setEditing(null);
+      setConflictDraft(null);
+      setUncertain(false);
+      savingRef.current = false;
+      setSaving(false);
+      if (editing) updated(evaluation);
+      else done();
     } catch (reason) {
       if (
         reason instanceof ApiError &&
@@ -285,12 +642,26 @@ function Submission({
         reason.status !== 408
       ) {
         setError(reason.userMessage || 'Не удалось сохранить ревью.');
+        savingRef.current = false;
         setSaving(false);
         return;
       }
-      setUncertain(true);
-      await refresh();
-      setTab('history');
+      if (editing && updateBody) {
+        pendingUpdate.current = {
+          evaluationId: editing.id,
+          previous: editing,
+          expected: updateBody,
+        };
+        setNeedsReconcile(true);
+        setError('Результат сохранения неизвестен. Сверяем оценку…');
+        await reconcileUpdate(editing.id, editing, updateBody);
+        savingRef.current = false;
+        setSaving(false);
+      } else {
+        setUncertain(true);
+        await refresh();
+        setTab('history');
+      }
     }
   }
   return (
@@ -379,7 +750,12 @@ function Submission({
           </button>
         </section>
       )}
-      {tab === 'history' && <History grades={data.grades} max={max} />}
+      {tab === 'history' &&
+        (data.gradesError ? (
+          <p role="status">{data.gradesError}</p>
+        ) : (
+          <History grades={data.grades} max={max} courseId={courseId} />
+        ))}
       {tab === 'answer' && (
         <div className="tw:grid tw:min-w-0 tw:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] tw:items-start tw:gap-[24px] tw:max-1024:grid-cols-1">
           <section className={panel}>
@@ -477,12 +853,73 @@ function Submission({
               Максимум: {Number.isFinite(max) ? max : '—'} · Проходной балл:{' '}
               {Number.isFinite(min) ? min : '—'}
             </span>
-            {!allowed ? (
+            {data.grades.some((evaluation) => evaluation.canEdit) &&
+            !editing ? (
+              <div className="tw:grid tw:gap-[12px]">
+                {data.grades
+                  .filter((evaluation) => evaluation.canEdit)
+                  .map((evaluation) => (
+                    <article
+                      key={evaluation.id}
+                      className="tw:rounded-[12px] tw:bg-(--surface) tw:p-[16px]"
+                    >
+                      <strong>Ваша оценка</strong>
+                      <p>
+                        {results[evaluation.result] ?? evaluation.result} ·{' '}
+                        {evaluation.score} / {max}
+                      </p>
+                      <p className="tw:whitespace-pre-wrap">
+                        {evaluation.feedback || 'Без комментария'}
+                      </p>
+                      <p>
+                        Статус: {status(evaluation.status)}
+                        {evaluation.completedAt &&
+                        !Number.isNaN(Date.parse(evaluation.completedAt))
+                          ? ' · ' +
+                            new Date(evaluation.completedAt).toLocaleString(
+                              'ru-RU',
+                            )
+                          : ''}
+                      </p>
+                      {allowed &&
+                        policyAllowsManual &&
+                        toText(data.attempt.status).toLowerCase() ===
+                          'submitted' && (
+                          <button
+                            type="button"
+                            className={btn}
+                            disabled={saving}
+                            onClick={() => void beginEdit(evaluation)}
+                          >
+                            Редактировать
+                          </button>
+                        )}
+                      {!allowed ? (
+                        <p>Только просмотр. Нет права на проверку.</p>
+                      ) : confirmedPolicy === 'AI_ONLY' ? (
+                        <p>Редактирование запрещено политикой AI_ONLY.</p>
+                      ) : confirmedPolicy === 'HYBRID' && !hybridReady ? (
+                        <p>
+                          Редактирование доступно после завершения проверки ИИ.
+                        </p>
+                      ) : null}
+                    </article>
+                  ))}
+              </div>
+            ) : !allowed ? (
               'Только просмотр. Нет права на проверку.'
             ) : toText(data.attempt.status).toLowerCase() !== 'submitted' ? (
               'Только просмотр. Попытка не сдана.'
             ) : !Number.isFinite(max) ? (
               'Не указан максимальный балл.'
+            ) : data.gradesError ? (
+              'Не удалось проверить историю оценок. Обновите страницу перед созданием проверки.'
+            ) : readOnlyExisting ? (
+              'Оценка существует, но сейчас недоступна для редактирования. Повторное создание заблокировано.'
+            ) : confirmedPolicy === 'AI_ONLY' ? (
+              'Ручная проверка запрещена политикой AI_ONLY.'
+            ) : confirmedPolicy === 'HYBRID' && !hybridReady ? (
+              'Ручная проверка станет доступна после завершения проверки ИИ.'
             ) : (
               <form
                 className="tw:grid tw:gap-[12px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:pt-[16px]"
@@ -511,7 +948,10 @@ function Submission({
                       required
                       className={formSelect}
                       value={result}
-                      onChange={(e) => setResult(e.target.value)}
+                      onChange={(e) => {
+                        if (isEvaluationOutcome(e.target.value))
+                          setResult(e.target.value);
+                      }}
                     >
                       <option value="" disabled>
                         Выберите итог
@@ -534,13 +974,84 @@ function Submission({
                 </label>
                 <button
                   disabled={
-                    saving || uncertain || !feedback.trim() || !result || !score
+                    saving ||
+                    uncertain ||
+                    needsReconcile ||
+                    !feedback.trim() ||
+                    !result ||
+                    !score
                   }
                   className={primaryActionClass + ' tw:justify-self-start'}
                   type="submit"
                 >
-                  {saving ? 'Сохраняем…' : 'Сохранить проверку'}
+                  {saving
+                    ? 'Сохраняем…'
+                    : editing
+                      ? 'Сохранить изменения'
+                      : 'Сохранить проверку'}
                 </button>
+                {conflictDraft && (
+                  <div className="tw:grid tw:gap-[8px]" role="alert">
+                    <p className="tw:m-0">
+                      Серверные значения остаются в форме. Ваш конфликтующий
+                      черновик:{' '}
+                      {conflictDraft.result
+                        ? results[conflictDraft.result]
+                        : ''}
+                      {conflictDraft.score !== undefined
+                        ? ' · ' + conflictDraft.score + ' баллов'
+                        : ''}
+                      {conflictDraft.feedback !== undefined
+                        ? ' · «' + conflictDraft.feedback + '»'
+                        : ''}
+                    </p>
+                    <button
+                      type="button"
+                      className={btn}
+                      disabled={saving}
+                      onClick={() => {
+                        if (conflictDraft.result !== undefined)
+                          setResult(conflictDraft.result);
+                        if (conflictDraft.score !== undefined)
+                          setScore(String(conflictDraft.score));
+                        if (conflictDraft.feedback !== undefined)
+                          setFeedback(conflictDraft.feedback);
+                        setConflictDraft(null);
+                        setError(
+                          'Черновик применён. Сохраните изменения, чтобы отправить PUT.',
+                        );
+                      }}
+                    >
+                      Применить мой черновик
+                    </button>
+                  </div>
+                )}
+                {editing && needsReconcile && (
+                  <button
+                    type="button"
+                    className={btn}
+                    disabled={saving}
+                    onClick={() => void retryReconcile()}
+                  >
+                    Сверить оценку
+                  </button>
+                )}
+                {editing && (
+                  <button
+                    type="button"
+                    className={btn}
+                    disabled={saving}
+                    onClick={() => {
+                      setEditing(null);
+                      setConflictDraft(null);
+                      setScore('');
+                      setResult('');
+                      setFeedback('');
+                    }}
+                  >
+                    Отмена
+                  </button>
+                )}
                 {result === 'passed' && score !== '' && Number(score) < min && (
                   <p role="status">
                     Балл ниже проходного. Вы всё равно можете зачесть работу.
@@ -568,11 +1079,13 @@ export function ReviewQueue({
   allowGrade = true,
   unitNames = {},
   evaluationPolicy = '',
+  evaluationPolicyVersionId = '',
 }: {
   courseId: string;
   allowGrade?: boolean;
   unitNames?: Record<string, string>;
   evaluationPolicy?: string;
+  evaluationPolicyVersionId?: string;
 }) {
   const canRead = usePermissionStore((s) =>
     s.hasPermission('assessment:read_review'),
@@ -583,7 +1096,7 @@ export function ReviewQueue({
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
   const [revision, reload] = useState(0);
-  const [items, setItems] = useState<RawApiRecord[]>([]);
+  const [items, setItems] = useState<ReadAttemptBasicInfoDTO[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -603,37 +1116,31 @@ export function ReviewQueue({
     setNotice('');
   }
 
-  const [details, setDetails] = useState<Record<string, RawApiRecord>>({});
-  const [memberUserIds, setMemberUserIds] = useState<Record<string, string>>(
-    {},
-  );
+  const [details, setDetails] = useState<Record<string, ReviewQueueDetail>>({});
+
   useEffect(() => {
     if (!canRead) return;
     const controller = new AbortController();
     setBusy(true);
     setError('');
     select('');
-    void requestJson(
-      '/attempts/courses/' +
-        key(courseId) +
-        (queue === 'needsReview' ? '?needsReview=true&page=' : '?page=') +
-        page +
-        '&size=10',
-      { signal: controller.signal, cache: 'no-store' },
+    void listCourseAttempts(
+      courseId,
+      page,
+      10,
+      queue === 'needsReview' ? true : undefined,
+      controller.signal,
     )
       .then((data) => {
         if (controller.signal.aborted) return;
         setDetails({});
-        const rows = asRecords(data.items);
+        const rows = data.items;
         setItems(rows);
-        const count = Number(
-          asRecord(data.meta).total ?? data.total ?? rows.length,
-        );
+        const count = Number(data.meta?.total ?? data.total ?? rows.length);
         setTotals((prev) => ({ ...prev, [queue]: count }));
         const last = Math.max(
           1,
-          Number(asRecord(data.meta).pages ?? data.pages) ||
-            Math.ceil(count / 10),
+          Number(data.meta?.pages ?? data.pages) || Math.ceil(count / 10),
         );
         setPages(last);
         if (page > last) setPage(last);
@@ -647,29 +1154,7 @@ export function ReviewQueue({
       });
     return () => controller.abort();
   }, [courseId, canRead, page, revision, queue]);
-  useEffect(() => {
-    if (!canRead) return;
-    const controller = new AbortController();
-    void requestJson('/members/' + key(courseId) + '?size=100', {
-      signal: controller.signal,
-      cache: 'no-store',
-    })
-      .then((response) => {
-        if (controller.signal.aborted) return;
-        setMemberUserIds(
-          Object.fromEntries(
-            asRecords(response.items).map((member) => [
-              toText(member.id),
-              toText(member.userId),
-            ]),
-          ),
-        );
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setMemberUserIds({});
-      });
-    return () => controller.abort();
-  }, [courseId, canRead]);
+
   useEffect(() => {
     if (!canRead) return;
     const controller = new AbortController();
@@ -684,45 +1169,57 @@ export function ReviewQueue({
         const attemptId = key(id);
         const assignmentId = key(item.assignmentId);
         const versionId = key(item.versionId);
-        const userId = memberUserIds[toText(item.memberId)];
-        const paths = [
-          '/attempts/' + attemptId + '/courses/' + key(courseId),
-          '/assignments/' + assignmentId,
-          '/assignments/' + assignmentId + '/versions/' + versionId,
-          '/courses/' + key(courseId) + '/evaluations/attempt/' + attemptId,
-        ];
-        const [
-          attemptData,
-          assignmentData,
-          versionData,
-          evaluationData,
-          userData,
-        ] = await Promise.all([
-          ...paths.map((path) =>
-            requestJson(path, { signal, cache: 'no-store' }).catch(() => ({})),
-          ),
-          userId
-            ? requestJson('/users/' + key(userId), {
+
+        const [attemptResult, versionResult, evaluationResult] =
+          await Promise.allSettled([
+            requestJson(
+              '/attempts/' + attemptId + '/courses/' + key(courseId),
+              {
                 signal,
                 cache: 'no-store',
-              }).catch(() => ({}))
-            : Promise.resolve({}),
-        ]);
-        const assignment = asRecord(assignmentData);
-        const evaluations = asRecords(asRecord(evaluationData).items);
+              },
+            ),
+            requestJson(
+              '/assignments/' + assignmentId + '/versions/' + versionId,
+              { signal, cache: 'no-store' },
+            ),
+            listAttemptEvaluations(courseId, id, 'teacher', signal),
+          ]);
+        const attemptData =
+          attemptResult.status === 'fulfilled'
+            ? asRecord(attemptResult.value)
+            : null;
+        const versionData =
+          versionResult.status === 'fulfilled'
+            ? asRecord(versionResult.value)
+            : null;
+        const evaluations =
+          evaluationResult.status === 'fulfilled'
+            ? evaluationResult.value
+            : null;
+
         return {
           id,
           value: {
             ...item,
-            ...asRecord(attemptData),
-            unitType: assignment.unitType,
-            unitId: assignment.unitId,
-            title: asRecord(versionData).title,
-            fullName: asRecord(userData).fullName,
-            username: asRecord(userData).username,
-            evaluations: Array.isArray(asRecord(evaluationData).items)
-              ? evaluations
-              : null,
+            ...(attemptData ?? {}),
+            unitType: item.unitType,
+            unitId: item.unitId,
+            ...(versionData ? { title: versionData.title } : {}),
+            evaluations,
+            detailError: [
+              attemptResult.status === 'rejected'
+                ? requestFailureMessage(attemptResult.reason)
+                : '',
+              versionResult.status === 'rejected'
+                ? requestFailureMessage(versionResult.reason)
+                : '',
+              evaluationResult.status === 'rejected'
+                ? requestFailureMessage(evaluationResult.reason)
+                : '',
+            ]
+              .filter(Boolean)
+              .join(' '),
           },
         };
       }),
@@ -733,7 +1230,7 @@ export function ReviewQueue({
       );
     });
     return () => controller.abort();
-  }, [items, courseId, memberUserIds, canRead]);
+  }, [items, courseId, canRead]);
   if (!canRead) return null;
   const opened = items.find((item) => toText(item.id) === selected);
   if (opened && selected) {
@@ -741,16 +1238,30 @@ export function ReviewQueue({
     return (
       <Submission
         item={opened}
-        name={
-          toText(detail.fullName ?? detail.username) ||
-          'Участник ' + toText(opened.memberId).slice(-8)
-        }
-        unit={unitNames[toText(detail.unitId)] || 'Раздел не указан'}
+        name={'Участник ' + toText(opened.memberId).slice(-8)}
+        unit={unitLabel(detail, unitNames)}
         back={() => select('')}
         courseId={courseId}
         allowGrade={allowGrade}
+        evaluationPolicy={evaluationPolicy}
+        policyVersionId={evaluationPolicyVersionId}
+        updated={(evaluation) => {
+          setDetails((current) => {
+            const itemDetails = current[selected];
+            if (!itemDetails?.evaluations) return current;
+            return {
+              ...current,
+              [selected]: {
+                ...itemDetails,
+                evaluations: itemDetails.evaluations.map((grade) =>
+                  grade.id === evaluation.id ? evaluation : grade,
+                ),
+              },
+            };
+          });
+        }}
         done={() => {
-          setNotice('Ревью сохранено. Прогресс учащегося не изменился.');
+          setNotice('Оценка сохранена.');
           select('');
           setTotals({});
           reload((n) => n + 1);
@@ -759,14 +1270,18 @@ export function ReviewQueue({
     );
   }
   const pending = busy || items.some((item) => !details[toText(item.id)]);
+  const hasDetailErrors = items.some((item) =>
+    Boolean(toText(details[toText(item.id)]?.detailError)),
+  );
   const visibleItems = items.filter((item) => {
     const value = query.trim().toLowerCase();
     const detail = details[toText(item.id)] ?? item;
     const textMatch =
       !value ||
-      toText(detail.fullName ?? detail.username ?? item.memberId)
+      toText(detail.title ?? item.assignmentId)
         .toLowerCase()
         .includes(value) ||
+      toText(item.memberId).toLowerCase().includes(value) ||
       toText(detail.title ?? item.assignmentId)
         .toLowerCase()
         .includes(value);
@@ -823,7 +1338,14 @@ export function ReviewQueue({
             onChange={(event) => setUnitFilter(event.target.value)}
           >
             <option value="all">Все разделы</option>
-            {Object.entries(unitNames).map(([id, title]) => (
+            {[
+              ...Object.entries(unitNames),
+              ...items
+                .filter((item) => !unitNames[item.unitId])
+                .map(
+                  (item) => [item.unitId, unitLabel(item, unitNames)] as const,
+                ),
+            ].map(([id, title]) => (
               <option key={id} value={id}>
                 {title}
               </option>
@@ -849,6 +1371,14 @@ export function ReviewQueue({
           </select>
         </label>
       </div>
+      {hasDetailErrors && (
+        <div role="status">
+          Часть дополнительных данных недоступна.
+          <button className={btn} onClick={() => reload((n) => n + 1)}>
+            Повторить загрузку
+          </button>
+        </div>
+      )}
       {error ? (
         <div role="alert">
           {error}{' '}
@@ -915,14 +1445,13 @@ export function ReviewQueue({
             <tbody>
               {visibleItems.map((item) => {
                 const id = toText(item.id);
-                const detail = details[id] ?? item;
-                const evaluations = asRecords(detail.evaluations);
-                const aiReview = evaluations.find(isAI);
-                const teachers = evaluations.filter(
-                  (g) =>
-                    toText(g.examinerType ?? g.examiner_type).toLowerCase() ===
-                    'teacher',
-                );
+                const detail: ReviewQueueDetail = details[id] ?? item;
+                const evaluations = detail.evaluations ?? null;
+                const aiReview = evaluations?.find(isAI);
+                const teachers =
+                  evaluations?.filter(
+                    (evaluation) => evaluation.examinerType === 'teacher',
+                  ) ?? [];
                 return (
                   <tr
                     key={id}
@@ -935,9 +1464,9 @@ export function ReviewQueue({
                     <td className="tw:px-[16px] tw:py-[18px]">
                       {toText(detail.title) ||
                         `Задание ${toText(item.assignmentId).slice(-8)}`}
+
                       <small className="tw:block tw:mt-[4px] tw:text-(--muted)">
-                        {unitNames[toText(detail.unitId)] ||
-                          `Версия курса ${toText(item.courseVersion) || '—'}`}
+                        {unitLabel(detail, unitNames)}
                       </small>
                     </td>
                     <td className="tw:px-[16px] tw:py-[18px]">

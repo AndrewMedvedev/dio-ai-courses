@@ -28,6 +28,7 @@ export interface SendAgentMessageParams {
   key: string;
   agent: AgentType;
   courseId: string;
+  versionId?: string;
   content: string;
   contentBlocks?: unknown[];
   editorPayload?: AgentPayload;
@@ -79,7 +80,7 @@ const MAX_PERSISTED_MESSAGES = 200;
 const MAX_PERSISTED_CONVERSATIONS = 30;
 
 const MAX_MESSAGE_LENGTH = 10_000;
-const REQUEST_TIMEOUT_MS = 120_000;
+const REQUEST_TIMEOUT_MS = 600_000;
 const requestControllers = new Map<string, AbortController>();
 let messageSequence = 0;
 
@@ -409,6 +410,7 @@ export const useAgentStore = create<AgentState>()(
         key,
         agent,
         courseId,
+        versionId,
         content,
         contentBlocks = [],
         editorPayload = {},
@@ -456,6 +458,7 @@ export const useAgentStore = create<AgentState>()(
               ...editorPayload,
               chat_id: current.chatId,
               course_id: courseId,
+              versionId,
               role: 'user',
               content: normalizedContent,
               content_blocks: Array.isArray(contentBlocks) ? contentBlocks : [],

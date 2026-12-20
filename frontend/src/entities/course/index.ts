@@ -1,10 +1,14 @@
 export { lessonPolicy, lessonLocks } from './model/lesson-policy';
 export {
+  cancelAndResolveGeneration,
+  type CancellationResolution,
+} from './api/cancel-generation';
+export {
   getStudentProgram,
   getPublishedProgram,
   publicCourseCard,
 } from './api/course-api';
-export { createCourseDraft } from './api/versions';
+export { createCourseDraft, getCourseVersion } from './api/versions';
 export {
   archiveCourse,
   assignLessonToModule,
@@ -15,12 +19,14 @@ export {
   deleteLesson,
   deleteModule,
   fetchCourseStatus,
-  fetchCourseMembersPage,
   fetchCourses,
   fetchCoursesPage,
   fetchMyCoursesPage,
   getCourse,
   getGenerationSession,
+  cancelGenerationSession,
+  type GenerationStatus,
+  type GenerationSessionResponse,
   getCourseBasicInfo,
   getLessonBasicInfo,
   getLessonTheory,
@@ -94,6 +100,7 @@ export type {
   PracticeNode,
 } from './model/tree';
 export {
+  fetchCourseMembersPage,
   getCourseStudents,
   getMyCourses,
   signCourse,

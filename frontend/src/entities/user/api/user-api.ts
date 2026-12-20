@@ -6,7 +6,12 @@ import {
   type ApiError,
   type RawApiRecord,
 } from '@/shared/api';
-import type { User, UserProfile } from '../model/types';
+import type {
+  User,
+  UserProfile,
+  UserSearchFilters,
+  UserSearchPage,
+} from '../model/types';
 
 // Точечный поиск по уникальному email (индекс в БД): null, если такого пользователя нет.
 export async function findUserByEmail(
@@ -22,6 +27,51 @@ export async function findUserByEmail(
     if ((error as ApiError | null)?.status === 404) return null;
     throw error;
   }
+}
+
+export async function searchUsers(
+  filters: UserSearchFilters,
+  options: { signal?: AbortSignal } = {},
+): Promise<UserSearchPage> {
+  const query = new URLSearchParams();
+  if (filters.email?.trim()) query.set('email', filters.email.trim());
+  if (filters.username?.trim()) query.set('username', filters.username.trim());
+  if (filters.fullName?.trim()) query.set('full_name', filters.fullName.trim());
+  query.set('page', String(filters.page ?? 1));
+  query.set('size', String(filters.size ?? 10));
+  if (
+    !filters.email?.trim() &&
+    !filters.username?.trim() &&
+    !filters.fullName?.trim()
+  ) {
+    throw new Error('Укажите критерий поиска пользователя.');
+  }
+  const response = await apiFetch(`/users/search?${query.toString()}`, {
+    ...options,
+    method: 'POST',
+  });
+  if (!response.ok) {
+    throw await parseError(response, 'Не удалось найти пользователей.');
+  }
+  const data = asRecord(await response.json());
+  const items = Array.isArray(data.items)
+    ? data.items.map((item) => normalizeUser(asRecord(item)))
+    : [];
+  const page = Number(data.page) || filters.page || 1;
+  const size = Number(data.size) || filters.size || 10;
+  const total = Number(data.total ?? data.total_items ?? items.length);
+  const totalPages =
+    Number(data.total_pages ?? data.pages) ||
+    Math.max(1, Math.ceil(total / size));
+  return {
+    items,
+    page,
+    size,
+    total,
+    total_pages: totalPages,
+    has_next: Boolean(data.has_next ?? page < totalPages),
+    has_prev: Boolean(data.has_prev ?? page > 1),
+  };
 }
 
 export async function fetchUserById(userId: string): Promise<User> {

@@ -6,12 +6,10 @@ import sys
 from types import ModuleType
 from uuid import uuid4
 
-import test_course_versioning_api as _api
 from ddf.domain.vo import Email
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
-
-_HARNESS = _api._HARNESS
+from test_course_versioning_api import _HARNESS
 
 
 async def _service_provider():
@@ -46,9 +44,9 @@ def test_create_invitation_http_with_real_service_returns_created():
     client = _client(service, identity)
     response = client.post(
         f"/courses/invitations/{course.id}",
-        json={"email": "new@example.com", "role": "student"},
+        json={"email": "new@example.com", "role": "member"},
     )
-    assert response.status_code == 201
+    assert response.status_code == 201, response.text
     assert response.json()["courseId"] == str(course.id)
     invitation_repo.create.assert_awaited_once()
     client.close()
@@ -108,7 +106,7 @@ def test_revoke_invitation_http_with_real_service_returns_no_content():
     )
     client = _client(service, identity)
     response = client.delete(f"/courses/invitations/revoke/{invitation.id}")
-    assert response.status_code == 204
+    assert response.status_code == 204, response.text
     invitation_repo.delete.assert_awaited_once_with(invitation.id)
     dispatcher.assert_awaited_once_with(invitation)
     client.close()

@@ -1,16 +1,16 @@
 from importlib import import_module
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-_harness = import_module("tests.unit.courses.test_course_versioning_api")
+_harness = import_module("test_course_versioning_api")
 
 from src.courses.application.catalog.dtos.basic import (  # noqa: E402
-    LearningModuleDTO,
-    LessonBasicInfoDTO,
-    StudentLearningProgramDTO,
+    BasicInfoDTO,
+    CourseVersionBasicInfoDTO,
 )
 from src.courses.application.catalog.dtos.settings import (  # noqa: E402
     AssignmentSettingsDTO,
@@ -41,54 +41,37 @@ def test_student_learning_http_uses_archived_binding_and_denies_other_versions()
         id=uuid4(),
         user_id=user_id,
         course_id=course_id,
-        role=MemberRole.STUDENT,
+        role=MemberRole.MEMBER,
         course_version_id=v1,
     )
-    course_repo, member_repo, lesson_repo, module_repo = (
+    course_repo, member_repo, lesson_repo, version_repo = (
         AsyncMock(),
         AsyncMock(),
         AsyncMock(),
         AsyncMock(),
     )
-    course_repo.read_course_ownership.return_value = (course_id, uuid4(), v3)
+    version_repo.read_course_settings.return_value = SimpleNamespace(
+        navigation_policy=_harness.NAVIGATION_POLICY.FREE
+    )
+    course_repo.read_course_ownership.return_value = (course_id, uuid4(), v1)
     course_repo.read_course_organization_id.return_value = org_id
-    course_repo.get_student_learning_program.return_value = StudentLearningProgramDTO(
-        id=course_id,
-        version_id=v1,
+    course_repo.get_member_learning_program.return_value = CourseVersionBasicInfoDTO(
+        id=v1,
+        course_id=course_id,
         title="Pinned v1",
         description="v1 description",
         difficulty=DifficultyLevel.BEGINNER,
         tags=["v1"],
-        image_url="https://example.test/v1.png",
+        image_id="v1-image",
         version=1,
         learning_objectives=["v1 objective"],
-        modules=[],
+        modules=[BasicInfoDTO(id=module_v1, title="v1 module", rank="a")],
         course_settings=CourseSettingsDTO(),
         assignment_settings=AssignmentSettingsDTO(),
         assignment_types=[],
     )
-    member_repo.read_role.return_value = MemberRole.STUDENT
-    member_repo.read_active_student_for_course.return_value = member
-    module_repo.select_learning_structure_by_version.return_value = [
-        LearningModuleDTO(
-            id=module_v1,
-            title="v1 module",
-            description="module v1",
-            rank="a",
-            learning_objectives=[],
-            lessons=[
-                LessonBasicInfoDTO(
-                    id=lesson_v1,
-                    title="v1 lesson",
-                    description="lesson v1",
-                    rank="a",
-                    learning_objectives=[],
-                    assignment_types=[],
-                )
-            ],
-            assignment_types=[AssignmentType.PRACTICE],
-        )
-    ]
+    member_repo.read_role.return_value = MemberRole.MEMBER
+    member_repo.read_active_member_for_course.return_value = member
     lesson_repo.read_course_ownership.side_effect = lambda lesson_id: {
         lesson_v1: (course_id, uuid4(), v1),
         lesson_v2: (course_id, uuid4(), v2),
@@ -111,7 +94,8 @@ def test_student_learning_http_uses_archived_binding_and_denies_other_versions()
     app.dependency_overrides[_harness._repo_provider] = lambda: course_repo
     app.dependency_overrides[_harness._member_provider] = lambda: member_repo
     app.dependency_overrides[_harness._lesson_repo_provider] = lambda: lesson_repo
-    app.dependency_overrides[_harness._module_repo_provider] = lambda: module_repo
+    app.dependency_overrides[_harness._version_repo_provider] = lambda: version_repo
+
     identity_holder = {"value": identity}
     app.dependency_overrides[get_current_identity] = lambda: identity_holder["value"]
 
@@ -119,7 +103,7 @@ def test_student_learning_http_uses_archived_binding_and_denies_other_versions()
         "_repo_provider": course_repo,
         "_member_provider": member_repo,
         "_lesson_repo_provider": lesson_repo,
-        "_module_repo_provider": module_repo,
+        "_version_repo_provider": version_repo,
     }
 
     def override_providers(dependant):
@@ -140,20 +124,22 @@ def test_student_learning_http_uses_archived_binding_and_denies_other_versions()
         assert response.status_code == 200, response.text
         body = response.json()
         assert body["version"] == 1
-        assert body["versionId"] == str(v1)
+        assert body["id"] == str(v1)
+        assert body["courseId"] == str(course_id)
         assert body["title"] == "Pinned v1"
-        assert body["imageUrl"] == "https://example.test/v1.png"
-        assert body["modules"][0]["lessons"][0]["id"] == str(lesson_v1)
-        assert client.get(f"/api/v1/lessons/{lesson_v1}/theory").status_code == 200
-        assert client.get(f"/api/v1/lessons/{lesson_v2}/theory").status_code == 403
-        assert client.get(f"/api/v1/lessons/{lesson_v3}/theory").status_code == 403
+        assert body["imageId"] == "v1-image"
+        assert body["modules"][0]["id"] == str(module_v1)
+        theory_response = client.get(f"/api/v1/lessons/{lesson_v1}/theory")
+        assert theory_response.status_code == 200, theory_response.text
+        assert client.get(f"/api/v1/lessons/{lesson_v2}/theory").status_code == 404
+        assert client.get(f"/api/v1/lessons/{lesson_v3}/theory").status_code == 404
 
-        member_repo.read_active_student_for_course.return_value = None
-        before_missing_member = course_repo.get_student_learning_program.await_count
+        member_repo.read_active_member_for_course.return_value = None
+        before_missing_member = course_repo.get_member_learning_program.await_count
         assert client.get(f"/api/v1/courses/{course_id}/learning").status_code == 404
-        assert course_repo.get_student_learning_program.await_count == before_missing_member
+        assert course_repo.get_member_learning_program.await_count == before_missing_member
 
-        member_repo.read_active_student_for_course.return_value = member
+        member_repo.read_active_member_for_course.return_value = member
         identity_holder["value"] = Identity(
             id=user_id,
             type=IdentityType.USER,

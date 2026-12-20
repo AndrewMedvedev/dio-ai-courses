@@ -119,7 +119,7 @@ class LLMRouter:
         model: str,
         schema: LLMTextRequest,
     ) -> LLMTextResponse:
-        if schema.disable_retries is True:
+        if schema.disable_retries:
             return await self._invoke_once(model=model, schema=schema)
         return await self._invoke_with_retries(model=model, schema=schema)
 

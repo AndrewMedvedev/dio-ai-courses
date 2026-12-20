@@ -18,12 +18,14 @@ export interface HeaderProps {
   toggleTheme: () => void;
   canCreateCourse?: boolean;
   canReadCourse?: boolean;
+  canReadFeedback?: boolean;
   collapsed: boolean;
   onToggleNavigation: () => void;
   onLogoClick?: () => void;
   currentCourse?: { id: string; title?: string };
   notificationsHref?: string;
   unreadNotifications?: number | null;
+  notificationRevision?: number;
   demoNotifications?: readonly UserNotification[];
   onNotificationRead?: (id: string) => void;
 }
@@ -65,12 +67,14 @@ export function Header({
   toggleTheme,
   canCreateCourse,
   canReadCourse,
+  canReadFeedback,
   collapsed,
   onToggleNavigation,
   onLogoClick,
   currentCourse,
   notificationsHref,
   unreadNotifications = null,
+  notificationRevision,
   demoNotifications,
   onNotificationRead,
 }: HeaderProps) {
@@ -193,6 +197,17 @@ export function Header({
               <span className={labelClass}>Каталог</span>
             </NavLink>
           )}
+          {canReadFeedback && (
+            <NavLink
+              to="/feedbacks"
+              className={navClass}
+              aria-label="Отзывы о платформе"
+              data-tip="Отзывы пользователей о платформе."
+            >
+              <NavigationIcon name="saved" />
+              <span className={labelClass}>Отзывы о платформе</span>
+            </NavLink>
+          )}
           {accessToken && (
             <NavLink
               to="/my-courses"
@@ -258,6 +273,7 @@ export function Header({
             key={demoNotifications ? 'demo' : 'account'}
             href={notificationsHref}
             count={unreadNotifications}
+            revision={notificationRevision}
             demoItems={demoNotifications}
             onRead={onNotificationRead}
             buttonClass={headerIconClass}

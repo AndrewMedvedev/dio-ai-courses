@@ -39,9 +39,11 @@ export async function askInterviewerAgent(
   payload: AgentPayload,
   options: JsonRequestOptions = {},
 ): Promise<AgentResponse> {
+  const versionId = payload.versionId;
+  if (!versionId) throw new Error('Не указан идентификатор версии курса.');
   return normalizeAgentResponse(
     await jsonRequest(
-      '/agents/courses/interviewer',
+      `/agents/courses/interviewer/${encodeURIComponent(versionId)}`,
       'POST',
       toAgentChatPayload(payload),
       options,
@@ -97,15 +99,14 @@ export async function askMentorAgent(
   payload: AgentPayload,
   options: JsonRequestOptions = {},
 ): Promise<AgentResponse> {
+  const versionId = payload.versionId;
+  if (!versionId) throw new Error('Не указана закреплённая версия курса.');
   return normalizeAgentResponse(
     await jsonRequest(
-      `/agents/mentor/${encodeURIComponent(String(payload.course_id || payload.courseId))}`,
+      `/agents/mentor/${encodeURIComponent(versionId)}`,
       'POST',
       {
         ...toAgentChatPayload(payload),
-        content_blocks: Array.isArray(payload.content_blocks)
-          ? payload.content_blocks
-          : [],
       },
       options,
     ),
@@ -166,7 +167,7 @@ export async function askEditorAgent(
   options: JsonRequestOptions = {},
 ): Promise<AgentResponse & { parsedContent: unknown }> {
   const images = Array.isArray(payload.images)
-    ? payload.images.filter(Boolean).slice(0, 3)
+    ? payload.images.filter(Boolean).slice(0, 5)
     : [];
   const contentType = normalizeSupportedContentType(payload.content_type);
   const requestPayload = withoutEmptyValues({
@@ -184,8 +185,10 @@ export async function askEditorAgent(
       : [],
     images: images.length > 0 ? images : undefined,
   });
+  const versionId = payload.versionId;
+  if (!versionId) throw new Error('Не указана редактируемая версия курса.');
   const data = await jsonRequest(
-    `/agents/editor/${encodeURIComponent(String(payload.course_id || payload.courseId))}`,
+    `/agents/editor/${encodeURIComponent(versionId)}`,
     'POST',
     requestPayload,
     options,

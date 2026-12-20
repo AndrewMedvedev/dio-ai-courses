@@ -80,6 +80,7 @@ export function LessonMetricsDashboard({
   const resetSessions = useCourseMetricsStore((state) => state.resetSessions);
   const setFilters = useCourseMetricsStore((state) => state.setFilters);
   const loadStudents = useCourseMetricsStore((state) => state.loadStudents);
+  const studentsMeta = useCourseMetricsStore((state) => state.studentsMeta);
   const loadSessions = useCourseMetricsStore((state) => state.loadSessions);
   const [hoveredIndex, setHoveredIndex] = useState(-1);
 
@@ -99,9 +100,7 @@ export function LessonMetricsDashboard({
 
   useEffect(() => {
     if (!courseId) return;
-    loadStudents(courseId, { page: 1, size: METRICS_STUDENTS_LIMIT }).catch(
-      () => null,
-    );
+    loadStudents(courseId, { size: METRICS_STUDENTS_LIMIT }).catch(() => null);
   }, [courseId, loadStudents]);
 
   // Студент не выбран (или не из этого курса) — сразу показываем первого.
@@ -109,8 +108,16 @@ export function LessonMetricsDashboard({
     if (!students.length) return;
     if (students.some((student) => student.userId === selectedStudentUserId))
       return;
+    if (selectedStudentUserId && (isStudentsLoading || studentsMeta.hasNext))
+      return;
     setSelectedStudent(students[0].userId);
-  }, [selectedStudentUserId, setSelectedStudent, students]);
+  }, [
+    isStudentsLoading,
+    selectedStudentUserId,
+    setSelectedStudent,
+    students,
+    studentsMeta.hasNext,
+  ]);
 
   useEffect(() => {
     if (!lessonId || !selectedStudentUserId || isDateRangeInvalid) return;
@@ -465,6 +472,21 @@ export function LessonMetricsDashboard({
               );
             })}
           </select>
+          {studentsMeta.hasNext && studentsMeta.nextCursor ? (
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={isStudentsLoading}
+              onClick={() =>
+                loadStudents(courseId, {
+                  cursor: studentsMeta.nextCursor,
+                  size: studentsMeta.size,
+                }).catch(() => null)
+              }
+            >
+              {isStudentsLoading ? 'Загружаем…' : 'Загрузить ещё учащихся'}
+            </button>
+          ) : null}
         </label>
         <div
           className="cm-segmented tw:inline-flex tw:flex-wrap tw:gap-[2px] tw:p-[3px] tw:rounded-[999px] tw:[background:var(--cm-neutral-bg)]"

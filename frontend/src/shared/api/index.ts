@@ -27,7 +27,14 @@ export {
   type TokenResponse,
 } from './session';
 export { buildQuery } from './build-query';
-export type { ItemsPage, PageParams, Paginated, RawApiRecord } from './types';
+export type {
+  CursorPage,
+  CursorPageParams,
+  ItemsPage,
+  PageParams,
+  Paginated,
+  RawApiRecord,
+} from './types';
 export {
   BLOCKED_FILE_EXTENSIONS,
   AttachmentError,
@@ -44,6 +51,10 @@ export {
   DOCUMENT_ALLOWED_EXTENSIONS_LABEL,
   DOCUMENT_MAX_SIZE_BYTES,
   convertDocumentToMarkdown,
+  getDocumentsLibrary,
   saveDocument,
+  type DocumentPurpose,
+  type LibraryItem,
+  type UploadDocumentResponse,
   uploadDocument,
 } from './documents';

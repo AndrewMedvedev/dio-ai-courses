@@ -1,6 +1,6 @@
 // Файлы для редактора: base64 для ИИ-редактора и id загруженного изображения.
 import { getMediaId } from '@/shared/lib/media';
-import type { RawApiRecord } from '@/shared/api';
+import type { Attachment } from '@/shared/api';
 
 export function getUserId(
   user: { id?: string; user_id?: string; userId?: string } | null | undefined,
@@ -38,16 +38,7 @@ export async function readImageUrlAsBase64(
 }
 
 export function getUploadedImageId(
-  uploadResult: RawApiRecord | null | undefined,
+  uploadResult: Attachment | null | undefined,
 ): string {
-  return getMediaId(
-    uploadResult?.storage_key ||
-      uploadResult?.storageKey ||
-      uploadResult?.file_id ||
-      uploadResult?.fileId ||
-      uploadResult?.image_id ||
-      uploadResult?.imageId ||
-      uploadResult?.id ||
-      uploadResult?.attachment_id,
-  );
+  return getMediaId(uploadResult?.storage_key);
 }

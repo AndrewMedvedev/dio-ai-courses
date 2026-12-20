@@ -5,6 +5,8 @@ const now = Date.now();
 export const notificationExamples: readonly UserNotification[] = [
   {
     id: 'demo-course',
+    email: '',
+    user_id: null,
     title: 'Приглашение на курс',
     message: 'Основы работы с ИИ',
     type: 'course_invited',
@@ -14,6 +16,8 @@ export const notificationExamples: readonly UserNotification[] = [
   },
   {
     id: 'demo-organization',
+    email: '',
+    user_id: null,
     title: 'Приглашение в организацию',
     message: 'Учебная команда',
     type: 'organization_invited',
@@ -23,6 +27,8 @@ export const notificationExamples: readonly UserNotification[] = [
   },
   {
     id: 'demo-previous',
+    email: '',
+    user_id: null,
     title: 'Приглашение на курс',
     message: 'Введение в аналитику',
     type: 'course_invited',

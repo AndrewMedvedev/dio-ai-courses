@@ -24,7 +24,7 @@ def _identity(*, organization_id, permissions=()) -> Identity:
     )
 
 
-def test_manage_course_policy_requires_permission_organization_and_teacher_role() -> None:
+def test_manage_course_policy_requires_organization_and_teacher_role() -> None:
     organization_id = uuid4()
     teacher = _identity(organization_id=organization_id, permissions={UPDATE.code})
     course = ManageCourseOptions(
@@ -35,8 +35,7 @@ def test_manage_course_policy_requires_permission_organization_and_teacher_role(
     authorize(teacher, UPDATE, course)
 
     without_permission = _identity(organization_id=organization_id)
-    with pytest.raises(PermissionDeniedError):
-        authorize(without_permission, UPDATE, course)
+    authorize(without_permission, UPDATE, course)
 
     student = _identity(organization_id=organization_id, permissions={UPDATE.code})
     with pytest.raises(PermissionDeniedError):
@@ -46,7 +45,7 @@ def test_manage_course_policy_requires_permission_organization_and_teacher_role(
             ManageCourseOptions(
                 creator_id=uuid4(),
                 organization_id=organization_id,
-                member_role=MemberRole.STUDENT,
+                member_role=MemberRole.MEMBER,
             ),
         )
 
@@ -78,7 +77,7 @@ async def test_course_access_authorizes_actual_resource_policy_and_owner_scope()
     with pytest.raises(PermissionDeniedError):
         await course_access(repo, member_repo, identity, UPDATE, course_id)
 
-    member_repo.read_role.return_value = MemberRole.STUDENT
+    member_repo.read_role.return_value = MemberRole.MEMBER
     repo.read_course_organization_id.return_value = identity.organization_id
     with pytest.raises(PermissionDeniedError):
         await course_access(repo, member_repo, identity, UPDATE, course_id)
@@ -90,7 +89,7 @@ async def test_course_access_authorizes_actual_resource_policy_and_owner_scope()
         ("owner", None, True),
         ("member", MemberRole.TEACHER, True),
         ("member", MemberRole.MODERATOR, True),
-        ("member", MemberRole.STUDENT, False),
+        ("member", MemberRole.MEMBER, False),
     ],
 )
 def test_resolve_course_permissions_includes_invite_for_authorized_course_roles(
@@ -113,7 +112,7 @@ def test_resolve_course_permissions_includes_invite_for_authorized_course_roles(
     assert any(grant.permission == INVITE.code for grant in grants) is allowed
 
 
-def test_resolve_course_permissions_denies_invite_for_foreign_org_or_missing_permission() -> None:
+def test_resolve_course_permissions_denies_foreign_org_and_uses_course_role_policy() -> None:
     organization_id = uuid4()
     resource = ManageCourseOptions(
         creator_id=uuid4(),
@@ -130,7 +129,7 @@ def test_resolve_course_permissions_denies_invite_for_foreign_org_or_missing_per
         grant.permission == INVITE.code
         for grant in resolve_course_permissions(foreign_identity, resource)
     )
-    assert not any(
+    assert any(
         grant.permission == INVITE.code
         for grant in resolve_course_permissions(without_permission, resource)
     )

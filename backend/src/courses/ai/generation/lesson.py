@@ -9,7 +9,6 @@ from uuid import UUID
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import session_factory
@@ -35,7 +34,6 @@ from src.courses.ai.schemas.contexts import Context
 from src.courses.ai.serialization import typed_node
 from src.courses.application.catalog.dtos import AnyContentBlock
 from src.courses.application.catalog.repos import LessonRepository
-from src.courses.application.knowledge.repos import VectorRepository
 from src.courses.domain.catalog.entities import Lesson
 from src.courses.domain.catalog.enums import ContentType
 from src.courses.infra.services import course_client
@@ -67,11 +65,9 @@ class LessonAgent:
             [AsyncSession],
             LessonRepository,
         ],
-        vector_repo: VectorRepository,
         max_parallel: int = 4,
     ) -> None:
         self._lesson_repo = lesson_repo
-        self._vector_repo = vector_repo
         # self.semaphore = Semaphore(2)
         self.semaphore = Semaphore(max_parallel)
 
@@ -103,7 +99,11 @@ class LessonAgent:
             "Lesson structure is done, start filling `title`, `description`, `learning_objectives`"
         )
         if result.output is None:
-            raise ValueError
+            raise RuntimeError(
+                f"Lesson planner returned no structured output: "
+                f"module_id={state['module_id']}, rank={state['rank']}"
+            )
+
         lesson = Lesson(
             module_id=state["module_id"],
             title=result.output.title,
@@ -183,7 +183,13 @@ class LessonAgent:
                 }
             ],
         )
-        return {"find_information": result.output or FindInformation(knowledge_of_blocks=[])}
+        if result.output is None:
+            raise RuntimeError(
+                f"Research coordinator returned no structured output: "
+                f"module_id={state['module_id']}, rank={state['rank']}"
+            )
+
+        return {"find_information": result.output}
 
     async def build_content_block(
         self,
@@ -218,7 +224,14 @@ class LessonAgent:
 
             prompt_template = CONTENT_BLOCK_REQUEST.format(
                 task=knowledge.generation_task,
-                facts=facts or "Подтверждённых материалов нет. Используй собственные знания.",
+                facts=facts
+                or (
+                    "Подтверждённых материалов нет. "
+                    "Допускаются общие объяснения и условные учебные примеры. "
+                    "Не выдавай неподтверждённые предметные сведения, "
+                    "нормативные требования и особенности конкретных "
+                    "программных продуктов за установленные факты."
+                ),
                 gaps=gaps or "Пробелы не указаны.",
                 urls="\n".join(source_urls) or "Нет разрешённых URL.",
             )
@@ -250,26 +263,28 @@ class LessonAgent:
 
         research = state.get("find_information")
         packets = FindInformation.model_validate(research).knowledge_of_blocks if research else []
+        logger.info("Generating %s content blocks", len(lesson_structure.content_plan))
         if len(packets) != len(lesson_structure.content_plan):
-            # Без ID блоков неполный список нельзя надёжно сопоставить с планом.
             logger.warning(
-                "Got %s research packets for %s blocks, using plan",
-                len(packets),
+                "Research packet count mismatch: module_id=%s rank=%s expected=%s actual=%s",
+                state["module_id"],
+                state["rank"],
                 len(lesson_structure.content_plan),
+                len(packets),
             )
             packets = []
-        logger.info("Generating %s content blocks", len(lesson_structure.content_plan))
 
         async with TaskGroup() as tg:
             tasks = []
             for index, specification in enumerate(lesson_structure.content_plan):
                 knowledge = packets[index] if packets else None
-                if not knowledge or not knowledge.facts:
+                if knowledge is None:
                     knowledge = KnowledgeBlock(
                         generation_task=specification.prompt,
                         facts=[],
-                        missing_information=knowledge.missing_information if knowledge else [],
+                        missing_information=[],
                     )
+
                 task = tg.create_task(
                     self.build_content_block(
                         order=index + 1,
@@ -289,15 +304,17 @@ class LessonAgent:
         from src.courses.infra.catalog.tasks import index_lesson
 
         lesson = state["lesson"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
+
         async with session_factory() as session:
+            repo = self._lesson_repo(session)
+
             try:
-                repo = self._lesson_repo(session)
-                await repo.create(lesson)
-                await session.commit()
-                logger.info("Saving lesson '%s' to database ...", lesson.title)
-            except IntegrityError:
-                await session.rollback()
-                logger.info("Lesson %s alredy exsists", lesson.title)
+                if await repo.exists(lesson.id):
+                    logger.info("Lesson %s already exists", lesson.id)
+                else:
+                    await repo.create(lesson)
+                    await session.commit()
+                    logger.info("Lesson %s saved", lesson.id)
             except Exception:
                 await session.rollback()
                 raise

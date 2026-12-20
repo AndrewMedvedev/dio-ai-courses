@@ -62,15 +62,15 @@ async def generation_lifecycle(
     task_id = taskiq_context.message.task_id
 
     async def finalize(status: GenerationStatus) -> bool:
-        from_status = (
-            GenerationStatus.CANCELLING
+        from_statuses = (
+            {GenerationStatus.RUNNING, GenerationStatus.CANCELLING}
             if status is GenerationStatus.CANCELLED
-            else GenerationStatus.RUNNING
+            else {GenerationStatus.RUNNING}
         )
 
         changed = await repo.transition(
             task_id,
-            from_statuses={from_status},
+            from_statuses=from_statuses,
             to_status=status,
         )
 
@@ -83,7 +83,6 @@ async def generation_lifecycle(
             and course_version_id is not None
         ):
             version = await version_repo.read(course_version_id)
-
             if version is not None and version.status == CourseVersionStatus.IN_GENERATION:
                 version.change_status(CourseVersionStatus.DRAFT)
                 await version_repo.update(version)
@@ -106,57 +105,65 @@ async def generation_lifecycle(
     if not started:
         if not await finalize(GenerationStatus.CANCELLED):
             await session.rollback()
-
         logger.info("Skipping generation: task_id=%s", task_id)
         yield False
         return
 
     await session.commit()
-
     logger.info("Generation started: task_id=%s", task_id)
 
     try:
         yield True
-
         if not await finalize(GenerationStatus.COMPLETED):
             if not await finalize(GenerationStatus.CANCELLED):
                 await session.rollback()
-
     except asyncio.CancelledError:
         await session.rollback()
-
         if not await finalize(GenerationStatus.CANCELLED):
             await session.rollback()
             logger.warning(
                 "Generation interrupted without cancellation request: task_id=%s",
                 task_id,
             )
-
         raise
-
     except Exception:
         await session.rollback()
+        await _handle_generation_exception(
+            task_id=task_id,
+            taskiq_context=taskiq_context,
+            finalize=finalize,
+            session=session,
+        )
+        raise
 
-        retries_left = int(taskiq_context.message.labels["retries_left"])
 
-        logger.exception(
-            "Generation failed: task_id=%s retries_left=%s",
+async def _handle_generation_exception(
+    task_id: str,
+    taskiq_context: TaskiqContext,
+    finalize,
+    session: AsyncSession,
+) -> None:
+    retries_left = int(taskiq_context.message.labels.get("retries_left", 0))
+
+    logger.exception(
+        "Generation failed: task_id=%s retries_left=%s",
+        task_id,
+        retries_left,
+    )
+
+    if retries_left > 0:
+        logger.info(
+            "Generation will be retried: task_id=%s retries_left=%s",
             task_id,
             retries_left,
         )
+        return
 
-        if retries_left == 0:
-            finalized = await finalize(GenerationStatus.FAILED)
-
-            if not finalized:
-                finalized = await finalize(GenerationStatus.CANCELLED)
-        else:
-            finalized = await finalize(GenerationStatus.CANCELLED)
-
-        if not finalized:
-            await session.rollback()
-
-        raise
+    finalized = await finalize(GenerationStatus.FAILED) or await finalize(
+        GenerationStatus.CANCELLED
+    )
+    if not finalized:
+        await session.rollback()
 
 
 @taskiq_broker.task(
@@ -191,6 +198,7 @@ async def generate_course(
         )
 
         await invoke_or_resume(
+            required_keys=("course", "version"),
             graph=agent,
             input_data={
                 "generation_context": Context.model_validate(context.model_dump()),
@@ -244,6 +252,7 @@ async def generate_module(
 
         result = await invoke_or_resume(
             graph=agent,
+            required_keys=("module",),
             input_data={
                 "generation_context": context,
                 "audience_description": audience_description,
@@ -308,6 +317,7 @@ async def generate_lesson(
 
         result = await invoke_or_resume(
             graph=agent,
+            required_keys=("lesson",),
             input_data={
                 "generation_context": context,
                 "module_id": context.module_id,

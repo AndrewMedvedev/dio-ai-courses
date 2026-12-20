@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 from ddf.domain.exceptions import InvariantViolationError
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, status
 
 from src.core.tkq import cancellation_backend
 from src.courses.api.dependencies.repos import GenerationSessionRepoDep
 from src.courses.application.generation.dtos import GenerationSessionResponse
 from src.courses.application.generation.services import require_generation_session
 from src.courses.domain.generation.enums import GenerationStatus
-from src.courses.domain.permissions.courses import CREATE
-from src.iam.dependencies import require_permissions
 from src.iam.dependencies.identity import CurrentIdentity
 from src.shared.dependencies.database import DBSession
 from src.shared.domain.exceptions import ForbiddenError
@@ -67,7 +65,6 @@ async def cancel_generation(
     "/{generation_key}",
     status_code=status.HTTP_200_OK,
     summary="Получить сессию генерацию",
-    dependencies=[Depends(require_permissions(CREATE.code))],
 )
 async def get_generation_session(
     generation_key: str,

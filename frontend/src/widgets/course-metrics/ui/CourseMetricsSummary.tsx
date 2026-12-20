@@ -2,17 +2,17 @@ import { toText } from '@/shared/lib/text';
 // Сводка по курсу на странице метрик: плитки, таблица студентов и распределение
 // по прогрессу. Данные: участники курса (/members) и их прогресс (/progress/.../members).
 import { useEffect, useMemo, useState } from 'react';
+import { fetchCourseMembersPage, type CourseStudent } from '@/entities/course';
 import {
   normalizeCourseProgress,
   fetchCourseStudentsProgress,
   type CourseProgress,
 } from '@/entities/progress';
 import { useCourseMetricsStore } from '../model/course-metrics-store';
-import { METRICS_STUDENTS_LIMIT } from '../model/constants';
-import { getInitials, percentTone, pluralRu } from '../lib/metrics-format';
+
+import { getInitials, percentTone } from '../lib/metrics-format';
 
 const BUCKETS = ['0–25%', '25–50%', '50–75%', '75–100%'];
-const STUDENT_FORMS = ['студент', 'студента', 'студентов'] as const;
 
 interface ProgressState {
   loading: boolean;
@@ -40,14 +40,15 @@ export function CourseMetricsSummary({
   courseId,
   onOpenStudent,
 }: CourseMetricsSummaryProps) {
-  const students = useCourseMetricsStore((state) => state.students);
-  const studentsMeta = useCourseMetricsStore((state) => state.studentsMeta);
-  const isStudentsLoading = useCourseMetricsStore(
-    (state) => state.isStudentsLoading,
-  );
-  const studentsError = useCourseMetricsStore((state) => state.studentsError);
+  const [students, setStudents] = useState<CourseStudent[]>([]);
+  const [studentsCourseId, setStudentsCourseId] = useState('');
+
   const usersCache = useCourseMetricsStore((state) => state.usersCache);
-  const loadStudents = useCourseMetricsStore((state) => state.loadStudents);
+  const loadUsersForStudents = useCourseMetricsStore(
+    (state) => state.loadUsersForStudents,
+  );
+
+  const [progressCourseId, setProgressCourseId] = useState('');
   const [progress, setProgress] = useState<ProgressState>({
     loading: true,
     error: '',
@@ -55,52 +56,103 @@ export function CourseMetricsSummary({
   });
 
   useEffect(() => {
-    if (!courseId) return;
-    loadStudents(courseId, { page: 1, size: METRICS_STUDENTS_LIMIT }).catch(
-      () => null,
-    );
-  }, [courseId, loadStudents]);
-
-  useEffect(() => {
     if (!courseId) return undefined;
     const controller = new AbortController();
+    let active = true;
+    setStudents([]);
+    setStudentsCourseId(courseId);
+    setProgressCourseId(courseId);
     setProgress({ loading: true, error: '', byUser: {} });
-    fetchCourseStudentsProgress(
-      courseId,
-      { size: METRICS_STUDENTS_LIMIT },
-      { signal: controller.signal },
-    )
-      .then((response) => {
-        if (controller.signal.aborted) return;
-        const byUser: Record<string, CourseProgress> = {};
-        response.items.forEach((item) => {
-          const record = normalizeCourseProgress(item);
-          const key = toText(
-            item.memberId ?? item.member_id ?? record?.userId ?? '',
+    (async () => {
+      const students: CourseStudent[] = [];
+      const seenMembers = new Set<string>();
+      const seenStudentCursors = new Set<string>();
+      let studentCursor: string | null = null;
+      do {
+        const page = await fetchCourseMembersPage(
+          courseId,
+          { cursor: studentCursor, size: 100 },
+          { signal: controller.signal },
+        );
+        page.items.forEach((student) => {
+          if (student.role === 'member' && !seenMembers.has(student.id)) {
+            seenMembers.add(student.id);
+            students.push(student);
+          }
+        });
+        if (page.hasNext && !page.nextCursor) {
+          throw new Error(
+            'Сервер не вернул курсор следующей страницы участников.',
           );
-          if (record && key) byUser[key] = record;
-        });
-        setProgress({ loading: false, error: '', byUser });
-      })
-      .catch((error: Error | null) => {
-        if (controller.signal.aborted) return;
-        setProgress({
-          loading: false,
-          error: error?.message || 'Не удалось загрузить прогресс студентов.',
-          byUser: {},
-        });
-      });
-    return () => controller.abort();
-  }, [courseId]);
+        }
+        studentCursor = page.hasNext ? page.nextCursor : null;
+        if (studentCursor && seenStudentCursors.has(studentCursor)) {
+          throw new Error('Сервер повторил курсор списка участников.');
+        }
+        if (studentCursor) seenStudentCursors.add(studentCursor);
+      } while (studentCursor && !controller.signal.aborted);
+      if (controller.signal.aborted) return;
+      await loadUsersForStudents(students.slice(0, 20));
+      if (controller.signal.aborted) return;
 
+      const byUser: Record<string, CourseProgress> = {};
+      const seenProgress = new Set<string>();
+      const seenCursors = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const response = await fetchCourseStudentsProgress(
+          courseId,
+          { cursor, size: 100 },
+          { signal: controller.signal },
+        );
+        for (const item of response.items) {
+          const memberId = toText(item.memberId ?? item.member_id ?? '');
+          if (!memberId || seenProgress.has(memberId)) continue;
+          seenProgress.add(memberId);
+          const record = normalizeCourseProgress(item);
+          if (record) byUser[memberId] = record;
+        }
+        if (response.hasNext && !response.nextCursor) {
+          throw new Error(
+            'Сервер не вернул курсор следующей страницы прогресса.',
+          );
+        }
+        cursor = response.hasNext ? response.nextCursor : null;
+        if (cursor && seenCursors.has(cursor)) {
+          throw new Error('Сервер повторил курсор списка прогресса.');
+        }
+        if (cursor) seenCursors.add(cursor);
+      } while (cursor && !controller.signal.aborted);
+      if (controller.signal.aborted || !active) return;
+      setStudents(students);
+      setProgress({ loading: false, error: '', byUser });
+    })().catch((error: Error | null) => {
+      if (controller.signal.aborted || !active) return;
+      setProgress({
+        loading: false,
+        error: error?.message || 'Не удалось загрузить метрики курса.',
+        byUser: {},
+      });
+    });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [courseId, loadUsersForStudents]);
+
+  const currentStudents = useMemo(
+    () => (studentsCourseId === courseId ? students : []),
+    [courseId, students, studentsCourseId],
+  );
+  const currentProgress =
+    progressCourseId === courseId
+      ? progress
+      : { loading: true, error: '', byUser: {} };
   const rows = useMemo(
     () =>
-      students
+      currentStudents
         .map((student) => {
-          const record =
-            progress.byUser[student.id] ??
-            progress.byUser[student.userId] ??
-            null;
+          const record = currentProgress.byUser[student.id] ?? null;
           const user = usersCache[student.userId];
           return {
             key: student.id || student.userId,
@@ -119,7 +171,7 @@ export function CourseMetricsSummary({
             b.percent - a.percent ||
             a.name.localeCompare(b.name, 'ru'),
         ),
-    [progress.byUser, students, usersCache],
+    [currentProgress.byUser, currentStudents, usersCache],
   );
 
   const totals = useMemo(() => {
@@ -136,9 +188,8 @@ export function CourseMetricsSummary({
     return { count, average, completed, notStarted, buckets };
   }, [rows]);
 
-  const totalStudents = Math.max(studentsMeta.total || 0, rows.length);
   const maxBucket = Math.max(1, ...totals.buckets);
-  const isLoading = isStudentsLoading || progress.loading;
+  const isLoading = currentProgress.loading;
   const completedShare = totals.count
     ? Math.round((totals.completed * 100) / totals.count)
     : 0;
@@ -155,12 +206,12 @@ export function CourseMetricsSummary({
         </span>
       </div>
 
-      {studentsError || progress.error ? (
+      {currentProgress.error ? (
         <p
           className="cm-error tw:m-[0] tw:p-[10px_14px] tw:rounded-[12px] tw:text-(--cm-bad-ink) tw:font-[600] tw:[background:var(--cm-bad-bg)] tw:[.page_.cm_&]:text-[0.92rem] tw:[.page_.cm_&]:leading-[1.45]"
           role="alert"
         >
-          {studentsError || progress.error}
+          {currentProgress.error}
         </p>
       ) : null}
 
@@ -170,7 +221,7 @@ export function CourseMetricsSummary({
             Студентов
           </span>
           <strong className="tw:text-(--heading) tw:text-[1.75rem] tw:leading-[1.15]">
-            {isLoading ? '…' : totalStudents}
+            {isLoading ? '…' : totals.count}
           </strong>
           <small className="tw:text-(--muted) tw:text-[0.8rem]">
             записаны на курс
@@ -352,12 +403,6 @@ export function CourseMetricsSummary({
               </table>
             </div>
           )}
-          {totalStudents > rows.length && rows.length > 0 ? (
-            <p className="cm-panel-hint tw:text-(--muted) tw:text-[0.84rem] tw:leading-[1.4] tw:[.page_.cm_&]:m-[0]">
-              Показаны первые {rows.length} из {totalStudents}{' '}
-              {pluralRu(totalStudents, STUDENT_FORMS)}.
-            </p>
-          ) : null}
         </section>
 
         <section className="cm-panel tw:flex-[2_1_300px] tw:min-w-[0] tw:flex tw:flex-col tw:gap-[6px] tw:p-[16px_18px] tw:rounded-[18px] tw:[border:1px_solid_var(--cm-border)] tw:[background:var(--cm-panel)]">

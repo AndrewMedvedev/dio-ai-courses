@@ -41,6 +41,7 @@ export interface AgentPayload {
   chatId?: string | null;
   course_id?: string;
   courseId?: string;
+  versionId?: string;
   module_id?: string;
   moduleId?: string;
   role?: string;
@@ -51,7 +52,7 @@ export interface AgentPayload {
   content_type?: string;
   content_block?: unknown;
   content_blocks?: unknown[];
-  images?: unknown[];
+  images?: string[];
   [key: string]: unknown;
 }
 

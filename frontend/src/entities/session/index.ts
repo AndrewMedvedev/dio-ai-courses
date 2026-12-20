@@ -11,6 +11,7 @@ export { usePermissionStore } from './model/permission-store';
 export {
   AI_MODEL_PERMISSIONS,
   COURSE_PERMISSIONS,
+  FEEDBACK_PERMISSIONS,
   INVITATION_PERMISSIONS,
   ORGANIZATION_PERMISSIONS,
   extractPermissionsFromIdentity,

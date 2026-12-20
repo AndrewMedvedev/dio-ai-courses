@@ -149,7 +149,9 @@ export function useGenerationJobsWatcher({
   const scope = usePersistenceScope();
   const hasRunningJobs = useGenerationJobsStore((state) =>
     Object.values(state.jobs).some(
-      (job) => job.status === 'running' && job.key.startsWith(`${scope}:`),
+      (job) =>
+        ['running', 'cancelling'].includes(job.status) &&
+        job.key.startsWith(`${scope}:`),
     ),
   );
 
@@ -163,7 +165,9 @@ export function useGenerationJobsWatcher({
       inFlight = true;
       const store = useGenerationJobsStore.getState();
       const running = Object.values(store.jobs).filter(
-        (job) => job.status === 'running' && job.key.startsWith(`${scope}:`),
+        (job) =>
+          ['running', 'cancelling'].includes(job.status) &&
+          job.key.startsWith(`${scope}:`),
       );
       for (const job of running) {
         if (cancelled) break;
@@ -171,8 +175,27 @@ export function useGenerationJobsWatcher({
         try {
           let completed = false;
           if (job.taskId && !isAgentMockEnabled()) {
-            const session = await getGenerationSession(job.taskId);
-            if (['failed', 'cancelled'].includes(session.status)) {
+            const session = await getGenerationSession(job.taskId, {
+              cache: 'no-store',
+            });
+            if (cancelled) continue;
+            const latestJob = useGenerationJobsStore.getState().jobs[job.key];
+            if (
+              !latestJob ||
+              latestJob.taskId !== job.taskId ||
+              latestJob.chatKey !== job.chatKey ||
+              latestJob.startedAt !== job.startedAt ||
+              session.generationKey !== job.taskId
+            )
+              continue;
+            if (session.status === 'cancelled') {
+              store.updateJob(job.key, { status: 'cancelled', error: '' });
+              callbacksRef.current.onDone?.(
+                useGenerationJobsStore.getState().jobs[job.key],
+              );
+              continue;
+            }
+            if (session.status === 'failed') {
               store.updateJob(job.key, {
                 status: 'error',
                 error:
@@ -181,6 +204,27 @@ export function useGenerationJobsWatcher({
               callbacksRef.current.onDone?.(
                 useGenerationJobsStore.getState().jobs[job.key],
               );
+              continue;
+            }
+            if (session.status === 'cancelling') {
+              store.updateJob(job.key, { status: 'cancelling' });
+              continue;
+            }
+            if (session.status === 'running' || session.status === 'pending') {
+              if (latestJob.status === 'cancelling') continue;
+              if (latestJob.status !== 'running') {
+                store.updateJob(job.key, { status: 'running' });
+              }
+              if (elapsedSince(job.startedAt) > JOB_TIMEOUT_MS) {
+                store.updateJob(job.key, {
+                  status: 'error',
+                  error:
+                    'Генерация занимает слишком долго. Проверьте результат позже.',
+                });
+                callbacksRef.current.onDone?.(
+                  useGenerationJobsStore.getState().jobs[job.key],
+                );
+              }
               continue;
             }
             completed = session.status === 'completed';
@@ -194,22 +238,50 @@ export function useGenerationJobsWatcher({
               continue;
             }
           }
+          const isCurrentJob = () => {
+            const current = useGenerationJobsStore.getState().jobs[job.key];
+            return Boolean(
+              !cancelled &&
+              current &&
+              current.taskId === job.taskId &&
+              current.chatKey === job.chatKey &&
+              current.startedAt === job.startedAt &&
+              current.status !== 'cancelled',
+            );
+          };
+          const updateCurrentJob: UpdateJob = (key, patch) => {
+            if (key === job.key && isCurrentJob()) store.updateJob(key, patch);
+          };
           if (job.kind === 'module') {
             await checkModuleJob(job, {
-              updateJob: store.updateJob,
-              onModule: callbacksRef.current.onModule,
+              updateJob: updateCurrentJob,
+              onModule: (courseId, module) => {
+                if (isCurrentJob())
+                  callbacksRef.current.onModule?.(courseId, module);
+              },
               completed,
             });
           } else if (job.kind === 'lesson') {
             await checkLessonJob(job, {
-              updateJob: store.updateJob,
-              onLesson: callbacksRef.current.onLesson,
+              updateJob: updateCurrentJob,
+              onLesson: (courseId, moduleId, lesson) => {
+                if (isCurrentJob())
+                  callbacksRef.current.onLesson?.(courseId, moduleId, lesson);
+              },
             });
           }
         } catch (error) {
           // Сетевые сбои не прерывают ожидание: проверим ещё раз на следующем шаге.
           const status = Number((error as { status?: unknown } | null)?.status);
-          if (status === 403 || status === 404) {
+          const latest = useGenerationJobsStore.getState().jobs[job.key];
+          if (
+            !cancelled &&
+            (status === 403 || status === 404) &&
+            latest?.taskId === job.taskId &&
+            latest.chatKey === job.chatKey &&
+            latest.startedAt === job.startedAt &&
+            latest.status !== 'cancelled'
+          ) {
             store.updateJob(job.key, {
               status: 'error',
               error:
@@ -218,7 +290,16 @@ export function useGenerationJobsWatcher({
           }
         }
         const after = useGenerationJobsStore.getState().jobs[job.key];
-        if (before === 'running' && after && after.status !== 'running') {
+        if (
+          (before === 'running' || before === 'cancelling') &&
+          after &&
+          after.taskId === job.taskId &&
+          after.chatKey === job.chatKey &&
+          after.startedAt === job.startedAt &&
+          (after.status === 'done' ||
+            after.status === 'error' ||
+            after.status === 'cancelled')
+        ) {
           callbacksRef.current.onDone?.(after);
         }
       }

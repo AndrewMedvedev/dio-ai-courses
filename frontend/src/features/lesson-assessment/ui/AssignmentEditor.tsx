@@ -8,14 +8,21 @@ import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { type RawApiRecord, BLOCKED_FILE_EXTENSIONS } from '@/shared/api';
 import { toText } from '@/shared/lib/text';
 import { useEffect, useState, type ReactNode } from 'react';
-import { asRecord, asRecords, requestJson, jsonRequest } from '@/shared/api';
+import { asRecord, asRecords, requestJson } from '@/shared/api';
 import { useLocalState } from '@/shared/lib/storage';
 import { usePersistenceScope } from '@/entities/session';
 import {
+  createAssignment,
   createAssignmentVersion,
   serializeAssessmentUnitType,
   type AssessmentUnitType,
 } from '../api/assessment-api';
+
+const unit = (unitType: AssessmentUnitType, unitId: string) =>
+  '/assignments/unit/' +
+  serializeAssessmentUnitType(unitType) +
+  '/' +
+  encodeURIComponent(unitId);
 
 const input = formControl + ' tw:mt-[6px]';
 const row = 'tw:flex tw:flex-wrap tw:gap-[12px] tw:items-center';
@@ -50,11 +57,7 @@ const lines = (text: string) =>
     .split('\n')
     .map((s) => s.trim())
     .filter(Boolean);
-const unit = (unitType: AssessmentUnitType, unitId: string) =>
-  '/assignments/unit/' +
-  serializeAssessmentUnitType(unitType) +
-  '/' +
-  encodeURIComponent(unitId);
+
 function message(error: unknown) {
   return error instanceof Error
     ? error.message
@@ -349,9 +352,9 @@ export function AssignmentEditor({
         bank.onSaved('Новая версия задания сохранена.');
         return;
       }
-      const response = await jsonRequest(unit(unitType, targetId), 'POST', {
+      const response = await createAssignment(unitType, targetId, {
         ...body,
-        type: content.type,
+        type: content.type === 'test' ? 'test' : 'practice',
       });
       const assignment = asRecord(response.assignment);
       if (!assignment.id)

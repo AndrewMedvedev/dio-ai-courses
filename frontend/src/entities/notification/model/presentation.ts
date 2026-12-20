@@ -32,7 +32,7 @@ export function getNotificationInvitationPath(
   notification: UserNotification,
 ): string | null {
   const rawUrl = notification.data?.url;
-  if (!rawUrl) return null;
+  if (typeof rawUrl !== 'string' || !rawUrl) return null;
   try {
     const url = new URL(rawUrl, window.location.origin);
     if (

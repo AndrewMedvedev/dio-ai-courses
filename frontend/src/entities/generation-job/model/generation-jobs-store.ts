@@ -10,13 +10,14 @@ import { getPersistenceScope } from '@/entities/session/@x/generation-job';
  *
  * jobs[key] = {
  *   key, kind: "module" | "lesson", courseId, moduleId, order, taskId, chatKey,
- *   knownIds: string[], startedAt, status: "running" | "done" | "error",
+ *   knownIds: string[], startedAt, status: running/cancelling/cancelled/done/error,
  *   resultId, resultTitle, lessonsCount, lastChangeAt, error
  * }
  */
 
 export type GenerationJobKind = 'module' | 'lesson';
-export type GenerationJobStatus = 'running' | 'done' | 'error';
+export type GenerationJobStatus =
+  'running' | 'cancelling' | 'cancelled' | 'done' | 'error';
 
 export interface GenerationJob {
   key: string;

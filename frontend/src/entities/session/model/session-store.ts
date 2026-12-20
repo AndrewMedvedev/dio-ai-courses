@@ -408,16 +408,7 @@ export const useSessionStore = create<SessionState>()(
             ownerId,
             { folder: MEDIA_FOLDERS.AVATAR },
           );
-          const avatarId = getMediaId(
-            attachment?.storage_key ||
-              attachment?.storageKey ||
-              attachment?.file_id ||
-              attachment?.fileId ||
-              attachment?.image_id ||
-              attachment?.imageId ||
-              attachment?.id ||
-              attachment?.attachment_id,
-          );
+          const avatarId = getMediaId(attachment.storage_key);
           const avatarUrl = getMediaUrl(
             ownerId,
             MEDIA_FOLDERS.AVATAR,

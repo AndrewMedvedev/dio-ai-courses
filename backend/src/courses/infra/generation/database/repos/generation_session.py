@@ -29,11 +29,23 @@ class SqlGenerationSessionRepository(
         from_statuses: set[GenerationStatus],
         to_status: GenerationStatus,
     ) -> bool:
+        # Идемпотентность: если сессия уже в целевом статусе,
+        # считаем переход успешным, не делая UPDATE.
+        current = await self.read_with_generation_key(generation_key)
+        if current is None:
+            return False
+
+        if current.status == to_status:
+            return True
+
+        if current.status not in from_statuses:
+            return False
+
         stmt = (
             update(self.model)
             .where(
                 self.model.generation_key == generation_key,
-                self.model.status.in_(status.value for status in from_statuses),
+                self.model.status == current.status.value,
             )
             .values(status=to_status.value)
             .returning(self.model.id)

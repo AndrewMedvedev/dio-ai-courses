@@ -23,6 +23,10 @@ export const INVITATION_PERMISSIONS = {
   ORGANIZATION_INVITE: 'organization-invitations:invite',
 } as const;
 
+export const FEEDBACK_PERMISSIONS = {
+  READ: 'feedback.read',
+} as const;
+
 export const AI_MODEL_PERMISSIONS = {
   CREATE: 'ai_model:create',
   DELETE: 'ai_model:delete',

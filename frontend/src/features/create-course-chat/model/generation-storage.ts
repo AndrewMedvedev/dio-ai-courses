@@ -5,7 +5,7 @@ import { asRecord } from '@/shared/api';
 import { localStateStorage } from '@/shared/lib/storage';
 
 export interface StoredGeneration {
-  courseId: string;
+  versionId: string;
   chatId: string | null;
   taskId: string | null;
   generatedCourseId: string | null;
@@ -22,24 +22,24 @@ export function createUuid(): string {
   });
 }
 
-function getGenerationKey(courseId: string, scope: string): string {
-  return `course-generation:${scope}:${courseId}`;
+function getGenerationKey(versionId: string, scope: string): string {
+  return `course-generation:${scope}:${versionId}`;
 }
 
 export function readGenerationState(
-  courseId: string,
+  versionId: string,
   scope: string,
 ): StoredGeneration | null {
-  if (!courseId) return null;
+  if (!versionId) return null;
   try {
     const value = asRecord(
       JSON.parse(
-        localStateStorage.getItem(getGenerationKey(courseId, scope)) || 'null',
+        localStateStorage.getItem(getGenerationKey(versionId, scope)) || 'null',
       ),
     );
-    if (value.courseId !== courseId) return null;
+    if ((value.versionId ?? value.courseId) !== versionId) return null;
     return {
-      courseId,
+      versionId,
       chatId: toText(value.chatId) || null,
       taskId: toText(value.taskId) || null,
       generatedCourseId: toText(value.generatedCourseId) || null,
@@ -55,14 +55,14 @@ export function writeGenerationState(
   record: StoredGeneration,
   scope: string,
 ): void {
-  if (!record?.courseId) return;
+  if (!record?.versionId) return;
   localStateStorage.setItem(
-    getGenerationKey(record.courseId, scope),
+    getGenerationKey(record.versionId, scope),
     JSON.stringify(record),
   );
 }
 
-export function clearGenerationState(courseId: string, scope: string): void {
-  if (!courseId) return;
-  localStateStorage.removeItem(getGenerationKey(courseId, scope));
+export function clearGenerationState(versionId: string, scope: string): void {
+  if (!versionId) return;
+  localStateStorage.removeItem(getGenerationKey(versionId, scope));
 }

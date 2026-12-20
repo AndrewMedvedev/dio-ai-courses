@@ -20,6 +20,10 @@ export {
   type ChatComposerProps,
 } from './ChatComposer';
 export { ChatMarkdown } from './ChatMarkdown';
+export {
+  GenerationControl,
+  type GenerationControlProps,
+} from './GenerationControl';
 export { chatMarkdownClass, safeChatUrl } from './chat-markdown-config';
 export {
   IconClose,

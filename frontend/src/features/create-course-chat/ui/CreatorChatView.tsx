@@ -18,12 +18,13 @@ import {
   ChatMarkdown,
   ChatMessage,
   ChatNotice,
-  ChatProgress,
   ChatThread,
   ChatTyping,
+  GenerationControl,
   IconNewChat,
 } from '@/shared/ui/ai-chat';
 import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
+import { cancelAndResolveGeneration } from '@/entities/course';
 import { isAgentMockEnabled } from '@/shared/lib/agent-mock';
 import {
   CONFIRM_LAUNCH_MESSAGE,
@@ -43,7 +44,8 @@ import {
   DOCUMENT_MAX_SIZE_BYTES,
   saveDocument,
 } from '@/shared/api';
-import { getGenerationSession } from '@/entities/course';
+import { DocumentLibraryDialog } from './DocumentLibraryDialog';
+import { getCourseVersion, getGenerationSession } from '@/entities/course';
 import { useLocalState, useStoredFiles } from '@/shared/lib/storage';
 import {
   estimateProgress,
@@ -120,7 +122,7 @@ export function CreatorChatView() {
   const isThinking = conversation?.status === 'loading';
   const draftKey = `creator-draft:${scope}:${courseId}`;
   const [stepIndex, setStepIndex] = useLocalState(`${draftKey}:step`, 0);
-  const [answers, setAnswers] = useLocalState<Record<string, string>>(
+  const [, setAnswers] = useLocalState<Record<string, string>>(
     `${draftKey}:answers`,
     {},
   );
@@ -130,9 +132,10 @@ export function CreatorChatView() {
   const hasGenerationStarted = generation.hasStarted;
   const isGenerating = generation.isGenerating;
   const generationProgress = generation.progress;
-  const generationStatus = generation.status;
+
   const [fileUploadError, setFileUploadError] = useState('');
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  const [isLibraryOpen, setIsLibraryOpen] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const pollingTimerRef = useRef<number | null>(null);
@@ -141,27 +144,11 @@ export function CreatorChatView() {
   const statusRequestInFlightRef = useRef(false);
   const hasReceivedGenerationStatusRef = useRef(false);
 
-  const requiredQuestionIds = [
-    'title',
-    'goal',
-    'duration',
-    'format',
-    'level',
-    'audience',
-    'materials',
-  ];
-  const answeredRequiredCount = requiredQuestionIds.filter(
-    (id) => (answers[id] || '').trim().length > 0,
-  ).length;
-  const briefingPercent = Math.round(
-    (answeredRequiredCount / requiredQuestionIds.length) * 100,
-  );
-
-  const completionPercent = hasGenerationStarted
-    ? generationProgress
-    : briefingPercent;
   const isGenerationComplete =
-    hasGenerationStarted && !isGenerating && generationProgress >= 100;
+    hasGenerationStarted &&
+    !isGenerating &&
+    generation.courseStatus === 'completed' &&
+    generationProgress >= 100;
   const currentQuestion = intakeQuestions[stepIndex] || null;
 
   const updateGeneration = useCallback(
@@ -202,7 +189,18 @@ export function CreatorChatView() {
   const finishGeneration = useCallback(
     (status = 'draft') => {
       stopGenerationTimers();
-      clearGenerationState(courseId, scope);
+      const current = useAgentStore.getState().getGeneration(conversationKey);
+      writeGenerationState(
+        {
+          versionId: courseId,
+          chatId: conversation?.chatId || null,
+          taskId: current.taskId,
+          generatedCourseId: current.generatedCourseId,
+          generationStartedAt: current.startedAt || new Date().toISOString(),
+          status: 'completed',
+        },
+        scope,
+      );
       updateGeneration({
         isGenerating: false,
         hasStarted: true,
@@ -218,6 +216,8 @@ export function CreatorChatView() {
     },
     [
       courseId,
+      conversation?.chatId,
+      conversationKey,
       scope,
       pushAssistantMessage,
       stopGenerationTimers,
@@ -241,6 +241,42 @@ export function CreatorChatView() {
     },
     [updateGeneration],
   );
+
+  const resolveCreatedCourse = useCallback(async () => {
+    const requestId = useAgentStore
+      .getState()
+      .getGeneration(conversationKey).startedAt;
+    try {
+      const version = await getCourseVersion(courseId, { cache: 'no-store' });
+      const current = useAgentStore.getState().getGeneration(conversationKey);
+      if (!current.hasStarted || current.startedAt !== requestId) return;
+      updateGeneration({ generatedCourseId: version.courseId, error: '' });
+      writeGenerationState(
+        {
+          versionId: courseId,
+          chatId: conversation?.chatId || null,
+          taskId: current.taskId,
+          generatedCourseId: version.courseId,
+          generationStartedAt: current.startedAt || new Date().toISOString(),
+          status: 'completed',
+        },
+        scope,
+      );
+    } catch {
+      const current = useAgentStore.getState().getGeneration(conversationKey);
+      if (current.hasStarted && current.startedAt === requestId)
+        updateGeneration({
+          error: 'Курс создан, но данные для открытия пока не получены.',
+          status: 'Генерация завершена. Повторите получение данных курса.',
+        });
+    }
+  }, [
+    courseId,
+    conversation?.chatId,
+    conversationKey,
+    scope,
+    updateGeneration,
+  ]);
 
   const checkStatusOnce = useCallback(async () => {
     if (statusRequestInFlightRef.current) return false;
@@ -270,22 +306,110 @@ export function CreatorChatView() {
         signal: controller.signal,
       });
       const normalizedStatus = normalizeCourseStatus(status);
+      const latestGeneration = useAgentStore
+        .getState()
+        .getGeneration(conversationKey);
+      if (
+        latestGeneration.taskId !== currentGeneration.taskId ||
+        latestGeneration.startedAt !== currentGeneration.startedAt
+      )
+        return true;
+      if (
+        latestGeneration.courseStatus === 'cancelling' &&
+        (normalizedStatus === 'running' || normalizedStatus === 'pending')
+      )
+        return false;
 
       if (['pending', 'running', 'cancelling'].includes(normalizedStatus)) {
         hasReceivedGenerationStatusRef.current = true;
         updateGeneration({
           courseStatus: normalizedStatus,
           error: '',
-          status: 'Курс генерируется. Мы сообщим, когда он будет готов.',
+          status:
+            normalizedStatus === 'cancelling'
+              ? 'Останавливаем генерацию…'
+              : 'Курс генерируется. Мы сообщим, когда он будет готов.',
         });
+        if (normalizedStatus === 'cancelling') {
+          writeGenerationState(
+            {
+              versionId: courseId,
+              chatId: conversation?.chatId || null,
+              taskId: currentGeneration.taskId,
+              generatedCourseId: null,
+              generationStartedAt:
+                currentGeneration.startedAt || new Date().toISOString(),
+              status: 'cancelling',
+            },
+            scope,
+          );
+        }
         return false;
       }
       if (normalizedStatus === 'completed') {
         hasReceivedGenerationStatusRef.current = true;
-        finishGeneration('draft');
+        try {
+          const version = await getCourseVersion(courseId, {
+            signal: controller.signal,
+          });
+          const latest = useAgentStore
+            .getState()
+            .getGeneration(conversationKey);
+          if (
+            controller.signal.aborted ||
+            latest.taskId !== currentGeneration.taskId ||
+            latest.startedAt !== currentGeneration.startedAt
+          )
+            return true;
+          finishGeneration('completed');
+          updateGeneration({ generatedCourseId: version.courseId, error: '' });
+          writeGenerationState(
+            {
+              versionId: courseId,
+              chatId: conversation?.chatId || null,
+              taskId: currentGeneration.taskId,
+              generatedCourseId: version.courseId,
+              generationStartedAt:
+                currentGeneration.startedAt || new Date().toISOString(),
+              status: 'completed',
+            },
+            scope,
+          );
+        } catch {
+          if (!controller.signal.aborted) {
+            finishGeneration('completed');
+            updateGeneration({
+              error: 'Курс создан, но данные для открытия пока не получены.',
+              status: 'Генерация завершена. Повторите получение данных курса.',
+            });
+          }
+        }
         return true;
       }
-      if (['failed', 'cancelled'].includes(normalizedStatus))
+      if (normalizedStatus === 'cancelled') {
+        stopGenerationTimers();
+        updateGeneration({
+          isGenerating: false,
+          courseStatus: 'cancelled',
+          progress: 0,
+          error: '',
+          status: 'Генерация остановлена.',
+        });
+        writeGenerationState(
+          {
+            versionId: courseId,
+            chatId: conversation?.chatId || null,
+            taskId: currentGeneration.taskId,
+            generatedCourseId: null,
+            generationStartedAt:
+              currentGeneration.startedAt || new Date().toISOString(),
+            status: 'cancelled',
+          },
+          scope,
+        );
+        return true;
+      }
+      if (normalizedStatus === 'failed')
         throw new Error('Курс не был создан. Попробуйте ещё раз.');
       updateGeneration({
         courseStatus: normalizedStatus,
@@ -294,6 +418,14 @@ export function CreatorChatView() {
       return false;
     } catch (error) {
       if (controller.signal.aborted) return true;
+      const latestGeneration = useAgentStore
+        .getState()
+        .getGeneration(conversationKey);
+      if (
+        latestGeneration.taskId !== currentGeneration.taskId ||
+        latestGeneration.startedAt !== currentGeneration.startedAt
+      )
+        return true;
 
       if ((error as { status?: number } | null)?.status === NOT_FOUND_STATUS) {
         const started = Date.parse(currentGeneration.startedAt || '');
@@ -354,6 +486,7 @@ export function CreatorChatView() {
     }
   }, [
     conversationKey,
+    conversation?.chatId,
     courseId,
     finishGeneration,
     scope,
@@ -400,7 +533,7 @@ export function CreatorChatView() {
       });
       writeGenerationState(
         {
-          courseId,
+          versionId: courseId,
           chatId: nextChatId || conversation?.chatId || null,
           taskId: nextTaskId || null,
           generatedCourseId: generationCourseId || null,
@@ -462,6 +595,19 @@ export function CreatorChatView() {
     const results = await Promise.allSettled(
       uploadedFiles.map((uploadedFile) => saveDocument(uploadedFile.file)),
     );
+    const successfulFiles = results.flatMap((result, index) => {
+      if (result.status !== 'fulfilled') return [];
+      if (result.value.warning.trim())
+        pushAssistantMessage(
+          `Предупреждение для ${uploadedFiles[index].name}: ${result.value.warning}`,
+        );
+      return [uploadedFiles[index].id];
+    });
+    if (successfulFiles.length > 0) {
+      setUploadedFiles((files) =>
+        files.filter((file) => !successfulFiles.includes(file.id)),
+      );
+    }
     const failedUploads = results
       .map((result, index) => ({ result, file: uploadedFiles[index] }))
       .filter(({ result }) => result.status === 'rejected')
@@ -502,18 +648,58 @@ export function CreatorChatView() {
     if (!savedGeneration) return;
 
     setConversationChatId(conversationKey, savedGeneration.chatId || null);
+    if (savedGeneration.status === 'cancelled') {
+      updateGeneration({
+        taskId: savedGeneration.taskId,
+        generatedCourseId: null,
+        startedAt: savedGeneration.generationStartedAt,
+        hasStarted: true,
+        isGenerating: false,
+        courseStatus: 'cancelled',
+        progress: 0,
+        status: 'Генерация остановлена.',
+        error: '',
+      });
+      return;
+    }
+    if (savedGeneration.status === 'completed') {
+      updateGeneration({
+        taskId: savedGeneration.taskId || null,
+        generatedCourseId: savedGeneration.generatedCourseId || null,
+        startedAt: savedGeneration.generationStartedAt || null,
+        hasStarted: true,
+        isGenerating: false,
+        courseStatus: 'completed',
+        progress: 100,
+        status: 'Генерация завершена.',
+        error: '',
+      });
+      if (!savedGeneration.generatedCourseId) void resolveCreatedCourse();
+      return;
+    }
     updateGeneration({
       taskId: savedGeneration.taskId || null,
       generatedCourseId: savedGeneration.generatedCourseId || null,
       startedAt: savedGeneration.generationStartedAt || null,
       hasStarted: true,
       isGenerating: true,
-      courseStatus: 'in_generation',
-      progress: estimateProgress(savedGeneration.generationStartedAt),
-      status: 'Курс ещё создаётся.',
+      courseStatus:
+        savedGeneration.status === 'cancelling'
+          ? 'cancelling'
+          : 'in_generation',
+      progress:
+        savedGeneration.status === 'cancelling'
+          ? 0
+          : estimateProgress(savedGeneration.generationStartedAt),
+      status:
+        savedGeneration.status === 'cancelling'
+          ? 'Останавливаем генерацию…'
+          : 'Курс ещё создаётся.',
       error: '',
     });
-    startProgressSimulation(savedGeneration.generationStartedAt);
+    if (savedGeneration.status !== 'cancelling') {
+      startProgressSimulation(savedGeneration.generationStartedAt);
+    }
     void startStatusPolling();
   }, [
     conversationKey,
@@ -523,6 +709,7 @@ export function CreatorChatView() {
     startProgressSimulation,
     startStatusPolling,
     updateGeneration,
+    resolveCreatedCourse,
   ]);
 
   // Из обработчика клика приходит событие, а не текст: это обычная отправка.
@@ -583,6 +770,7 @@ export function CreatorChatView() {
         key: conversationKey,
         agent: 'interviewer',
         courseId,
+        versionId: courseId,
         content: messageText,
         emptyResponseMessage: '',
       });
@@ -721,7 +909,7 @@ export function CreatorChatView() {
     !isThinking &&
     isAwaitingLaunchConfirmation(messages);
   const lastAssistantMessage = getLastAssistantMessage(messages);
-  const generatedCourseId = generation.generatedCourseId || courseId;
+  const generatedCourseId = generation.generatedCourseId;
 
   const startNewChat = () => {
     stopGenerationTimers();
@@ -740,13 +928,17 @@ export function CreatorChatView() {
 
   const statusLabel = isUploadingFiles
     ? 'Загружаю файлы…'
-    : isGenerating
-      ? 'ИИ собирает курс…'
-      : isGenerationComplete
-        ? 'Курс готов'
-        : isThinking
-          ? 'ИИ отвечает…'
-          : 'Диалог активен';
+    : generation.courseStatus === 'cancelling'
+      ? 'Останавливаем генерацию…'
+      : isGenerating
+        ? 'ИИ собирает курс…'
+        : isGenerationComplete
+          ? 'Курс готов'
+          : generation.error
+            ? 'Ошибка генерации'
+            : isThinking
+              ? 'ИИ отвечает…'
+              : 'Диалог активен';
   const canSend =
     filesReady &&
     !isGenerating &&
@@ -771,9 +963,13 @@ export function CreatorChatView() {
             </span>
             <ChatIconButton
               className="tw:max-480:col-start-2 tw:max-480:row-start-1 tw:max-480:row-span-2"
-              label={isGenerationComplete ? 'Новый чат' : 'Очистить чат'}
+              label={
+                isGenerationComplete || generation.courseStatus === 'cancelled'
+                  ? 'Новый чат'
+                  : 'Очистить чат'
+              }
               onClick={() =>
-                isGenerationComplete
+                isGenerationComplete || generation.courseStatus === 'cancelled'
                   ? startNewChat()
                   : messages.length > 0
                     ? setIsClearConfirmOpen(true)
@@ -837,33 +1033,121 @@ export function CreatorChatView() {
                 >
                   <span className="tw:text-(--muted)">
                     ИИ подготовил структуру курса. Проверьте описание и цели
-                    обучения — после запуска генерацию нельзя отменить.
+                    обучения перед запуском.
                   </span>
                 </ChatCard>
               ) : null}
-              {hasGenerationStarted && !isGenerationComplete ? (
-                <ChatCard
-                  className="creator-chat-progress"
-                  role="status"
+              {hasGenerationStarted &&
+              generation.courseStatus === 'cancelled' ? (
+                <GenerationControl
+                  title="Генерация отменена"
+                  material="course"
+                  state="cancelled"
+                  onNewScenario={startNewChat}
+                />
+              ) : null}
+              {hasGenerationStarted && isGenerating ? (
+                <GenerationControl
                   title="ИИ собирает структуру программы"
-                >
-                  <div className="tw:flex tw:items-baseline tw:justify-between tw:gap-[12px]">
-                    <span className="tw:text-(--muted)">
-                      {generationStatus}
-                    </span>
-                    <strong className="tw:text-[15px] tw:text-(--heading)">
-                      {completionPercent}%
-                    </strong>
-                  </div>
-                  <ChatProgress
-                    value={completionPercent}
-                    label="Готовность курса"
-                  />
-                  <span className="tw:text-[12.5px] tw:text-(--muted)">
-                    Можно оставить страницу — генерация продолжится.
-                  </span>
-                </ChatCard>
+                  material="course"
+                  canCancel={
+                    !isAgentMockEnabled() && Boolean(generation.taskId)
+                  }
+                  state={
+                    generation.courseStatus === 'cancelling'
+                      ? 'cancelling'
+                      : 'running'
+                  }
+                  progress={generationProgress}
+                  onCancel={async () => {
+                    const taskId = generation.taskId;
+                    if (!taskId)
+                      throw new Error('Не удалось определить ключ генерации.');
+                    const current = useAgentStore
+                      .getState()
+                      .getGeneration(conversationKey);
+                    if (
+                      current.taskId !== taskId ||
+                      current.startedAt !== generation.startedAt
+                    )
+                      return;
+                    const resolution = await cancelAndResolveGeneration(taskId);
+                    const latest = useAgentStore
+                      .getState()
+                      .getGeneration(conversationKey);
+                    if (
+                      latest.taskId !== taskId ||
+                      latest.startedAt !== current.startedAt ||
+                      latest.courseStatus === 'cancelled' ||
+                      latest.courseStatus === 'completed' ||
+                      latest.courseStatus === 'failed'
+                    )
+                      return;
+                    if (resolution.session.generationKey !== taskId) {
+                      throw new Error(
+                        'Сервер вернул состояние другого задания.',
+                      );
+                    }
+                    if (resolution.session.status === 'cancelled') {
+                      stopGenerationTimers();
+                      updateGeneration({
+                        isGenerating: false,
+                        courseStatus: 'cancelled',
+                        progress: 0,
+                        error: '',
+                        status: 'Генерация отменена.',
+                      });
+                      writeGenerationState(
+                        {
+                          versionId: courseId,
+                          chatId: conversation?.chatId || null,
+                          taskId,
+                          generatedCourseId: null,
+                          generationStartedAt:
+                            current.startedAt || new Date().toISOString(),
+                          status: 'cancelled',
+                        },
+                        scope,
+                      );
+                    } else if (resolution.session.status === 'cancelling') {
+                      if (progressTimerRef.current) {
+                        window.clearInterval(progressTimerRef.current);
+                        progressTimerRef.current = null;
+                      }
+                      updateGeneration({
+                        courseStatus: 'cancelling',
+                        status: 'Останавливаем генерацию…',
+                      });
+                      writeGenerationState(
+                        {
+                          versionId: courseId,
+                          chatId: conversation?.chatId || null,
+                          taskId,
+                          generatedCourseId: null,
+                          generationStartedAt:
+                            current.startedAt || new Date().toISOString(),
+                          status: 'cancelling',
+                        },
+                        scope,
+                      );
+                    } else if (
+                      resolution.session.status === 'pending' ||
+                      resolution.session.status === 'running'
+                    ) {
+                      updateGeneration({
+                        courseStatus: resolution.session.status,
+                        status:
+                          'Курс генерируется. Мы сообщим, когда он будет готов.',
+                      });
+                      if (resolution.requestError)
+                        throw resolution.requestError;
+                    }
+                    // completed / failed remain under the existing status poller,
+                    // which owns their success and failure flows.
+                  }}
+                />
               ) : null}
+
               {isGenerationComplete ? (
                 <ChatCard
                   className="creator-chat-done"
@@ -873,12 +1157,19 @@ export function CreatorChatView() {
                     <>
                       <ChatButton
                         variant="primary"
-                        onClick={() =>
-                          navigate(`/course/${generatedCourseId}/edit`)
-                        }
+                        disabled={!generatedCourseId}
+                        onClick={() => {
+                          if (generatedCourseId)
+                            void navigate(`/course/${generatedCourseId}/edit`);
+                        }}
                       >
                         Открыть курс
                       </ChatButton>
+                      {!generatedCourseId && (
+                        <ChatButton onClick={() => void resolveCreatedCourse()}>
+                          Повторить получение курса
+                        </ChatButton>
+                      )}
                       <ChatButton onClick={startNewChat}>Новый чат</ChatButton>
                     </>
                   }
@@ -927,12 +1218,9 @@ export function CreatorChatView() {
                   {fileUploadError}
                 </ChatNotice>
               ) : null}
-              <p className="tw:mx-[16px] tw:text-[13px] tw:text-(--muted)">
-                Доступ и правила заданий можно настроить в редакторе после
-                генерации курса.
-              </p>
+
               <ChatComposer
-                className="creator-chat-composer tw:max-480:px-[6px] tw:[&_.ai-chat-input]:text-[16px]"
+                className="creator-chat-composer tw:max-480:px-[6px] tw:[&_.ai-chat-input]:text-[16px] tw:[&_.ai-chat-send]:min-w-[150px] tw:[&_.ai-chat-send]:h-[52px]! tw:[&_.ai-chat-send]:px-[24px]! tw:[&_.ai-chat-send]:text-[18px]! tw:[&_.ai-chat-send]:font-[600]"
                 showSendLabel
                 sendLabel="Отправить"
                 value={inputValue}
@@ -973,6 +1261,43 @@ export function CreatorChatView() {
           ) : null}
         </article>
       </div>
+      {isLibraryOpen ? (
+        <DocumentLibraryDialog
+          key={scope}
+          scope={scope}
+          onCancel={() => setIsLibraryOpen(false)}
+          onConfirm={(items) => {
+            const names = items.map(
+              (item) => item.title?.trim() || 'Документ без названия',
+            );
+            const duplicateTitles = new Set(
+              names.filter((name, index) => names.indexOf(name) !== index),
+            );
+            const lines = names.map((name) =>
+              duplicateTitles.has(name)
+                ? `— ${name} (название не уникально)`
+                : `— ${name}`,
+            );
+            setInputValue((current) => {
+              const existingLines = new Set(
+                current.split(/\r?\n/).map((line) => line.trim()),
+              );
+              const missingLines = lines.filter(
+                (line) => !existingLines.has(line),
+              );
+              if (missingLines.length === 0) return current;
+              const heading =
+                'При подготовке курса используй материалы из моей библиотеки:';
+              const hasHeading = current
+                .split(/\r?\n/)
+                .some((line) => line.trim() === heading);
+              const addition = `${hasHeading ? '' : `${heading}\n`}${missingLines.join('\n')}`;
+              return `${current.trimEnd()}${current.trim() ? '\n\n' : ''}${addition}`;
+            });
+            setIsLibraryOpen(false);
+          }}
+        />
+      ) : null}
       <ConfirmDialog
         open={confirmLaunchText !== null}
         size="lg"

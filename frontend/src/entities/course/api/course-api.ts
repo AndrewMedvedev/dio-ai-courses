@@ -14,12 +14,12 @@ import {
   moveLessonRequest,
 } from './positions';
 import { toText } from '@/shared/lib/text';
-import { asRecord, asRecords } from '@/shared/api';
+import { asRecord } from '@/shared/api';
+
 import {
   ApiError,
   jsonRequest,
   requestJson,
-  type ItemsPage,
   type JsonRequestOptions,
   type RequestOptions,
 } from '@/shared/api';
@@ -584,35 +584,66 @@ export async function archiveCourse(
   return { raw: data, status: extractCourseStatus(data) || 'archived' };
 }
 
-/** Участники курса (ученики и преподаватели). */
-export async function fetchCourseMembersPage(
-  courseId: string,
-  { page = 1, size = 20 }: PageParams = {},
-): Promise<ItemsPage<RawApiRecord>> {
-  const query = new URLSearchParams({ page: String(page), size: String(size) });
-  const data = await requestJson(
-    `/members/${encodeURIComponent(courseId)}?${query.toString()}`,
-  );
-  const items = Array.isArray(data) ? data : data?.items || [];
+export type GenerationStatus =
+  'pending' | 'running' | 'cancelling' | 'cancelled' | 'completed' | 'failed';
+
+export interface GenerationSessionResponse {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  creatorId: string;
+  status: GenerationStatus;
+  generationKey: string;
+}
+
+const generationStatuses: readonly GenerationStatus[] = [
+  'pending',
+  'running',
+  'cancelling',
+  'cancelled',
+  'completed',
+  'failed',
+];
+
+function isGenerationStatus(value: string): value is GenerationStatus {
+  return generationStatuses.some((status) => status === value);
+}
+
+function parseGenerationSession(data: RawApiRecord): GenerationSessionResponse {
+  const status = toText(data.status);
+  if (!isGenerationStatus(status)) {
+    throw new ApiError('Сервер вернул неизвестный статус генерации.', {
+      status: 502,
+    });
+  }
   return {
-    items: asRecords(items),
-    page: Number(data?.page) || page,
-    size: Number(data?.size) || size,
-    total: Number(data?.total) || asRecords(items).length,
-    hasNext: Boolean(data?.has_next ?? data?.hasNext),
+    id: toText(data.id),
+    createdAt: toText(data.createdAt),
+    updatedAt: toText(data.updatedAt),
+    creatorId: toText(data.creatorId),
+    status,
+    generationKey: toText(data.generationKey),
   };
 }
 
 export async function getGenerationSession(
   generationKey: string,
   options: RequestInit = {},
-): Promise<{ status: string; generationKey: string }> {
-  const data = await requestJson(
+): Promise<GenerationSessionResponse> {
+  const data = await requestJson<RawApiRecord>(
     `/generation-sessions/${encodeURIComponent(generationKey)}`,
     options,
   );
-  return {
-    status: toText(data.status),
-    generationKey: toText(data.generationKey || data.generation_key),
-  };
+  return parseGenerationSession(data);
+}
+
+/** Sends an explicit cancellation signal; closing a chat never calls this. */
+export async function cancelGenerationSession(
+  generationKey: string,
+): Promise<GenerationSessionResponse> {
+  const data = await requestJson<RawApiRecord>(
+    `/generation-sessions/${encodeURIComponent(generationKey)}/cancel`,
+    { method: 'POST' },
+  );
+  return parseGenerationSession(data);
 }

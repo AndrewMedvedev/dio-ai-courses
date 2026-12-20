@@ -10,7 +10,6 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import session_factory
@@ -96,7 +95,11 @@ class ModuleAgent:
             "Module structure is done, start filling `title`, `description`, `learning_objectives`"
         )
         if result.output is None:
-            raise ValueError
+            raise RuntimeError(
+                f"Module planner returned no structured output: "
+                f"course_version_id_id={state['generation_context'].course_version_id}, rank={state['rank']}"
+            )
+
         module = Module(
             course_version_id=state["generation_context"].course_version_id,
             title=result.output.title,
@@ -110,19 +113,19 @@ class ModuleAgent:
         }
 
     async def save_module(self, state: ModuleAgentState) -> None:
-        """Сохраняет модуль, чтобы результат был доступен после завершения операции."""
+        module = state["module"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
 
-        module = state["module"]  # type: ignore
         async with session_factory() as session:
-            try:
-                repo = self._module_repo(session)
-                await repo.create(module)
-                logger.info("Saving module '%s' to database ...", module.title)
+            repo = self._module_repo(session)
 
+            try:
+                if await repo.exists(module.id):
+                    logger.info("Module %s already exists", module.id)
+                    return
+
+                await repo.create(module)
                 await session.commit()
-            except IntegrityError:
-                await session.rollback()
-                logger.info("Module %s alredy exsists", module.title)
+                logger.info("Module %s saved", module.id)
             except Exception:
                 await session.rollback()
                 raise
@@ -143,6 +146,7 @@ class ModuleAgent:
         async with self.semaphore:
             result = await invoke_or_resume(
                 self._lesson_agent,
+                required_keys=("lesson",),
                 input_data={
                     "generation_context": generation_context,
                     "module_id": module_id,

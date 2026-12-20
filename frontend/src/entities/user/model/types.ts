@@ -6,7 +6,25 @@ export interface User {
   [key: string]: unknown;
 }
 
-export interface UserProfile {
+export interface UserSearchPage {
+  items: UserProfile[];
+  page: number;
+  size: number;
+  total: number;
+  total_pages: number;
+  has_next: boolean;
+  has_prev: boolean;
+}
+
+export interface UserSearchFilters {
+  email?: string;
+  username?: string;
+  fullName?: string;
+  page?: number;
+  size?: number;
+}
+
+export interface UserProfile extends User {
   id: string;
   fullName: string;
   avatarUrl: string;

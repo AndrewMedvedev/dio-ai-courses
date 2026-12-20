@@ -27,7 +27,7 @@ class LLMTextRequest(BaseModel):
     reasoning: Literal["low", "medium", "high"] | None = None
     temperature: float | None = None
     text: dict[str, Any] | None = None
-    disable_retries: bool | None = None
+    disable_retries: bool = False
 
     def format_schema(self, schema: type[BaseModel]) -> None:
         self.text = {
