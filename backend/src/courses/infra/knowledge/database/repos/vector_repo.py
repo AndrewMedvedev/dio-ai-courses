@@ -8,6 +8,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from qdrant_client import AsyncQdrantClient, models
 
 from src.core.retrieval import embed, rerank
+from src.courses.application.knowledge.repos.vector import VectorSearchHit
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ class QdrantRepository:
         splitter: RecursiveCharacterTextSplitter,
         sparse_model: SparseTextEmbedding,
         collection_name: str = "MAIN_COLLECTION",
-    ):
+    ) -> None:
         self.client = client
         self.splitter = splitter
         self.collection_name = collection_name
@@ -81,13 +82,13 @@ class QdrantRepository:
                 wait=True,
             )
 
-    async def read(
+    async def search(
         self,
         query: str,
         limit: int = 5,
         prefetch_limit: int = 25,
         metadata_filters: dict[str, Any] | None = None,
-    ) -> list[str]:
+    ) -> list[VectorSearchHit]:
         """Hybrid search: Dense + BM25 + RRF + Rerank."""
         dense_query = (await embed(inputs=[query]))[0]
         sparse_query = next(iter(self.sparse_model.embed([query])))
@@ -140,59 +141,16 @@ class QdrantRepository:
             with_payload=True,
         )
 
-        candidates = []
-        texts = []
-
-        for p in response.points:
-            payload = p.payload or {}
-            text = payload.get("text", "")
-            candidates.append(
-                {
-                    "id": p.id,
-                    "text": text,
-                    "payload": payload,
-                }
-            )
-            texts.append(text)
-
-        if not texts:
+        payloads = [point.payload or {} for point in response.points]
+        if not payloads:
             return []
 
-        # rerank возвращает list[dict] с index, relevance_score, document
-        # уже отсортирован по relevance_score desc, берём топ limit
+        texts = [payload.get("text", "") for payload in payloads]
         rerank_results = await rerank(query=query, documents=texts, top_n=limit)
-
-        results: list[str] = []
-
-        for item in rerank_results:
-            candidate = candidates[item["index"]]
-            payload = candidate["payload"]
-            category = payload.get("category")
-            relevance = round(item["relevance_score"], 2)
-
-            if category == "web_research":
-                claim = payload.get("claim")
-                evidence = payload.get("evidence")
-                if not claim or not evidence:
-                    continue
-
-                body = f"Утверждение: {claim}\nПодтверждение: {evidence}"
-                title = payload.get("source_title") or "Не указан"
-                url = payload.get("source_url")
-            else:
-                text = candidate["text"]
-                if not isinstance(text, str) or not text.strip():
-                    continue
-
-                body = f"Фрагмент:\n{text}"
-                title = payload.get("source") or payload.get("source_title") or "Не указан"
-                url = payload.get("source_url")
-
-            results.append(
-                f"{body}\nИсточник: {title}\n"
-                f"URL: {url or 'не указан'}\n"
-                f"Категория: {category or 'не указана'}\n"
-                f"Релевантность: {relevance}"
+        return [
+            VectorSearchHit(
+                payload=payloads[item["index"]],
+                relevance=round(item["relevance_score"], 2),
             )
-
-        return results
+            for item in rerank_results
+        ]

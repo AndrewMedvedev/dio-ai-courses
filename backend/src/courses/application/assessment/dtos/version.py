@@ -24,24 +24,39 @@ class AssessmentContentDTO(BaseModel):
 
 
 class PracticeContent(AssessmentContentDTO):
-    type: Literal[AssignmentType.PRACTICE]
-    instructions: str
-    tasks: list[str] = Field(min_length=1)
-    evaluation_criteria: list[str]
-    submission_instructions: str = Field(min_length=1)
+    type: Literal[AssignmentType.PRACTICE] = Field(
+        description="Практическое задание с загрузкой файла."
+    )
+    instructions: str = Field(description="Постановка практической задачи и ожидаемый результат.")
+    tasks: list[Annotated[str, Field(pattern=r"\S")]] = Field(
+        min_length=1, description="Что участник должен выполнить по шагам."
+    )
+    evaluation_criteria: list[str] = Field(
+        description="Проверяемые критерии оценки выполненной работы."
+    )
+    submission_instructions: str = Field(
+        min_length=1, description="Как подготовить и сдать файл работы."
+    )
     allowed_extensions: list[str] = Field(
         default_factory=lambda: ["*"],
+        description="Допустимые расширения файла или * для любого формата.",
         min_length=1,
     )
 
 
 class TestQuestionBase(AssessmentContentDTO):
-    text: str = Field(min_length=1)
+    text: str = Field(
+        min_length=1, description="Вопрос участнику без подсказки правильного ответа."
+    )
 
 
 class MultipleChoiceQuestion(TestQuestionBase):
-    options: list[str] = Field(min_length=2)
-    correct_answer: int = Field(ge=0, strict=True)
+    options: list[str] = Field(
+        min_length=2, description="Различные варианты ответа, из которых ровно один верный."
+    )
+    correct_answer: int = Field(
+        ge=0, strict=True, description="Индекс верного варианта, начиная с нуля."
+    )
 
     @model_validator(mode="after")
     def check_answer_index(self) -> Self:
@@ -51,21 +66,31 @@ class MultipleChoiceQuestion(TestQuestionBase):
 
 
 class DetailedAnswerQuestion(TestQuestionBase):
-    expected_answer: str = Field(min_length=1)
+    expected_answer: str = Field(
+        min_length=1, description="Эталонный ответ с необходимыми аргументами."
+    )
 
 
 class MultipleChoiceTestContent(AssessmentContentDTO):
-    type: Literal[AssignmentType.TEST]
-    test_type: Literal[TestType.MULTIPLE_CHOICE]
-    questions: list[MultipleChoiceQuestion] = Field(min_length=1)
+    type: Literal[AssignmentType.TEST] = Field(description="Тест для проверки знаний.")
+    test_type: Literal[TestType.MULTIPLE_CHOICE] = Field(
+        description="Формат ответов на вопросы теста."
+    )
+    questions: list[MultipleChoiceQuestion] = Field(
+        min_length=1, description="Вопросы для проверки заданной темы."
+    )
 
 
 class DetailedAnswerTestContent(AssessmentContentDTO):
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal[AssignmentType.TEST]
-    test_type: Literal[TestType.DETAILED_ANSWER]
-    questions: list[DetailedAnswerQuestion] = Field(min_length=1)
+    type: Literal[AssignmentType.TEST] = Field(description="Тест для проверки знаний.")
+    test_type: Literal[TestType.DETAILED_ANSWER] = Field(
+        description="Формат ответов на вопросы теста."
+    )
+    questions: list[DetailedAnswerQuestion] = Field(
+        min_length=1, description="Вопросы для проверки заданной темы."
+    )
 
 
 CreateTestContent = Annotated[

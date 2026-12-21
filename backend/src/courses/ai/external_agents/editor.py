@@ -18,6 +18,7 @@ from src.llm_service import Runtime
 
 from ..middlewares import (
     ChatCheckpointerMiddleware,
+    MemoryMiddleware,
     SummarizationMiddleware,
 )
 from .state import State
@@ -36,16 +37,10 @@ class EditorAgent:
 
     async def call_agent(self, chat: EditorChatDTO, context: Context) -> AnyContentBlock:
         """Выполняет действие `editor`, чтобы поддержать основной сценарий модуля."""
-        messages = json.dumps(
-            [
-                {"role": "user", "content": f"Теория \n{chat.content_blocks}"},
-                {
-                    "role": "user",
-                    "content": f"Контент который нужно изменить\n{chat.content_block}",
-                },
-                {"role": "user", "content": chat.content},
-            ],
-            ensure_ascii=False,
+        prompt = (
+            chat.content
+            if isinstance(chat.content, str)
+            else json.dumps(chat.content, ensure_ascii=False)
         )
 
         runtime = Runtime(context=context, state=State(chat_id=chat.chat_id))
@@ -68,9 +63,14 @@ class EditorAgent:
         return await generate_text(
             content_type=chat.content_type,
             context=context,
-            prompt=messages,
+            prompt=prompt,
             middlewares=[
                 ChatCheckpointerMiddleware(repo=self._repo, session=self._session),
+                MemoryMiddleware(
+                    context=(
+                        f"Теория:\n{chat.content_blocks}\nИзменяемый блок:\n{chat.content_block}"
+                    )
+                ),
                 SummarizationMiddleware(
                     system_prompt=PROMPT_SUMMARIZE_CHAT,
                     number_of_tokens=80_000,

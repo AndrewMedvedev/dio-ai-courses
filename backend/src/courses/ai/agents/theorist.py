@@ -2,7 +2,11 @@
 
 import logging
 
-from src.courses.ai.prompts.generation.content_blocks import THEORIST_CONFIG
+from src.courses.ai.prompts.generation.content_blocks import (
+    BLOCK_REVIEW_PROMPT,
+    THEORIST_CONFIG,
+    BlockReview,
+)
 from src.courses.ai.schemas.contexts import Context
 from src.courses.application.catalog.dtos import (
     AnyContentBlock,
@@ -48,14 +52,12 @@ async def generate_text(
     prompt: str,
     middlewares: list[BaseAgentMiddleware] | None = None,
     runtime: Runtime | None = None,
-    *,
-    source_urls: tuple[str, ...] = (),
 ) -> AnyContentBlock:
-    content_config = THEORIST_CONFIG.get(content_type, {})
+    content_config = THEORIST_CONFIG[content_type]
     agent = LLMTextService(
         client=course_client,
         runtime=runtime or Runtime(context=context, state=course_client),
-        system_prompt=content_config.get("system_prompt"),
+        system_prompt=content_config["system_prompt"],
         middlewares=[
             *(middlewares or []),
         ],
@@ -67,9 +69,8 @@ async def generate_text(
     )
     result = response.output
     if result is None:
-        raise ValueError
-    result.content_type = content_type
-    result.sources = list(dict.fromkeys(url for url in result.sources if url in source_urls))
+        raise ValueError(f"Не получено содержимое блока {content_type.value}")
+    result.ai_generated = True
     return result
 
 
@@ -77,15 +78,12 @@ async def call_theory_agent(
     content_type: ContentType,
     context: Context,
     prompt: str,
-    *,
-    source_urls: tuple[str, ...] = (),
 ) -> AnyContentBlock:
     """Вызывает агента для генерации образовательного контента
 
     :param content_type: Тип контент блока, который нужно сгенерировать.
     :param prompt: Детальный промпт для генерации контента.
     :param context: Контекстные данные преподавателя.
-    :param source_urls: Явно переданные URL источников для текстового блока.
     :returns: Сгенерированный контент блок заданного типа.
     """
 
@@ -99,5 +97,18 @@ async def call_theory_agent(
         content_type=content_type,
         context=context,
         prompt=prompt,
-        source_urls=source_urls,
     )
+
+
+async def review_block(block: AnyContentBlock, evidence: str) -> str | None:
+    reviewer = LLMTextService(
+        client=course_client,
+        system_prompt=BLOCK_REVIEW_PROMPT,
+        output_strategy=ToolOutputStrategy(BlockReview),
+    )
+    result: LLMTextResponse[BlockReview] = await reviewer.invoke(
+        messages=[{"role": "user", "content": f"{evidence}\nБлок: {block.model_dump_json()}"}]
+    )
+    if result.output is None:
+        raise ValueError("Нет результата проверки блока")
+    return result.output.issue

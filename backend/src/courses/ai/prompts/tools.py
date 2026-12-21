@@ -1,3 +1,7 @@
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+
 SEND_COURSE_FOR_GENERATION_DESCRIPTION = (
     "Отправляет курс на генерацию после завершения интервью. Вызывай инструмент "
     "ровно один раз, только когда собраны требования к теме, целевой аудитории, "
@@ -34,3 +38,22 @@ READ_BLOCKS_DESCRIPTION = "Полный текст выбранных блоко
 SEARCH_DOCUMENTS_DESCRIPTION = (
     "Поиск сразу по нескольким темам. Возвращает исходные фрагменты с source_ref и страницей."
 )
+
+
+class CourseGenerationInput(BaseModel):
+    prompt: str = Field(
+        pattern=r"\S",
+        description="Согласованное задание на создание курса со всеми требованиями преподавателя.",
+    )
+
+
+class GenerationInput(BaseModel):
+    audience_description: str = Field(
+        pattern=r"\S", description="Целевая аудитория и исходный уровень знаний."
+    )
+    learning_objectives: list[Annotated[str, Field(pattern=r"\S")]] = Field(
+        min_length=1, description="Измеримые результаты обучения."
+    )
+    description: str = Field(
+        pattern=r"\S", description="Согласованное содержание создаваемого модуля или урока."
+    )

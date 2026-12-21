@@ -1,11 +1,11 @@
 import base64
-import json
 import secrets
 from uuid import UUID
 
 from ddf.application.exceptions import NotFoundError
-from pydantic import BaseModel, JsonValue
+from pydantic import BaseModel
 
+from src.courses.ai.prompts.practice.common import AssignmentInput, EvaluationInput
 from src.courses.ai.prompts.practice.file_upload import (
     FILE_UPLOAD_PROMPT,
     PRACTICE_FILE_CHECKER_PROMPT,
@@ -52,10 +52,7 @@ async def generate(
     context = await unit_repo.read_assignment_context(unit_id)
     if context is None:
         raise NotFoundError("Учебный юнит не найден")
-    payload: dict[str, JsonValue] = {
-        "context": context,
-        "materials": (materials or "").strip() or None,
-    }
+    payload = AssignmentInput(context=context, materials=(materials or "").strip() or None)
     if assignment_type != AssignmentType.TEST:
         return await _invoke(
             schema=PracticeContent,
@@ -81,12 +78,6 @@ async def evaluate(
     if rules.min_score > rules.max_score:
         raise ValueError("Проходной балл превышает максимальный")
 
-    payload: dict[str, JsonValue] = {
-        "assignment": content.model_dump(mode="json"),
-        "min_score": rules.min_score,
-        "max_score": rules.max_score,
-    }
-
     match content, answers:
         case MultipleChoiceTestContent(), MultipleChoiceAnswer():
             return evaluate_multiple_choice(content, answers, rules)
@@ -97,13 +88,8 @@ async def evaluate(
                 len(content.questions),
             )
 
-            payload["answer"] = answers.model_dump(mode="json")
-
-            review = await _invoke(
-                schema=CreateEvaluationDTO,
-                system_prompt=TEST_CHECKER_PROMPT,
-                payload=payload,
-            )
+            answer = answers
+            prompt = TEST_CHECKER_PROMPT
 
         case PracticeContent(), FilePracticeAnswer():
             if not content.evaluation_criteria:
@@ -113,16 +99,19 @@ async def evaluate(
 
             if not file:
                 raise ValueError("Файл практической работы пуст")
-            payload["answer"] = base64.b64encode(file).decode("ascii")
-            review = await _invoke(
-                schema=CreateEvaluationDTO,
-                system_prompt=PRACTICE_FILE_CHECKER_PROMPT,
-                payload=payload,
-            )
+            answer = base64.b64encode(file).decode("ascii")
+            prompt = PRACTICE_FILE_CHECKER_PROMPT
 
         case _:
             raise ValueError("Тип ответа не соответствует типу задания")
 
+    review = await _invoke(
+        schema=CreateEvaluationDTO,
+        system_prompt=prompt,
+        payload=EvaluationInput(
+            assignment=content, answer=answer, min_score=rules.min_score, max_score=rules.max_score
+        ),
+    )
     if review.score > rules.max_score:
         raise ValueError("Оценка превышает максимальный балл")
 
@@ -134,7 +123,7 @@ async def _invoke[T: BaseModel](
     *,
     schema: type[T],
     system_prompt: str,
-    payload: dict[str, JsonValue],
+    payload: AssignmentInput | EvaluationInput,
 ) -> T:
     service = LLMTextService(
         client=course_client,
@@ -143,16 +132,6 @@ async def _invoke[T: BaseModel](
     )
 
     response = await service.invoke(
-        messages=[
-            {
-                "role": "user",
-                "content": json.dumps(
-                    payload,
-                    ensure_ascii=False,
-                    allow_nan=False,
-                ),
-            }
-        ]
+        messages=[{"role": "user", "content": payload.model_dump_json()}]
     )
-
     return schema.model_validate(response.output)

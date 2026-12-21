@@ -1,147 +1,93 @@
-from typing import Any, Literal
-
-import hashlib
 import logging
-from datetime import UTC, datetime
+from collections.abc import Iterable
 
-from pydantic import BaseModel, Field, NonNegativeFloat
-
-from src.core.qdrant import qdrant_client
+from src.courses.ai.prompts.generation.research import ResearchFact
+from src.courses.ai.prompts.sources import KnowledgeSearchInput
+from src.courses.ai.research.session import Evidence, ResearchSession
 from src.courses.ai.schemas.contexts import CourseContext
-from src.courses.api.dependencies.repos import (
-    sparse_model,
-    splitter,
-)
-from src.courses.infra.knowledge.database.repos.vector_repo import QdrantRepository
+from src.courses.application.knowledge.indexing import index_web_research
+from src.courses.infra.knowledge.vector import get_vector_repo
 from src.llm_service import Runtime, tool
 
 logger = logging.getLogger(__name__)
+_MAX_QUOTES = 5
 
 
-class SaveKnowledgeInput(BaseModel):
-    category: Literal["data", "web_research", "theory"] = "web_research"
-
-    claim: str = Field(description="Проверенное утверждение")
-    evidence: str = Field(description="Подтверждение утверждения, полученное из источника")
-
-    source_title: str = Field(description="Название документа или страницы")
-    source_organization: str = Field(description="Организация — автор или издатель источника")
-    source_url: str = Field(description="URL, полученный от инструмента")
-    date_publication: datetime | None = Field(
-        default=None,
-        description="Дата публикации или обновления, если она найдена",
-    )
-
-    quality_score: NonNegativeFloat | None = Field(
-        default=None,
-        ge=0,
-        le=1,
-        description="Оценка полезности записи; не является оценкой релевантности поиска",
-    )
+async def save_web_facts(context: CourseContext, facts: Iterable[ResearchFact]) -> None:
+    for fact in facts:
+        if not fact.source_url:
+            continue
+        try:
+            await index_web_research(
+                get_vector_repo(),
+                course_version_id=context.course_version_id,
+                claim=fact.claim,
+                evidence=fact.evidence,
+                source_title=fact.source_title,
+                source_organization=fact.source_organization,
+                source_url=fact.source_url,
+                date_publication=fact.date_publication,
+                quality_score=None,
+            )
+        except Exception:
+            logger.exception("Failed to index verified fact from %s", fact.source_url)
 
 
-@tool(name="save_knowledge", description="Сохраняет проверенное знание курса")
-async def save_knowledge(
-    runtime: Runtime[CourseContext, list[dict[str, Any]]],
-    schema: SaveKnowledgeInput,
-) -> str:
-    source_identity = schema.source_url.strip()
-    if not source_identity:
-        return "Знание не сохранено: отсутствует URL источника."
-
-    normalized_claim = " ".join(schema.claim.split())
-    document_id = hashlib.sha256(
-        (
-            f"{runtime.context.course_version_id}|{schema.category}|{source_identity}|{normalized_claim}"
-        ).encode()
-    ).hexdigest()
-
-    indexed_text = "\n".join(
-        [
-            f"Утверждение: {schema.claim}",
-            f"Подтверждение: {schema.evidence}",
-            f"Источник: {schema.source_title}",
-            f"Организация: {schema.source_organization}",
-            f"URL: {schema.source_url}",
-            (
-                f"Дата публикации/обновления: {schema.date_publication.isoformat()}"
-                if schema.date_publication
-                else "Дата публикации/обновления: не установлена"
-            ),
-        ]
-    )
-
-    metadata = {
-        "course_version_id": str(runtime.context.course_version_id),
-        "category": schema.category,
-        "document_id": document_id,
-        "claim": schema.claim,
-        "evidence": schema.evidence,
-        "source_title": schema.source_title,
-        "source_organization": schema.source_organization,
-        "source_url": schema.source_url,
-        "date_publication": (
-            schema.date_publication.isoformat() if schema.date_publication else None
-        ),
-        "date_indexed": datetime.now(UTC).isoformat(),
-        "quality_score": schema.quality_score,
-    }
-
-    await QdrantRepository(
-        client=qdrant_client,
-        splitter=splitter,
-        sparse_model=sparse_model,
-    ).create(
-        text=indexed_text,
-        metadata=metadata,
-        document_id=document_id,
-    )
-
-    return "Данные успешно сохранены в базу знаний курса"
-
-
-class KnowledgeSearchInput(BaseModel):
-    search_query: str = Field(description="Вопрос или тема для поиска в базе знаний курса.")
-    category: Literal["all", "data", "web_research", "theory"] = Field(
-        default="all",
-        description="all — всё, data — данные, web_research — веб-исследования, theory — теория",
-    )
-
-
-@tool(
-    name="knowledge_search",
-    description="Поиск информации в базе знаний курса",
-)
+@tool(name="knowledge_search", description="Поиск проверенных веб-цитат версии курса")
 async def knowledge_search(
-    runtime: Runtime[CourseContext, list[dict[str, Any]]],
+    runtime: Runtime[CourseContext, ResearchSession],
     schema: KnowledgeSearchInput,
 ) -> str:
-    meta_filter = {"course_version_id": str(runtime.context.course_version_id)}
-    if schema.category != "all":
-        logger.info(
-            "Searching knowledge by category - `%s` and query: '%s ...'",
-            schema.category,
-            schema.search_query[:100],
-        )
-        meta_filter["category"] = schema.category
-    else:
-        logger.info("Searching knowledge by query `%s`", schema.search_query[:100])
-
+    state = runtime.state
+    if state is not None and state.questions and not state.documents_searched:
+        return "Сначала проверь документы преподавателя."
+    filters = {
+        "course_version_id": str(runtime.context.course_version_id),
+        "category": "web_research",
+        "quote_verified": True,
+    }
     try:
-        docs = await QdrantRepository(
-            client=qdrant_client,
-            splitter=splitter,
-            sparse_model=sparse_model,
-        ).read(query=schema.search_query, metadata_filters=meta_filter)
-        if not docs:
-            return (
-                f"По запросу '{schema.search_query}' (категория: {schema.category}) "
-                "в базе знаний ничего не найдено. Не повторяй этот запрос с похожей "
-                "формулировкой — либо измени категорию, либо переходи к следующему "
-                "шагу плана без этой информации."
-            )
-        return "\n\n".join(docs)
+        hits = await get_vector_repo().search(
+            query=schema.search_query, metadata_filters=filters, limit=15
+        )
     except Exception:
         logger.exception("Knowledge search failed for query %r", schema.search_query)
+        return "Ошибка поиска. Не считай её отсутствием сведений."
 
-        return f"Поиск по запросу {schema.search_query}, завершился непредвиденной ошибкой, не повторяй этот запрос"  # noqa: E501
+    seen = set()
+    if state is not None:
+        seen.update((s.url, " ".join(s.text.split())) for s in state.evidence.values() if s.url)
+        seen.update(
+            (f.source_url, " ".join(f.evidence.split()))
+            for f in state.facts.values()
+            if f.source_url
+        )
+    lines: list[str] = []
+    for hit in hits:
+        payload = hit.payload
+        url = payload.get("source_url")
+        quote = payload.get("evidence")
+        if (
+            not isinstance(url, str)
+            or not url.startswith(("https://", "http://"))
+            or not isinstance(quote, str)
+            or not quote.strip()
+            or payload.get("category") != "web_research"
+            or payload.get("document_type") == "lesson"
+            or payload.get("quote_verified") is not True
+        ):
+            continue
+        key = (url, " ".join(quote.split()))
+        if key in seen:
+            continue
+        seen.add(key)
+        title = payload.get("source_title") or url
+        if state is not None:
+            quote = state.mark(Evidence(text=quote, title=title, url=url))
+        date = payload.get("date_publication") or ""
+        lines.append(f"{title} {date}\n{url}\n{quote}")
+        if len(lines) == _MAX_QUOTES:
+            break
+    if not hits:
+        return "Сохранённых веб-цитат по запросу нет."
+    return "\n\n".join(lines) or "Все найденные цитаты уже показаны или непригодны."

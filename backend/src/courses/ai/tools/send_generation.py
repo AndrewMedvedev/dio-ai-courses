@@ -1,36 +1,13 @@
-import logging
-from uuid import UUID, uuid4
-
-from pydantic import BaseModel
-
-from src.core.database import session_factory
 from src.courses.ai.prompts.tools import (
     SEND_COURSE_FOR_GENERATION_DESCRIPTION,
     SEND_LESSON_FOR_GENERATION_DESCRIPTION,
     SEND_MODULE_FOR_GENERATION_DESCRIPTION,
+    CourseGenerationInput,
+    GenerationInput,
 )
-from src.courses.ai.schemas.contexts import (
-    Context,
-    GenerationContext,
-    RuntimeContext,
-)
-from src.courses.domain.generation.entities import (
-    GenerationSession,
-)
-from src.courses.domain.generation.enums import (
-    GenerationStatus,
-)
-from src.courses.infra.generation.database.repos.generation_session import (
-    SqlGenerationSessionRepository,
-)
+from src.courses.ai.schemas.contexts import Context, GenerationContext, GenerationToolState
+from src.courses.ai.tools.helpers.generation import enqueue_generation
 from src.llm_service import Runtime, tool
-
-logger = logging.getLogger(__name__)
-
-
-class State(RuntimeContext):
-    chat_id: UUID
-    task_id: str | None = None
 
 
 @tool(
@@ -38,49 +15,20 @@ class State(RuntimeContext):
     description=SEND_COURSE_FOR_GENERATION_DESCRIPTION,
 )
 async def send_course_for_generation(
-    prompt: str,
-    runtime: Runtime[GenerationContext, State],
+    schema: CourseGenerationInput,
+    runtime: Runtime[GenerationContext, GenerationToolState],
 ) -> str:
     context = Context(
         user_id=runtime.context.user_id,
         course_version_id=runtime.context.course_version_id,
         organization_id=runtime.context.organization_id,
-        prompt=prompt,
+        prompt=schema.prompt,
     )
     from src.courses.infra.catalog.tasks import generate_course  # noqa: PLC0415
 
-    task_id = f"course-generation:{uuid4()}"
-    async with session_factory() as session:
-        await SqlGenerationSessionRepository(session).create(
-            GenerationSession(
-                creator_id=context.user_id,
-                generation_key=task_id,
-            )
-        )
-        await session.commit()
-    try:
+    async with enqueue_generation(runtime, "course-generation") as task_id:
         await generate_course.kicker().with_task_id(task_id).kiq(context=context)  # pyright: ignore[reportCallIssue]
-    except Exception:
-        async with session_factory() as session:
-            repo = SqlGenerationSessionRepository(session)
-
-            await repo.transition(
-                task_id,
-                from_statuses={GenerationStatus.PENDING},
-                to_status=GenerationStatus.FAILED,
-            )
-
-            await session.commit()
-
-        raise
-    runtime.state.task_id = task_id  # pyright: ignore[reportOptionalMemberAccess]
     return f"Курс поставлен в очередь на генерацию, task_id={task_id}, ,больше не вызывай никакие инструменты, заверши чат."  # noqa: E501
-
-
-class GenerationInput(BaseModel):
-    audience_description: str
-    learning_objectives: list[str]
-    description: str
 
 
 @tool(
@@ -89,20 +37,11 @@ class GenerationInput(BaseModel):
 )
 async def send_module_for_generation(
     structure: GenerationInput,
-    runtime: Runtime[GenerationContext, State],
+    runtime: Runtime[GenerationContext, GenerationToolState],
 ) -> str:
     from src.courses.infra.catalog.tasks import generate_module  # noqa: PLC0415
 
-    task_id = f"module-generation:{uuid4()}"
-    async with session_factory() as session:
-        await SqlGenerationSessionRepository(session).create(
-            GenerationSession(
-                creator_id=runtime.context.user_id,
-                generation_key=task_id,
-            )
-        )
-        await session.commit()
-    try:
+    async with enqueue_generation(runtime, "module-generation") as task_id:
         await (
             generate_module.kicker()
             .with_task_id(task_id)
@@ -113,21 +52,6 @@ async def send_module_for_generation(
                 description=structure.description,
             )
         )
-    except Exception:
-        async with session_factory() as session:
-            repo = SqlGenerationSessionRepository(session)
-
-            await repo.transition(
-                task_id,
-                from_statuses={GenerationStatus.PENDING},
-                to_status=GenerationStatus.FAILED,
-            )
-
-            await session.commit()
-
-        raise
-
-    runtime.state.task_id = task_id  # pyright: ignore[reportOptionalMemberAccess]
     return f"Модуль поставлен в очередь на генерацию, task_id={task_id}, ,больше не вызывай никакие инструменты, заверши чат."  # noqa: E501
 
 
@@ -137,20 +61,11 @@ async def send_module_for_generation(
 )
 async def send_lesson_for_generation(
     structure: GenerationInput,
-    runtime: Runtime[GenerationContext, State],
+    runtime: Runtime[GenerationContext, GenerationToolState],
 ) -> str:
     from src.courses.infra.catalog.tasks import generate_lesson  # noqa: PLC0415
 
-    task_id = f"lesson-generation:{uuid4()}"
-    async with session_factory() as session:
-        await SqlGenerationSessionRepository(session).create(
-            GenerationSession(
-                creator_id=runtime.context.user_id,
-                generation_key=task_id,
-            )
-        )
-        await session.commit()
-    try:
+    async with enqueue_generation(runtime, "lesson-generation") as task_id:
         await (
             generate_lesson.kicker()
             .with_task_id(task_id)
@@ -161,19 +76,4 @@ async def send_lesson_for_generation(
                 description=structure.description,
             )
         )
-    except Exception:
-        async with session_factory() as session:
-            repo = SqlGenerationSessionRepository(session)
-
-            await repo.transition(
-                task_id,
-                from_statuses={GenerationStatus.PENDING},
-                to_status=GenerationStatus.FAILED,
-            )
-
-            await session.commit()
-
-        raise
-
-    runtime.state.task_id = task_id  # pyright: ignore[reportOptionalMemberAccess]
     return f"Урок поставлен в очередь на генерацию, task_id={task_id},   больше не вызывай никакие инструменты, заверши чат."  # noqa: E501

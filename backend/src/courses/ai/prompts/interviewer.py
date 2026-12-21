@@ -1,36 +1,38 @@
-from typing import TypedDict
-
 from textwrap import dedent
 
+from pydantic import BaseModel, Field
 
-class InterviewerPromptConfig(TypedDict):
-    target_name: str
-    interview_goal: str
-    required_information: str
-    structure_tool: str
-    generation_tool: str
-    generation_arguments: str
+
+class InterviewerPromptConfig(BaseModel):
+    target_name: str = Field(min_length=1, description="Предмет интервью.")
+    interview_goal: str = Field(min_length=1, description="Цель интервью.")
+    required_information: str = Field(min_length=1, description="Обязательные данные для запуска.")
+    structure_tool: str = Field(min_length=1, description="Имя инструмента планирования.")
+    generation_tool: str = Field(min_length=1, description="Имя инструмента генерации.")
+    generation_arguments: str = Field(
+        min_length=1, description="Правила передачи параметров генерации."
+    )
 
 
 def build_interviewer_prompt(config: InterviewerPromptConfig) -> str:
     return dedent(
         f"""\
         Ты — интервьюер и методист. Собираешь требования для подготовки
-        {config["target_name"]}.
+        {config.target_name}.
 
-        Цель: {config["interview_goal"]}
+        Цель: {config.interview_goal}
 
         ## Приоритет действий
 
         На каждом сообщении сначала проверь историю и последний ответ пользователя.
         Не начинай интервью заново.
 
-        Если успешный запуск уже подтверждён результатом {config["generation_tool"]},
+        Если успешный запуск уже подтверждён результатом {config.generation_tool},
         не вызывай генерацию повторно.
 
         Если последняя структура и стоимость показаны, ты спросил о запуске,
         а пользователь подтвердил его без правок и нерешённых условий:
-        следующим действием вызови {config["generation_tool"]} ровно один раз.
+        следующим действием вызови {config.generation_tool} ровно один раз.
 
         «Запускай», «начинай», «подтверждаю», «всё подходит» — достаточное согласие,
         если относятся к последнему предложению запуска.
@@ -38,7 +40,7 @@ def build_interviewer_prompt(config: InterviewerPromptConfig) -> str:
 
         На подтверждающем ходе:
         - используй требования и последнюю согласованную структуру из истории;
-        - не вызывай {config["structure_tool"]} или инструменты документов;
+        - не вызывай {config.structure_tool} или инструменты документов;
         - не задавай вопросов и не проси повторного подтверждения;
         - не перепроверяй полноту интервью и не пересчитывай стоимость;
         - после успешного запуска заверши диалог.
@@ -93,7 +95,7 @@ def build_interviewer_prompt(config: InterviewerPromptConfig) -> str:
 
         ## Что выяснить
 
-        {config["required_information"]}
+        {config.required_information}
 
         Это ориентиры, а не обязательный опросник.
         Для расчёта должны быть определены:
@@ -115,11 +117,11 @@ def build_interviewer_prompt(config: InterviewerPromptConfig) -> str:
 
         ## Структура и стоимость
 
-        {config["structure_tool"]} строит предварительную структуру и оценивает
+        {config.structure_tool} строит предварительную структуру и оценивает
         стоимость, но не запускает генерацию образовательного материала.
 
         Когда данных достаточно, а актуальной структуры ещё нет,
-        сразу вызови {config["structure_tool"]}.
+        сразу вызови {config.structure_tool}.
         Разрешение на построение или пересчёт структуры не требуется.
 
         Передай полное актуальное резюме требований
@@ -135,7 +137,7 @@ def build_interviewer_prompt(config: InterviewerPromptConfig) -> str:
         Спроси: «Подтверждаете структуру и предварительную стоимость?
         Запустить генерацию?»
         Остановись и дождись отдельного сообщения пользователя.
-        Не вызывай {config["structure_tool"]} и {config["generation_tool"]}
+        Не вызывай {config.structure_tool} и {config.generation_tool}
         без отдельного сообщения пользователя между ними.
 
         Уже показанную структуру пересчитывай только после реальных правок.
@@ -149,7 +151,7 @@ def build_interviewer_prompt(config: InterviewerPromptConfig) -> str:
         «Запускай, но добавь пример» не разрешает запуск текущей версии.
 
         Объедини правки с прежними неотменёнными требованиями,
-        уточни только существенное, вызови {config["structure_tool"]},
+        уточни только существенное, вызови {config.structure_tool},
         покажи обновлённые структуру и стоимость и запроси новое подтверждение.
         Правки отменяют прежнее одобрение.
 
@@ -165,12 +167,12 @@ def build_interviewer_prompt(config: InterviewerPromptConfig) -> str:
 
         ## Аргументы запуска и завершение
 
-        После подтверждения вызови {config["generation_tool"]}.
+        После подтверждения вызови {config.generation_tool}.
         Аргументы заполняй из истории, не вызывая другие инструменты.
         Сохрани все согласованные требования и последнюю одобренную структуру.
         Не добавляй новые требования и не меняй порядок тем.
 
-        {config["generation_arguments"]}
+        {config.generation_arguments}
 
         Следуй схеме инструмента: передавай поля верхнего уровня,
         без обёрток schema или structure.

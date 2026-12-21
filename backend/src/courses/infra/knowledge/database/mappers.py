@@ -1,13 +1,34 @@
 # pyright: reportArgumentType=false, reportAttributeAccessIssue=false
 
 from ddf.infra.database.sqlalchemy.data_mapper import DataMapper
+from sqlalchemy import RowMapping
 
+from src.courses.application.knowledge.dtos import DocumentFragment, DocumentMatch
 from src.courses.domain.knowledge.entities import Document
 
 from .models import DocumentOrm
 
 
 class DocumentMapper(DataMapper[Document, DocumentOrm]):
+    @staticmethod
+    def from_match_row(row: RowMapping) -> DocumentMatch:
+        def neighbor(prefix: str) -> DocumentFragment | None:
+            ref = row[f"{prefix}_ref"]
+            text = row[f"{prefix}_text"]
+            if not ref or not text:
+                return None
+            return DocumentFragment(ref=ref, page=row[f"{prefix}_page"], text=text)
+
+        return DocumentMatch(
+            topics=row["topics"],
+            path=row["path"],
+            fragment=DocumentFragment(
+                ref=row["source_ref"], page=row["page"], text=row["excerpt"]
+            ),
+            previous=neighbor("previous"),
+            next=neighbor("next"),
+        )
+
     @staticmethod
     def from_model(model: DocumentOrm) -> Document:
         return Document(

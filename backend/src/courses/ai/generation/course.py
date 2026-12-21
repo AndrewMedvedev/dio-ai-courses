@@ -47,6 +47,7 @@ class CourseAgentState(TypedDict):
     thinks: NotRequired[str]  # Мысли - план reasoning агента
     course_structure: NotRequired[CourseStructure]  # Сгенерированная структура курса
     course: NotRequired[Course]  # Готовый курс
+    incomplete: NotRequired[bool]
     version: NotRequired[CourseVersion]  # Готовая версия курса
 
 
@@ -172,7 +173,7 @@ class CourseAgent:
         module_description: str,
         audience_description: str,
         learning_objectives: list[str],
-    ) -> Module:
+    ) -> tuple[Module, bool]:
         module_thread_id = f"course:{generation_context.course_version_id}:module:{rank}"
 
         logger.info(
@@ -198,12 +199,12 @@ class CourseAgent:
                 ),
             )
 
-            return result["module"]
+            return result["module"], result.get("incomplete", False)
 
     async def generate_modules(
         self,
         state: CourseAgentState,
-    ) -> dict[str, CourseVersion]:
+    ) -> dict[str, CourseVersion | bool]:
 
         course_structure, version = state["course_structure"], state["version"]  # pyright: ignore[reportTypedDictNotRequiredAccess]
 
@@ -224,14 +225,9 @@ class CourseAgent:
                 for description, rank in zip(descriptions, ranks, strict=True)
             ]
 
-        modules = sorted(
-            (task.result() for task in tasks),
-            key=lambda module: module.rank,
-        )
-
-        version.extend_modules(modules)
-
-        return {"version": version}
+        results = [task.result() for task in tasks]
+        version.extend_modules([module for module, _ in results])
+        return {"version": version, "incomplete": any(partial for _, partial in results)}
 
     async def update_course(
         self,

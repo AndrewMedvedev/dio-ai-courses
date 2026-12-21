@@ -28,9 +28,20 @@ class DocumentOutlineNode(BaseModel):
     has_content: bool
 
 
+class DocumentQuery(BaseModel):
+    text: str
+    fallback_terms: list[str]
+
+
+class DocumentFragment(BaseModel):
+    ref: str
+    page: int | None
+    text: str
+
+
 class DocumentMatch(BaseModel):
     topics: list[int]
-    source_ref: str
-    page: int | None
     path: str
-    excerpt: str
+    fragment: DocumentFragment
+    previous: DocumentFragment | None = None
+    next: DocumentFragment | None = None

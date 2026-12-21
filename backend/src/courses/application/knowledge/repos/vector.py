@@ -1,5 +1,13 @@
 from typing import Any, Protocol
 
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class VectorSearchHit:
+    payload: dict[str, Any]
+    relevance: float
+
 
 class VectorRepository(Protocol):
     async def create(
@@ -9,10 +17,10 @@ class VectorRepository(Protocol):
         document_id: str | None = None,
     ) -> None: ...
 
-    async def read(
+    async def search(
         self,
         query: str,
         limit: int = 5,
         prefetch_limit: int = 25,
         metadata_filters: dict[str, Any] | None = None,
-    ) -> list[str]: ...
+    ) -> list[VectorSearchHit]: ...

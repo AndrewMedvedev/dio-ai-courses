@@ -9,14 +9,13 @@ from src.core.tkq import taskiq_broker
 from src.courses.ai.helper import invoke_or_resume
 from src.courses.ai.schemas.contexts import Context
 from src.courses.api.dependencies.agents import get_lesson_agent, get_module_agent
-from src.courses.api.dependencies.repos import get_vector_repo
 
-ORGANIZATION_ID = UUID("01a26674-a841-71cd-b081-f7cfa8d9fa10")
-CREATOR_ID = UUID("01a26674-9c36-7035-bb8a-36184ef652ea")
+ORGANIZATION_ID = UUID("01a28f24-c6e4-7176-8e4d-a97eef5d9758")
+CREATOR_ID = UUID("01a28f24-baf3-7620-9ae4-00da9c950f65")
 
 
 async def run_module(course_version_id: UUID, rank: str) -> None:
-    lesson_graph = get_lesson_agent(vector_repo=get_vector_repo())
+    lesson_graph = get_lesson_agent()
     module_graph = get_module_agent(lesson_agent=lesson_graph)
 
     result = await invoke_or_resume(
@@ -45,7 +44,7 @@ async def run_module(course_version_id: UUID, rank: str) -> None:
             ),
         },
         config=RunnableConfig(
-            configurable={"thread_id": "module_thread_2f1e16cf-9497-4c4f-b248-d71f017f5e42"}
+            configurable={"thread_id": "module_thread_01a28fa0-8fd4-7104-acab-b02b1c88526c"}
         ),
     )
     print(result["module"])
@@ -63,4 +62,4 @@ async def main(course_version_id: UUID, rank: str) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main(UUID("01a2884b-869a-7144-9dbf-c3a6bd94daf1"), rank="x"))
+    asyncio.run(main(UUID("01a28fa0-8fd4-7104-acab-b02b1c88526c"), rank="x"))

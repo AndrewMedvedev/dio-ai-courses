@@ -8,6 +8,7 @@ from ddf.application.repositories import Repository
 from src.courses.application.knowledge.dtos import (
     DocumentMatch,
     DocumentOutlineNode,
+    DocumentQuery,
 )
 from src.courses.domain.knowledge.entities import Document
 from src.shared.application.dtos import BaseQueryParamFilters
@@ -69,11 +70,13 @@ class DocumentRepository(Repository[Document], Protocol):
     async def search_documents(
         self,
         owner_id: UUID,
-        queries: list[str],
+        queries: list[DocumentQuery],
         node_ids: list[UUID] | None,
         limit: int,
         offset: int = 0,
         *,
+        previous_chars: int,
+        next_chars: int,
         scope: SearchScope = "all",
     ) -> list[DocumentMatch]: ...
 

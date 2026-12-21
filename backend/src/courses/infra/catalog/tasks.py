@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from uuid import UUID
 
 from langchain_core.runnables import RunnableConfig
@@ -50,6 +51,11 @@ RETRY_OPTS = {
 }
 
 
+@dataclass(slots=True)
+class GenerationOutcome:
+    incomplete: bool = False
+
+
 @asynccontextmanager
 async def generation_lifecycle(
     repo: GenerationSessionRepository,
@@ -57,7 +63,7 @@ async def generation_lifecycle(
     taskiq_context: TaskiqContext,
     version_repo: CourseVersionRepository | None = None,
     course_version_id: UUID | None = None,
-) -> AsyncIterator[bool]:
+) -> AsyncIterator[GenerationOutcome | None]:
     """Управляет жизненным циклом генерации и терминальными статусами."""
     task_id = taskiq_context.message.task_id
 
@@ -106,17 +112,18 @@ async def generation_lifecycle(
         if not await finalize(GenerationStatus.CANCELLED):
             await session.rollback()
         logger.info("Skipping generation: task_id=%s", task_id)
-        yield False
+        yield None
         return
 
     await session.commit()
     logger.info("Generation started: task_id=%s", task_id)
 
     try:
-        yield True
-        if not await finalize(GenerationStatus.COMPLETED):
-            if not await finalize(GenerationStatus.CANCELLED):
-                await session.rollback()
+        outcome = GenerationOutcome()
+        yield outcome
+        status = GenerationStatus.INCOMPLETE if outcome.incomplete else GenerationStatus.COMPLETED
+        if not await finalize(status) and not await finalize(GenerationStatus.CANCELLED):
+            await session.rollback()
     except asyncio.CancelledError:
         await session.rollback()
         if not await finalize(GenerationStatus.CANCELLED):
@@ -185,8 +192,8 @@ async def generate_course(
         taskiq_context=taskiq_context,
         version_repo=version_repo,
         course_version_id=context.course_version_id,
-    ) as started:
-        if not started:
+    ) as outcome:
+        if outcome is None:
             return None
 
         task_id = taskiq_context.message.task_id
@@ -197,7 +204,7 @@ async def generate_course(
             }
         )
 
-        await invoke_or_resume(
+        result = await invoke_or_resume(
             required_keys=("course", "version"),
             graph=agent,
             input_data={
@@ -205,6 +212,7 @@ async def generate_course(
             },
             config=config,
         )
+        outcome.incomplete = result.get("incomplete", False)
 
         return {
             "course_version_id": context.course_version_id,
@@ -231,8 +239,8 @@ async def generate_module(
         repo=repo,
         session=session,
         taskiq_context=taskiq_context,
-    ) as started:
-        if not started:
+    ) as outcome:
+        if outcome is None:
             return None
 
         task_id = taskiq_context.message.task_id
@@ -262,6 +270,7 @@ async def generate_module(
             },
             config=config,
         )
+        outcome.incomplete = result.get("incomplete", False)
 
         return {
             "course_version_id": context.course_version_id,
@@ -289,8 +298,8 @@ async def generate_lesson(
         repo=repo,
         session=session,
         taskiq_context=taskiq_context,
-    ) as started:
-        if not started:
+    ) as outcome:
+        if outcome is None:
             return None
 
         if context.module_id is None:
@@ -328,6 +337,7 @@ async def generate_lesson(
             },
             config=config,
         )
+        outcome.incomplete = result.get("incomplete", False)
 
         return {
             "course_version_id": context.course_version_id,

@@ -17,30 +17,36 @@ class AnswerDTO(BaseModel):
 
 
 class FilePracticeAnswer(AnswerDTO):
-    type: Literal[AssignmentType.PRACTICE]
-    stored_object_id: UUID
+    type: Literal[AssignmentType.PRACTICE] = Field(
+        description="Формат задания или ответа участника."
+    )
+    stored_object_id: UUID = Field(description="Файл с выполненной практической работой.")
 
 
 class ChoiceAnswer(AnswerDTO):
-    question_index: int = Field(ge=0, strict=True)
-    option_index: int = Field(ge=0, strict=True)
+    question_index: int = Field(ge=0, strict=True, description="Индекс вопроса с нуля.")
+    option_index: int = Field(ge=0, strict=True, description="Индекс выбранного варианта с нуля.")
 
 
 class MultipleChoiceAnswer(AnswerDTO):
-    type: Literal[AssignmentType.TEST]
-    test_type: Literal[TestType.MULTIPLE_CHOICE]
-    responses: list[ChoiceAnswer]
+    type: Literal[AssignmentType.TEST] = Field(description="Формат задания или ответа участника.")
+    test_type: Literal[TestType.MULTIPLE_CHOICE] = Field(
+        description="Формат задания или ответа участника."
+    )
+    responses: list[ChoiceAnswer] = Field(description="Ответы с привязкой к номерам вопросов.")
 
 
 class TextAnswer(AnswerDTO):
-    question_index: int = Field(ge=0, strict=True)
-    text: str = Field(min_length=1, max_length=20_000)
+    question_index: int = Field(ge=0, strict=True, description="Индекс вопроса с нуля.")
+    text: str = Field(min_length=1, max_length=20_000, description="Текст ответа участника.")
 
 
 class DetailedAnswerAnswer(AnswerDTO):
-    type: Literal[AssignmentType.TEST]
-    test_type: Literal[TestType.DETAILED_ANSWER]
-    responses: list[TextAnswer]
+    type: Literal[AssignmentType.TEST] = Field(description="Формат задания или ответа участника.")
+    test_type: Literal[TestType.DETAILED_ANSWER] = Field(
+        description="Формат задания или ответа участника."
+    )
+    responses: list[TextAnswer] = Field(description="Ответы с привязкой к номерам вопросов.")
 
 
 TestAnswers = Annotated[

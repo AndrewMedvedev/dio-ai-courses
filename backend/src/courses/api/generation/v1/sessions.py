@@ -32,7 +32,11 @@ async def cancel_generation(
     if current.creator_id != identity.id:
         raise ForbiddenError("Generation session belongs to another user")
 
-    if current.status in {GenerationStatus.COMPLETED, GenerationStatus.FAILED}:
+    if current.status in {
+        GenerationStatus.COMPLETED,
+        GenerationStatus.INCOMPLETE,
+        GenerationStatus.FAILED,
+    }:
         raise InvariantViolationError
     if current.status is GenerationStatus.CANCELLED:
         return GenerationSessionResponse.model_validate(current)

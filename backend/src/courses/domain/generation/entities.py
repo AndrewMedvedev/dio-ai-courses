@@ -13,13 +13,16 @@ class GenerationSession(Entity):
     generation_key: str
 
     def change_status(self, status: GenerationStatus) -> None:
-        if (self.status == GenerationStatus.CANCELLING and status == GenerationStatus.RUNNING) or (
-            self.status == GenerationStatus.CANCELLING and status == GenerationStatus.COMPLETED
-        ):
+        if self.status == GenerationStatus.CANCELLING and status in {
+            GenerationStatus.RUNNING,
+            GenerationStatus.COMPLETED,
+            GenerationStatus.INCOMPLETE,
+        }:
             return
         if self.status not in {
             GenerationStatus.CANCELLED,
             GenerationStatus.COMPLETED,
+            GenerationStatus.INCOMPLETE,
             GenerationStatus.FAILED,
         }:
             self.status = status

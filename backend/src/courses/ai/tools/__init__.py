@@ -1,6 +1,6 @@
 from .browser import browse_page, web_search
 from .hierarchical_table import get_outline, list_documents, read_blocks, search_documents
-from .rag import knowledge_search, save_knowledge
+from .rag import knowledge_search
 from .send_generation import (
     send_course_for_generation,
     send_lesson_for_generation,
@@ -21,7 +21,6 @@ __all__ = [
     "knowledge_search",
     "list_documents",
     "read_blocks",
-    "save_knowledge",
     "search_documents",
     "send_course_for_generation",
     "send_lesson_for_generation",

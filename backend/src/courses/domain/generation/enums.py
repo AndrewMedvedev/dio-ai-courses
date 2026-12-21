@@ -7,4 +7,5 @@ class GenerationStatus(StrEnum):
     CANCELLING = auto()
     CANCELLED = auto()
     COMPLETED = auto()
+    INCOMPLETE = auto()
     FAILED = auto()

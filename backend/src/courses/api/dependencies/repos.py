@@ -3,10 +3,7 @@
 from typing import Annotated
 
 from fastapi import Depends
-from fastembed.sparse import SparseTextEmbedding
-from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from src.core.qdrant import qdrant_client
 from src.courses.application.assessment.repos.assignment import AssignmentRepository
 from src.courses.application.assessment.repos.attempt import AttemptRepository
 from src.courses.application.assessment.repos.evaluation import EvaluationRepository
@@ -21,7 +18,7 @@ from src.courses.application.catalog.repos import (
 from src.courses.application.conversations.repos import ChatRepository
 from src.courses.application.enrollment.repos import InvitationRepository, MemberRepository
 from src.courses.application.generation.repos import GenerationSessionRepository
-from src.courses.application.knowledge.repos import DocumentRepository
+from src.courses.application.knowledge.repos import DocumentRepository, VectorRepository
 from src.courses.application.learning.repos import (
     CourseProgressRepository,
     LessonProgressRepository,
@@ -46,7 +43,7 @@ from src.courses.infra.generation.database.repos.generation_session import (
     SqlGenerationSessionRepository,
 )
 from src.courses.infra.knowledge.database.repos.document import SqlDocumentRepository
-from src.courses.infra.knowledge.database.repos.vector_repo import QdrantRepository
+from src.courses.infra.knowledge.vector import get_vector_repo
 from src.courses.infra.learning.database.repos.course_progress import SqlCourseProgressRepository
 from src.courses.infra.learning.database.repos.lesson_progress import SqlLessonProgressRepository
 from src.courses.infra.learning.database.repos.module_progress import SqlModuleProgressRepository
@@ -54,10 +51,6 @@ from src.courses.infra.learning.database.repos.theory_session import (
     SqlLessonTheorySessionRepository,
 )
 from src.shared.dependencies.database import DBSession
-
-splitter = RecursiveCharacterTextSplitter(chunk_size=3072, chunk_overlap=150, length_function=len)
-
-sparse_model = SparseTextEmbedding(model_name="Qdrant/bm25")
 
 
 def get_lesson_repo(session: DBSession) -> LessonRepository:
@@ -112,10 +105,6 @@ def get_generation_session_repo(session: DBSession) -> GenerationSessionReposito
     return SqlGenerationSessionRepository(session)
 
 
-def get_vector_repo() -> QdrantRepository:
-    return QdrantRepository(qdrant_client, splitter, sparse_model=sparse_model)
-
-
 def get_assignment_repo(session: DBSession) -> AssignmentRepository:
     return SqlAssignmentRepository(session)
 
@@ -164,7 +153,7 @@ InvitationRepoDep = Annotated[InvitationRepository, Depends(get_invitation_repo)
 GenerationSessionRepoDep = Annotated[
     GenerationSessionRepository, Depends(get_generation_session_repo)
 ]
-VectorRepoDep = Annotated[QdrantRepository, Depends(get_vector_repo)]
+VectorRepoDep = Annotated[VectorRepository, Depends(get_vector_repo)]
 AssignmentRepoDep = Annotated[AssignmentRepository, Depends(get_assignment_repo)]
 VersionRepoDep = Annotated[VersionRepository, Depends(get_assignment_version_repo)]
 AttemptRepoDep = Annotated[AttemptRepository, Depends(get_assignment_attempt_repo)]

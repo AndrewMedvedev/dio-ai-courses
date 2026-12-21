@@ -1,3 +1,11 @@
+from pydantic import BaseModel, Field, JsonValue
+
+from src.courses.application.assessment.dtos.answer import DetailedAnswerAnswer
+from src.courses.application.assessment.dtos.version import (
+    DetailedAnswerTestContent,
+    PracticeContent,
+)
+
 ASSIGNMENT_CONTEXT_PROMPT = """\
 ### Входные данные
 
@@ -78,3 +86,23 @@ ASSIGNMENT_CONTEXT_PROMPT = """\
 
 Формируй задание на русском языке.
 """
+
+
+class AssignmentInput(BaseModel):
+    context: dict[str, JsonValue] = Field(
+        min_length=1, description="Содержание курса, модуля или урока из каталога."
+    )
+    materials: str | None = Field(
+        default=None, min_length=1, description="Дополнительные материалы преподавателя."
+    )
+
+
+class EvaluationInput(BaseModel):
+    assignment: DetailedAnswerTestContent | PracticeContent = Field(
+        description="Проверяемое задание с эталонными ответами или критериями."
+    )
+    answer: DetailedAnswerAnswer | str = Field(
+        description="Ответы на вопросы либо содержимое файла в Base64."
+    )
+    min_score: int = Field(ge=0, description="Проходной балл задания.")
+    max_score: int = Field(gt=0, description="Максимальный балл задания.")

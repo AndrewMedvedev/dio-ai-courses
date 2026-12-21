@@ -1,10 +1,6 @@
-# pyright: reportOptionalMemberAccess=false
-
 from typing import Any
 
-import logging
-
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from src.courses.ai.prompts.generation.structure import (
     COURSE_STRUCTURE_PROMPT,
@@ -14,18 +10,32 @@ from src.courses.ai.prompts.generation.structure import (
 from src.courses.ai.prompts.models import (
     CourseStructure,
     LessonStructure,
+    MaterialsInput,
     ModuleStructure,
+    StructureResult,
 )
 from src.courses.infra.services import course_client
 from src.llm_service import LLMTextResponse, tool
 from src.llm_service.output import ToolOutputStrategy
 from src.llm_service.services import LLMTextService
 
-logger = logging.getLogger(__name__)
+ESTIMATED_LESSONS_PER_MODULE = 10
+ESTIMATED_BLOCKS_PER_LESSON = 10
+RUBLES_PER_BLOCK = 4
 
 
-class MaterialsInput(BaseModel):
-    materials: str = Field(description="Собранные данные в ходе интервью с пользователем")
+async def _generate_plan[T: BaseModel](materials: str, prompt: str, plan_type: type[T]) -> T:
+    agent = LLMTextService(
+        client=course_client,
+        system_prompt=prompt,
+        output_strategy=ToolOutputStrategy(plan_type),
+    )
+    response: LLMTextResponse[T] = await agent.invoke(
+        messages=[{"role": "user", "content": materials}],
+    )
+    if response.output is None:
+        raise ValueError(f"Не получена структура {plan_type.__name__}")
+    return response.output
 
 
 @tool(
@@ -34,26 +44,11 @@ class MaterialsInput(BaseModel):
     Создает структуру курса с примерной стоимостью в рублях.
     """,
 )
-async def generate_course_structure(schema: MaterialsInput) -> dict[str, dict[str, Any] | str]:
-    agent = LLMTextService(
-        client=course_client,
-        system_prompt=COURSE_STRUCTURE_PROMPT,
-        output_strategy=ToolOutputStrategy(CourseStructure),
-    )
-    response: LLMTextResponse[CourseStructure] = await agent.invoke(
-        messages=[
-            {
-                "role": "user",
-                "content": schema.materials,
-            },
-        ],
-    )
-    if response.output is None:
-        raise ValueError
-    return {
-        "plan": response.output.model_dump(mode="json"),
-        "cost": f"{len(response.output.module_descriptions) * 10 * 10 * 4} рублей",
-    }
+async def generate_course_structure(schema: MaterialsInput) -> dict[str, Any]:
+    plan = await _generate_plan(schema.materials, COURSE_STRUCTURE_PROMPT, CourseStructure)
+    lessons = len(plan.module_descriptions) * ESTIMATED_LESSONS_PER_MODULE
+    cost = lessons * ESTIMATED_BLOCKS_PER_LESSON * RUBLES_PER_BLOCK
+    return StructureResult(plan=plan, cost=f"{cost} рублей").model_dump(mode="json")
 
 
 @tool(
@@ -62,26 +57,10 @@ async def generate_course_structure(schema: MaterialsInput) -> dict[str, dict[st
     Создает структуру модуля с примерной стоимостью в рублях.
     """,
 )
-async def generate_module_structure(schema: MaterialsInput) -> dict[str, dict[str, Any] | str]:
-    agent = LLMTextService(
-        client=course_client,
-        system_prompt=MODULE_STRUCTURE_PROMPT,
-        output_strategy=ToolOutputStrategy(ModuleStructure),
-    )
-    response: LLMTextResponse[ModuleStructure] = await agent.invoke(
-        messages=[
-            {
-                "role": "user",
-                "content": schema.materials,
-            },
-        ],
-    )
-    if response.output is None:
-        raise ValueError
-    return {
-        "plan": response.output.model_dump(mode="json"),
-        "cost": f"{len(response.output.lessons_descriptions) * 10 * 4} рублей",
-    }
+async def generate_module_structure(schema: MaterialsInput) -> dict[str, Any]:
+    plan = await _generate_plan(schema.materials, MODULE_STRUCTURE_PROMPT, ModuleStructure)
+    cost = len(plan.lessons_descriptions) * ESTIMATED_BLOCKS_PER_LESSON * RUBLES_PER_BLOCK
+    return StructureResult(plan=plan, cost=f"{cost} рублей").model_dump(mode="json")
 
 
 @tool(
@@ -90,23 +69,7 @@ async def generate_module_structure(schema: MaterialsInput) -> dict[str, dict[st
     Создает структуру урока с примерной стоимостью в рублях.
     """,
 )
-async def generate_lesson_structure(schema: MaterialsInput) -> dict[str, dict[str, Any] | str]:
-    agent = LLMTextService(
-        client=course_client,
-        system_prompt=LESSON_STRUCTURE_PROMPT,
-        output_strategy=ToolOutputStrategy(LessonStructure),
-    )
-    response: LLMTextResponse[LessonStructure] = await agent.invoke(
-        messages=[
-            {
-                "role": "user",
-                "content": schema.materials,
-            },
-        ],
-    )
-    if response.output is None:
-        raise ValueError
-    return {
-        "plan": response.output.model_dump(mode="json"),
-        "cost": f"{len(response.output.content_plan) * 4} рублей",
-    }
+async def generate_lesson_structure(schema: MaterialsInput) -> dict[str, Any]:
+    plan = await _generate_plan(schema.materials, LESSON_STRUCTURE_PROMPT, LessonStructure)
+    cost = len(plan.content_plan) * RUBLES_PER_BLOCK
+    return StructureResult(plan=plan, cost=f"{cost} рублей").model_dump(mode="json")

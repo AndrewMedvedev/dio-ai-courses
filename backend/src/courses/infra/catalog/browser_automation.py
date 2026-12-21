@@ -228,18 +228,19 @@ def _extract_markdown_text(soup: BeautifulSoup) -> str:
             "link",
             "nav",
             "footer",
-            "header",
+            "form",
+            "dialog",
+            "button",
         }
     ):
         element.decompose()
     body = soup.find("body")
     if body is None:
         return ""
-    # Основные семантические элементы в порядке важности
-    elements = body.find_all({"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "td", "th"})
-    return "\n".join(
-        [html_to_markdown.convert(str(element)).content or "" for element in elements]
-    )
+    content = body.select_one("main, [role=main]") or body
+    for element in content.select('[role="navigation"], [role="banner"], [hidden]'):
+        element.decompose()
+    return html_to_markdown.convert(str(content)).content or ""
 
 
 async def get_page_text(url: str) -> str:

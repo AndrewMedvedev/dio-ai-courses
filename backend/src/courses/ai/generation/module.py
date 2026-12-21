@@ -49,6 +49,7 @@ class ModuleAgentState(TypedDict):
     rank: str
     module_description: str  # Описание модуля из структуры курса
     module_structure: NotRequired[ModuleStructure]  # Структура/сценарий модуля
+    incomplete: NotRequired[bool]
     module: NotRequired[Module]  # Сгенерированный модуль
 
 
@@ -138,7 +139,7 @@ class ModuleAgent:
         module_id: UUID,
         audience_description: str,
         learning_objectives: list[str],
-    ) -> Lesson:
+    ) -> tuple[Lesson, bool]:
         lesson_thread_id = (
             f"course:{generation_context.course_version_id}:module:{module_id}:lesson:{rank}"
         )
@@ -162,12 +163,12 @@ class ModuleAgent:
                 ),
             )
 
-            return result["lesson"]
+            return result["lesson"], result.get("incomplete", False)
 
     async def generate_lessons(
         self,
         state: ModuleAgentState,
-    ) -> dict[str, Module]:
+    ) -> dict[str, Module | bool]:
         """Генерация уроков по структуре модуля"""
 
         module_structure, module = state["module_structure"], state["module"]  # type: ignore
@@ -192,18 +193,17 @@ class ModuleAgent:
                 )
             ]
 
-        lessons = sorted(
-            (task.result() for task in tasks),
-            key=lambda lesson: lesson.rank,
-        )
-        module.extend_lessons(lessons)
-
+        results = [task.result() for task in tasks]
+        module.extend_lessons([lesson for lesson, _ in results])
+        incomplete = any(partial for _, partial in results)
         logger.info(
-            "Successfully generated %s lessons, spent time %s seconds",
+            "Generated %s/%s lessons in %.2fs, incomplete=%s",
+            len(results),
             total_lessons,
-            round(time.monotonic() - start_time, 2),
+            time.monotonic() - start_time,
+            incomplete,
         )
-        return {"module": module}
+        return {"module": module, "incomplete": incomplete}
 
 
 def build_module_graph(
