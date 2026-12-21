@@ -172,5 +172,3 @@ terraform.rc
 
 hf_cache
 backend/.playwright-mcp/
-backend/its_pdf/
-backend/dataset_e846e6e8-f3c4-414d-86fc-e61128ca3a60.csv
