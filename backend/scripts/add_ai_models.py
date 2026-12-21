@@ -32,50 +32,24 @@ models = [
 
 # ========== ЛОГИКА ДОБАВЛЕНИЯ ==========
 async def add_models_to_db(session, models_data):
-    """
-    Добавляет или обновляет модели в БД.
-    Если модель с таким name уже существует – обновляет description и context.
-    Иначе создаёт новую запись.
-    """
+    """Добавляет только отсутствующие модели, сохраняя пользовательские настройки."""
     repo = SqlAIModelRepository(session)
+    existing = set(await session.scalars(select(AIModelOrm.name)))
 
     for data in models_data:
-        # Проверяем существование по уникальному полю name
-        stmt = select(AIModelOrm).where(AIModelOrm.name == data["name"])
-        result = await session.execute(stmt)
-        existing: AIModel = result.scalar_one_or_none()
-
-        if existing:
-            # Обновляем существующую запись (updated_at обновится автоматически)
-            existing.edit(
-                complexity=data["complexity"],
-                description=data["description"],
-                context=data["context"],
-            )
-            await repo.update(existing)
-        else:
-            # Создаём новую доменную сущность (id генерируется автоматически)
-            new_entity = AIModel(
-                name=data["name"],
-                description=data["description"],
-                complexity=data["complexity"],
-                context=data["context"],
-            )
-            await repo.create(new_entity)
-
-    # Фиксируем все изменения
+        if data["name"] in existing:
+            continue
+        await repo.create(AIModel(**data))
+        existing.add(data["name"])
     await session.commit()
 
 
 # ========== ТОЧКА ВХОДА ==========
-async def main():
-    # ЗАМЕНИТЕ СТРОКУ ПОДКЛЮЧЕНИЯ НА ВАШУ
-
-    """Запускает сценарий модуля и связывает подготовку данных с основным действием."""
+async def main() -> None:
     async with session_factory() as session:
         await add_models_to_db(session, models)
 
-    print("✅ Все модели успешно добавлены/обновлены.")
+    print("Импорт AI-моделей завершён.")
 
 
 if __name__ == "__main__":

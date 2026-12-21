@@ -1,8 +1,9 @@
 import logging
-from importlib import import_module
 import pkgutil
+from importlib import import_module
 
 from ddf.domain.vo import Email
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import session_factory
@@ -49,6 +50,38 @@ def _load_system_permission_modules() -> None:
                 continue
 
             import_module(module_info.name)
+
+async def import_initial_data() -> None:
+    """Импортирует стартовые модели, курсы и документы."""
+    from scripts.add_ai_models import main as import_ai_models
+    from scripts.add_courses import main as import_courses
+    from scripts.add_documents import main as import_documents
+
+    async with session_factory() as session:
+        admin = await SqlUserRepository(session).get_by_email(
+            Email(super_admin_config.email)
+        )
+        organization = await SqlOrganizationRepository(session).get_by_email(
+            super_admin_config.email
+        )
+
+        if admin is None:
+            raise RuntimeError("Системный администратор не найден")
+        if organization is None:
+            raise RuntimeError("Системная организация не найдена")
+
+        # Импортёры коммитят в своих сессиях, поэтому держим блокировку в отдельной транзакции.
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext('dio:import-initial-data'))")
+        )
+        await import_ai_models()
+        await import_courses(admin.id, organization.id)
+
+        if await import_documents(admin.id):
+            raise RuntimeError("Ошибка импорта документов")
+
+    logger.info("Initial data imported successfully")
+
 
 
 

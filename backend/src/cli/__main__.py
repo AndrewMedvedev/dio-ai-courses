@@ -3,13 +3,17 @@ import asyncio
 import logging
 import sys
 
-from .commands import create_default_organization, create_first_admin, create_permissions
+from .commands import create_default_organization, create_first_admin, create_permissions, import_initial_data
 
 
 def main() -> None:
     """Запускает сценарий модуля и связывает подготовку данных с основным действием."""
     parser = argparse.ArgumentParser(description="CLI утилиты для diocon-tickets")
     subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser(
+        "import-initial-data",
+        help="Импортировать стартовые курсы и документы",
+    )
 
     # Команда `create-first-admin`
     subparsers.add_parser("create-first-admin", help="Создать первого администратора")
@@ -32,6 +36,8 @@ def main() -> None:
 
     elif args.command == "create-default-organization":
         asyncio.run(create_default_organization())
+    elif args.command == "import-initial-data":
+        asyncio.run(import_initial_data())
 
     else:
         parser.print_help()

@@ -2,8 +2,9 @@ from typing import Any
 
 import asyncio
 import json
+import os
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -43,6 +44,7 @@ def load_course_from_dict(
     )
     visibility = CourseVisibility.PUBLIC
     course = Course(
+        id=uuid5(organization_id, f"initial-course:{course_data['id']}"),
         creator_id=creator_id,
         organization_id=organization_id,
         visibility=visibility,
@@ -95,9 +97,13 @@ def load_course_from_dict(
     return course, version
 
 
-async def save_course_to_db(session: AsyncSession, course: Course, version: CourseVersion) -> None:
-    """Сохраняет курс, его версию, модули и уроки в одной транзакции."""
-    await SqlCourseRepository(session).create(course)
+async def save_course_to_db(session: AsyncSession, course: Course, version: CourseVersion) -> bool:
+    """Сохраняет новый курс целиком, возвращает False для уже загруженного."""
+    repo = SqlCourseRepository(session)
+    if await repo.exists(course.id):
+        return False
+
+    await repo.create(course)
     await SqlCourseVersionRepository(session).create(version)
 
     module_repo = SqlModuleRepository(session)
@@ -109,6 +115,7 @@ async def save_course_to_db(session: AsyncSession, course: Course, version: Cour
             await lesson_repo.create(lesson)
 
     await session.commit()
+    return True
 
 
 async def load_course_from_json_file(
@@ -125,14 +132,9 @@ async def load_course_from_json_file(
     return course
 
 
-async def main() -> None:
+async def main(creator_id: UUID, organization_id: UUID) -> None:
     """Импортирует каждый JSON-файл из courses/ как отдельный курс."""
-    organization_id = UUID("01a28f24-c6e4-7176-8e4d-a97eef5d9758")
-    creator_id = UUID("01a28f24-baf3-7620-9ae4-00da9c950f65")
-
     course_files = sorted(COURSES_DIR.glob("*.json"))
-    if not course_files:
-        raise FileNotFoundError(f"В папке {COURSES_DIR} не найдено JSON-файлов")
 
     imported_count = 0
     skipped_count = 0
@@ -141,15 +143,17 @@ async def main() -> None:
             json_data = json.load(file)
 
         course_data = json_data.get("course") if isinstance(json_data, dict) else None
-        if not isinstance(course_data, dict):
-            print(f"⏭️ Пропуск {course_file.name}: файл не содержит объект course")
+        if not isinstance(course_data, dict) or not course_data.get("id"):
+            print(f"⏭️ Пропуск {course_file.name}: отсутствует course.id")
             skipped_count += 1
             continue
 
         course, version = load_course_from_dict(json_data, creator_id, organization_id)
         async with session_factory() as session:
             try:
-                await save_course_to_db(session, course, version)
+                if not await save_course_to_db(session, course, version):
+                    skipped_count += 1
+                    continue
             except Exception:
                 await session.rollback()
                 raise
@@ -161,4 +165,6 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(
+        main(UUID(os.environ["IMPORT_USER_ID"]), UUID(os.environ["IMPORT_ORGANIZATION_ID"]))
+    )

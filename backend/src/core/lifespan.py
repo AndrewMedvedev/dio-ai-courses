@@ -22,6 +22,7 @@ _BOOTSTRAP_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("src.cli", "create-permissions"),
     ("src.cli", "create-first-admin"),
     ("src.cli", "create-default-organization"),
+    ("src.cli", "import-initial-data"),
 )
 
 

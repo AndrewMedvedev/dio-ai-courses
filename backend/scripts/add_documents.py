@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from pathlib import Path
 from uuid import UUID
 
@@ -40,16 +41,17 @@ async def import_document(path: Path, user_id: UUID) -> None:
 async def main(user_id: UUID) -> int:
     files = sorted(
         path
-        for path in DOCUMENTS_DIR.iterdir()
+        for path in DOCUMENTS_DIR.glob("*")
         if path.is_file() and path.suffix.lower() in ALLOWED_EXTENSIONS
     )
     if not files:
-        raise SystemExit(f"Нет поддерживаемых файлов в {DOCUMENTS_DIR}")
+        logger.info("Нет поддерживаемых файлов в %s", DOCUMENTS_DIR)
+        return 0
 
     import_all_models(INSTALLED_MODULES)
     async with session_factory() as session:
         if not await SqlUserRepository(session).exists(user_id):
-            raise SystemExit(f"Пользователь {user_id} не найден")
+            raise RuntimeError(f"Пользователь {user_id} не найден")
         existing = {doc.title for doc in await SqlDocumentRepository(session).get_tocs(user_id)}
 
     uploaded = skipped = failed = 0
@@ -70,4 +72,4 @@ async def main(user_id: UUID) -> int:
 
 
 if __name__ == "__main__":
-    asyncio.run(main(UUID("")))
+    asyncio.run(main(UUID(os.environ["IMPORT_USER_ID"])))
