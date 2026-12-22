@@ -13,7 +13,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-      start_period: 120s
+      start_period: 300s
+
     depends_on:
       rabbitmq:
         condition: service_healthy
