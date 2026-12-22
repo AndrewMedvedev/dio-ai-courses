@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from uuid import UUID, uuid5
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import session_factory
@@ -13,12 +14,12 @@ from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO,
 from src.courses.domain.catalog.entities import Course, CourseVersion, Lesson, Module
 from src.courses.domain.catalog.enums import (
     CourseEnrollmentMode,
-    CourseStatus,
     CourseVersionStatus,
     CourseVisibility,
     DifficultyLevel,
 )
 from src.courses.domain.catalog.ranking import generate_ranks
+from src.courses.infra.catalog.database.models import CourseOrm, CourseVersionOrm
 from src.courses.infra.catalog.database.repos.course import SqlCourseRepository
 from src.courses.infra.catalog.database.repos.lesson import SqlLessonRepository
 from src.courses.infra.catalog.database.repos.module import SqlModuleRepository
@@ -35,13 +36,9 @@ def load_course_from_dict(
 ) -> tuple[Course, CourseVersion]:
     """Создаёт курс, его первую версию и вложенные модули с уроками."""
     course_data = json_data.get("course", {})
+    version_data = json_data.get("course_version", course_data)
 
-    legacy_status = CourseStatus(course_data.get("status", "in_generation"))
-    version_status = (
-        CourseVersionStatus.DRAFT
-        if legacy_status == CourseStatus.INVITE_ONLY
-        else CourseVersionStatus(legacy_status.value)
-    )
+    version_status = CourseVersionStatus.DRAFT
     visibility = CourseVisibility.PUBLIC
     course = Course(
         id=uuid5(organization_id, f"initial-course:{course_data['id']}"),
@@ -55,19 +52,23 @@ def load_course_from_dict(
     version = CourseVersion(
         course_id=course.id,
         version=1,
-        title=course_data.get("title", ""),
-        description=course_data.get("description", ""),
-        difficulty=DifficultyLevel(course_data.get("difficulty", "beginner")),
-        tags=course_data.get("tags", []),
+        title=version_data.get("title", ""),
+        description=version_data.get("description", ""),
+        difficulty=DifficultyLevel(version_data.get("difficulty", "beginner")),
+        tags=version_data.get("tags", []),
         status=version_status,
-        image_id=course_data.get("image_url"),
-        learning_objectives=course_data.get("learning_objectives", []),
-        course_settings=CourseSettingsDTO().model_dump(mode="json"),
-        assignment_settings=AssignmentSettingsDTO().model_dump(mode="json"),
+        image_id=version_data.get("image_id", version_data.get("image_url")),
+        learning_objectives=version_data.get("learning_objectives", []),
+        course_settings=version_data.get(
+            "course_settings", CourseSettingsDTO().model_dump(mode="json")
+        ),
+        assignment_settings=version_data.get(
+            "assignment_settings", AssignmentSettingsDTO().model_dump(mode="json")
+        ),
         modules=[],
     )
 
-    modules_data = course_data.get("modules", [])
+    modules_data = course_data.get("modules", json_data.get("modules", []))
     modules_ranks = generate_ranks(len(modules_data))
     for module_index, module_data in enumerate(modules_data):
         module = Module(
@@ -101,6 +102,15 @@ async def save_course_to_db(session: AsyncSession, course: Course, version: Cour
     """Сохраняет новый курс целиком, возвращает False для уже загруженного."""
     repo = SqlCourseRepository(session)
     if await repo.exists(course.id):
+        await session.execute(
+            update(CourseVersionOrm)
+            .where(CourseVersionOrm.course_id == course.id)
+            .values(status=CourseVersionStatus.DRAFT.value)
+        )
+        await session.execute(
+            update(CourseOrm).where(CourseOrm.id == course.id).values(published_version_id=None)
+        )
+        await session.commit()
         return False
 
     await repo.create(course)
