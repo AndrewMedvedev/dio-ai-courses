@@ -89,6 +89,9 @@ import { useGenerationJobsWatcher } from '@/features/track-generation';
 const CoursesPage = lazy(() =>
   import('@/pages/catalog').then((module) => ({ default: module.CoursesPage })),
 );
+const DocumentsPage = lazy(() =>
+  import('@/pages/documents').then((m) => ({ default: m.DocumentsPage })),
+);
 const MyCoursesPage = lazy(() =>
   import('@/pages/my-courses').then((module) => ({
     default: module.MyCoursesPage,
@@ -2187,6 +2190,7 @@ function AppContent() {
                     />
                   }
                 />
+                <Route path="/documents" element={<DocumentsPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />

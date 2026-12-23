@@ -1,3 +1,4 @@
+import { COURSE_SETTINGS_FIELDS } from '../model/course-settings';
 import { toText } from '@/shared/lib/text';
 import {
   asRecords,
@@ -53,11 +54,16 @@ export function readBasicVersion(id: string, options: RequestInit = {}) {
     options,
   );
 }
-export function createCourseDraft(courseId: string, sourceVersionId: string) {
+export function createCourseDraft(
+  courseId: string,
+  sourceVersionId: string,
+  copyAssessments = true,
+  changelog = '',
+) {
   return jsonRequest(
     '/versions/courses/' + encodeURIComponent(courseId),
     'POST',
-    { sourceVersionId, copyAssessments: true },
+    { sourceVersionId, copyAssessments, ...(changelog ? { changelog } : {}) },
   );
 }
 export async function saveSettings(
@@ -86,4 +92,65 @@ export async function saveSettings(
       'PATCH',
       { visibility, enrollmentMode: data.enrollmentMode },
     );
+}
+
+export async function listCourseVersions(id: string, signal: AbortSignal) {
+  const rows: CourseVersionResponse[] = [];
+  for (let page = 1; ; page++) {
+    const data = await requestJson<{
+      items: CourseVersionResponse[];
+      meta?: { pages?: number; has_next?: boolean; hasNext?: boolean };
+    }>(
+      '/versions/courses/' +
+        encodeURIComponent(id) +
+        '?page=' +
+        page +
+        '&size=50',
+      { signal, cache: 'no-store' },
+    );
+    if (!data.items.length || rows.some((item) => item.id === data.items[0].id))
+      break;
+    rows.push(...data.items);
+    if (!(
+      data.meta?.has_next ??
+      data.meta?.hasNext ??
+      page < (data.meta?.pages ?? page)
+    ))
+      break;
+  }
+  return rows;
+}
+
+export interface ProgramSnapshot {
+  fields: [string, string][];
+  modules: string[];
+}
+export async function getProgramSnapshot(
+  id: string,
+  signal: AbortSignal,
+): Promise<ProgramSnapshot> {
+  const v = await readBasicVersion(id, { signal, cache: 'no-store' });
+  const settings = {
+    ...((v.courseSettings ?? {}) as RawApiRecord),
+    ...((v.assignmentSettings ?? {}) as RawApiRecord),
+  };
+  const fields: [string, string][] = [
+    ['Название', toText(v.title)],
+    ['Описание', toText(v.description) || '—'],
+    ['Темы', Array.isArray(v.tags) ? v.tags.join(', ') || '—' : '—'],
+  ];
+  for (const [key, [label, values]] of Object.entries(COURSE_SETTINGS_FIELDS)) {
+    const value = settings[key];
+    if (key === 'visibility') continue;
+    fields.push([
+      label,
+      value == null
+        ? '—'
+        : ((values as Record<string, string>)[String(value)] ?? String(value)),
+    ]);
+  }
+  return {
+    fields,
+    modules: asRecords(v.modules).map((m) => toText(m.title) || 'Без названия'),
+  };
 }

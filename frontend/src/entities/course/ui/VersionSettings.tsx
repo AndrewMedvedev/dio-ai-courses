@@ -23,11 +23,13 @@ import { CourseSettingsFields, settingsGrid } from './CourseSettingsFields';
 export function VersionSettings({
   courseId,
   onSettingsSaved,
+  initiallyOpen = false,
 }: {
+  initiallyOpen?: boolean;
   courseId: string;
   onSettingsSaved?: (changes: Record<string, unknown>) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initiallyOpen);
   const [loaded, setLoaded] = useState<{
     id: string;
     editable: boolean;
@@ -149,6 +151,7 @@ export function VersionSettings({
   );
   return (
     <details
+      open={open}
       className="tw:min-w-0 tw:rounded-[20px] tw:bg-(--panel-bg) tw:p-[clamp(16px,2vw,26px)] tw:text-(--heading)"
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >

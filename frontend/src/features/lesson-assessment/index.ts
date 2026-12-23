@@ -1,4 +1,5 @@
 export {
+  listCourseAttempts,
   checkLessonPractice,
   checkLessonTest,
   createAssignment,

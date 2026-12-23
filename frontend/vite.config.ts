@@ -40,6 +40,14 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true,
+        configure(proxy) {
+          // Don't keep an upstream SSE subscription after the tab disconnects.
+          proxy.on('proxyReq', (upstream, req, res) => {
+            if (!req.url?.startsWith('/api/v1/notifications/stream')) return;
+            if (res.destroyed) upstream.destroy();
+            else res.once('close', () => upstream.destroy());
+          });
+        },
       },
     },
   },
