@@ -1,4 +1,4 @@
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import rehypeKatex from 'rehype-katex';
@@ -108,17 +108,29 @@ function formulaMarkdown(source: string) {
   return normalized;
 }
 
+export function MathMarkdown({
+  remarkPlugins,
+  rehypePlugins,
+  ...props
+}: Options) {
+  return (
+    <ReactMarkdown
+      {...props}
+      remarkPlugins={[...(remarkPlugins ?? []), remarkMath]}
+      rehypePlugins={[
+        ...(rehypePlugins ?? []),
+        [rehypeKatex, { trust: false, maxSize: 24, strict: 'ignore' }],
+      ]}
+    />
+  );
+}
+
 export default function LessonFormula({ source }: { source: string }) {
   return (
     <div className="lesson-formula tw:mt-[14px] tw:min-w-0 tw:rounded-[14px] tw:bg-(--surface) tw:px-[16px] tw:py-[10px] tw:text-(--text) tw:max-w-full tw:overflow-hidden tw:[&_.katex-display]:m-[12px_0] tw:[&_.katex-display]:overflow-x-auto tw:[&_.katex-display>.katex]:w-max tw:[&_.katex-display>.katex]:min-w-full tw:[&_.katex]:text-[1.12em] tw:[&_.katex_.cyrillic_fallback]:[font-family:Inter,sans-serif] tw:[&_.katex-display]:overflow-y-hidden tw:[&_.katex-display]:py-[4px] tw:[&_:is(p,li)]:wrap-anywhere">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkMath]}
-        rehypePlugins={[
-          [rehypeKatex, { trust: false, maxSize: 24, strict: 'ignore' }],
-        ]}
-      >
+      <MathMarkdown remarkPlugins={[remarkGfm]}>
         {formulaMarkdown(source)}
-      </ReactMarkdown>
+      </MathMarkdown>
     </div>
   );
 }

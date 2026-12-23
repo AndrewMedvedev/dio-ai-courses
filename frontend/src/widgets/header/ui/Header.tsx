@@ -34,6 +34,7 @@ function NavigationIcon({ name }: { name: string }) {
   const paths: Record<string, string> = {
     profile: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM5 22v-3a7 7 0 0 1 14 0v3',
     courses: 'M12 5C8 2 3 3 3 3v16s5-1 9 2c4-3 9-2 9-2V3s-5-1-9 2Zm0 0v16',
+    documents: 'M5 3h9l5 5v13H5z M14 3v6h5 M9 13h6 M9 17h6',
     saved: 'M5 3h14v18H5Zm4 0v8l3-2 3 2V3M8 17h8',
     grid: 'M3 3h7v7H3Zm11 0h7v7h-7ZM3 14h7v7H3Zm11 0h7v7h-7Z',
     plus: 'M12 3v18M3 12h18',
@@ -206,6 +207,17 @@ export function Header({
             >
               <NavigationIcon name="saved" />
               <span className={labelClass}>Отзывы о платформе</span>
+            </NavLink>
+          )}
+          {accessToken && (
+            <NavLink
+              to="/documents"
+              className={navClass}
+              aria-label="Мои документы"
+              data-tip="Личная библиотека документов"
+            >
+              <NavigationIcon name="documents" />
+              <span className={labelClass}>Мои документы</span>
             </NavLink>
           )}
           {accessToken && (
