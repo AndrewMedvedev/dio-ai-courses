@@ -24,7 +24,9 @@ import { ContentBlockSources } from './ContentBlockSources';
 import { hasSources } from './content-block-sources';
 
 const MathMarkdown = lazy(() =>
-  import('./LessonFormula').then(({ MathMarkdown }) => ({ default: MathMarkdown })),
+  import('./LessonFormula').then(({ MathMarkdown }) => ({
+    default: MathMarkdown,
+  })),
 );
 
 const LessonFormula = lazy(() => import('./LessonFormula'));

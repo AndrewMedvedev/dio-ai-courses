@@ -140,13 +140,12 @@ export async function getProgramSnapshot(
     ['Темы', Array.isArray(v.tags) ? v.tags.join(', ') || '—' : '—'],
   ];
   for (const [key, [label, values]] of Object.entries(COURSE_SETTINGS_FIELDS)) {
-    const value = settings[key];
     if (key === 'visibility') continue;
+    const value = toText(settings[key]);
+    const labels: Record<string, string> = values;
     fields.push([
       label,
-      value == null
-        ? '—'
-        : ((values as Record<string, string>)[String(value)] ?? String(value)),
+      Object.hasOwn(labels, value) ? labels[value] : value || '—',
     ]);
   }
   return {
