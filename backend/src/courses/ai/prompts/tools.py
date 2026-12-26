@@ -1,5 +1,3 @@
-from typing import Annotated
-
 from pydantic import BaseModel, Field
 
 SEND_COURSE_FOR_GENERATION_DESCRIPTION = (
@@ -31,29 +29,32 @@ LIST_DOCUMENTS_DESCRIPTION = (
     "Каталог документов пользователя с ID, названиями и объёмом в токенах."
 )
 
-GET_OUTLINE_DESCRIPTION = "Оглавление без текста. + означает подразделы, * — собственный текст."
+GET_OUTLINE_DESCRIPTION = (
+    "Оглавление без текста. + означает подразделы, * — собственный текст. "
+    "Передай section_id в search_documents, чтобы найти текст внутри раздела."
+)
 
-READ_BLOCKS_DESCRIPTION = "Полный текст выбранных блоков без обхода разделов и документов."
+READ_BLOCKS_DESCRIPTION = (
+    "Прочитай полные тексты блоков по source_ref из search_documents. "
+    "Объедини ссылки в один вызов. Идентификаторы документов и разделов не подходят."
+)
 
 SEARCH_DOCUMENTS_DESCRIPTION = (
-    "Поиск сразу по нескольким темам. Возвращает исходные фрагменты с source_ref и страницей."
+    "Ищи несколько независимых тем за вызов. При смене queries, scope или node_ids "
+    "используй cursor=start. Номера тем относятся к queries этого вызова, "
+    "а не к вопросам урока. Для чтения полного блока скопируй source_ref."
 )
 
 
 class CourseGenerationInput(BaseModel):
     prompt: str = Field(
-        pattern=r"\S",
         description="Согласованное задание на создание курса со всеми требованиями преподавателя.",
     )
 
 
 class GenerationInput(BaseModel):
-    audience_description: str = Field(
-        pattern=r"\S", description="Целевая аудитория и исходный уровень знаний."
-    )
-    learning_objectives: list[Annotated[str, Field(pattern=r"\S")]] = Field(
+    audience_description: str = Field(description="Целевая аудитория и исходный уровень знаний.")
+    learning_objectives: list[str] = Field(
         min_length=1, description="Измеримые результаты обучения."
     )
-    description: str = Field(
-        pattern=r"\S", description="Согласованное содержание создаваемого модуля или урока."
-    )
+    description: str = Field(description="Согласованное содержание создаваемого модуля или урока.")

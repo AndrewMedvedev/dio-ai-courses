@@ -1,13 +1,12 @@
+from typing import Any
+
+import json
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import replace
 
 from src.llm_service import (
     BaseAgentMiddleware,
-    LLMServiceProtocol,
-    LLMTextService,
     LLMTextServiceProtocol,
-    Messages,
     StructuredTool,
 )
 from src.llm_service.schemas import ToolCallParsed
@@ -16,42 +15,52 @@ logger = logging.getLogger(__name__)
 
 
 class ToolCallLimitMiddleware(BaseAgentMiddleware):
-    def __init__(self, tool_limits: dict[str, int], *, show_remaining: bool = False) -> None:
+    def __init__(self, tool_limits: dict[str, int]) -> None:
         self.tool_limits = dict(tool_limits)
-        self.show_remaining = show_remaining
-        self.descriptions: dict[str, str] = {}
+        self.had_error_or_limit = False
 
-    async def before_model(self, service: LLMServiceProtocol, messages: Messages) -> Messages:
-        if isinstance(service, LLMTextService) and service.tools:
-            service.tools = {
-                name: tool
-                for name, tool in service.tools.items()
-                if self.tool_limits.get(name, 1) > 0
-            }
-            if self.show_remaining:
-                for name, remaining in self.tool_limits.items():
-                    if name not in service.tools:
-                        continue
-                    tool = service.tools[name]
-                    text = self.descriptions.setdefault(name, tool.args_schema["description"])
-                    schema = {**tool.args_schema, "description": f"{text} Осталось: {remaining}."}
-                    service.tools[name] = replace(tool, args_schema=schema)
-        return messages
+    @staticmethod
+    def _is_tool_error(result: dict[str, Any]) -> bool:
+        output = result.get("output")
+        if not isinstance(output, str):
+            return False
+        try:
+            parsed = json.loads(output)
+        except json.JSONDecodeError, TypeError:
+            return False
+        return isinstance(parsed, dict) and "error" in parsed
 
     async def wrap_tool_call(
         self,
-        service: LLMTextServiceProtocol,
+        service: LLMTextServiceProtocol,  # noqa: ARG002
         tool: ToolCallParsed,
         handler: Callable[[ToolCallParsed], Awaitable[dict]],
     ) -> dict:
         if tool.name not in self.tool_limits:
-            return await super().wrap_tool_call(service, tool, handler)
+            return await handler(tool)
+
         if self.tool_limits[tool.name] <= 0:
-            logger.info("The tool %s call has reached the limit", tool.name)
+            self.had_error_or_limit = True
+
+            logger.info("Tool call limit reached: %s", tool.name)
+
             return StructuredTool.to_tool_result(
                 call_id=tool.call_id,
-                result={"error": f"Лимит {tool.name} исчерпан. Не повторяй вызов."},
+                result={
+                    "error": "tool_limit_exceeded",
+                    "tool": tool.name,
+                    "message": (
+                        "Лимит вызовов исчерпан. Не вызывай этот инструмент повторно. "
+                        "Используй уже полученные данные или другие доступные инструменты."
+                    ),
+                },
             )
-        # Параллельные вызовы должны видеть занятую попытку до первого await.
+
         self.tool_limits[tool.name] -= 1
-        return await handler(tool)
+
+        result = await handler(tool)
+
+        if self._is_tool_error(result):
+            self.had_error_or_limit = True
+
+        return result

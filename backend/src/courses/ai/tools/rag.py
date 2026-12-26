@@ -7,7 +7,7 @@ from src.courses.ai.research.session import Evidence, ResearchSession
 from src.courses.ai.schemas.contexts import CourseContext
 from src.courses.application.knowledge.indexing import index_web_research
 from src.courses.infra.knowledge.vector import get_vector_repo
-from src.llm_service import Runtime, tool
+from src.llm_service import StateRuntime, tool
 
 logger = logging.getLogger(__name__)
 _MAX_QUOTES = 5
@@ -35,11 +35,11 @@ async def save_web_facts(context: CourseContext, facts: Iterable[ResearchFact]) 
 
 @tool(name="knowledge_search", description="Поиск проверенных веб-цитат версии курса")
 async def knowledge_search(
-    runtime: Runtime[CourseContext, ResearchSession],
+    runtime: StateRuntime[CourseContext, ResearchSession],
     schema: KnowledgeSearchInput,
-) -> str:
+) -> str | dict[str, str]:
     state = runtime.state
-    if state is not None and state.questions and not state.documents_searched:
+    if state is not None and not state.documents_searched:
         return "Сначала проверь документы преподавателя."
     filters = {
         "course_version_id": str(runtime.context.course_version_id),
@@ -50,9 +50,16 @@ async def knowledge_search(
         hits = await get_vector_repo().search(
             query=schema.search_query, metadata_filters=filters, limit=15
         )
-    except Exception:
-        logger.exception("Knowledge search failed for query %r", schema.search_query)
-        return "Ошибка поиска. Не считай её отсутствием сведений."
+    except Exception as exc:
+        logger.exception("Knowledge search failed")
+        return {
+            "error": "knowledge_search_failed",
+            "type": type(exc).__name__,
+            "message": (
+                "Не удалось выполнить поиск по сохранённым материалам. "
+                "Это не означает, что сведений нет."
+            ),
+        }
 
     seen = set()
     if state is not None:

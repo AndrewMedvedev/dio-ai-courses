@@ -74,8 +74,11 @@ class LLMImageResponse(BaseModel):
     output_format: str = "png"
 
 
-class Runtime[B: BaseModel, T](BaseModel):
+class Runtime[B: BaseModel](BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
     context: B
-    state: T | None = None
     messages: list[dict[str, Any]] | str = Field(default_factory=list)
+
+
+class StateRuntime[B: BaseModel, T](Runtime[B]):
+    state: T

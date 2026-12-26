@@ -3,9 +3,7 @@
 import logging
 
 from src.courses.ai.prompts.generation.content_blocks import (
-    BLOCK_REVIEW_PROMPT,
     THEORIST_CONFIG,
-    BlockReview,
 )
 from src.courses.ai.schemas.contexts import Context
 from src.courses.application.catalog.dtos import (
@@ -37,7 +35,7 @@ async def generate_image(
 ) -> ImageBlock:
     agent = LLMImageService(
         client=course_client,
-        runtime=runtime or Runtime(context=context, state=course_client),
+        runtime=runtime or Runtime(context=context),
         middlewares=[
             *(middlewares or []),
         ],
@@ -56,7 +54,7 @@ async def generate_text(
     content_config = THEORIST_CONFIG[content_type]
     agent = LLMTextService(
         client=course_client,
-        runtime=runtime or Runtime(context=context, state=course_client),
+        runtime=runtime or Runtime(context=context),
         system_prompt=content_config["system_prompt"],
         middlewares=[
             *(middlewares or []),
@@ -98,17 +96,3 @@ async def call_theory_agent(
         context=context,
         prompt=prompt,
     )
-
-
-async def review_block(block: AnyContentBlock, evidence: str) -> str | None:
-    reviewer = LLMTextService(
-        client=course_client,
-        system_prompt=BLOCK_REVIEW_PROMPT,
-        output_strategy=ToolOutputStrategy(BlockReview),
-    )
-    result: LLMTextResponse[BlockReview] = await reviewer.invoke(
-        messages=[{"role": "user", "content": f"{evidence}\nБлок: {block.model_dump_json()}"}]
-    )
-    if result.output is None:
-        raise ValueError("Нет результата проверки блока")
-    return result.output.issue

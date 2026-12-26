@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.courses.ai.external_agents.state import State
 from src.courses.ai.middlewares import (
     ChatCheckpointerMiddleware,
-    MemoryMiddleware,
     SummarizationMiddleware,
 )
 from src.courses.ai.prompts.mentor import MENTOR_PROMPT
@@ -21,7 +20,7 @@ from src.courses.application.knowledge.repos.vector import VectorRepository, Vec
 from src.courses.infra.services import course_client
 from src.iam.application.dtos import Identity
 from src.iam.domain.exceptions import PermissionDeniedError
-from src.llm_service import LLMTextService, Runtime
+from src.llm_service import LLMTextService, StateRuntime
 
 logger = logging.getLogger(__name__)
 
@@ -76,11 +75,7 @@ class MentorAgent:
             self._identity.organization_id,
         ):
             raise PermissionDeniedError
-        hits = await self._vector_repo.search(
-            query=str(chat.content),
-            metadata_filters={"course_version_id": str(context.course_version_id)},
-        )
-        found_data = "\n\n".join(dict.fromkeys(_format_search_results(hits)))
+
         messages = [{"role": "user", "content": chat.content}]
 
         agent = LLMTextService(
@@ -88,13 +83,12 @@ class MentorAgent:
             system_prompt=MENTOR_PROMPT,
             middlewares=[
                 ChatCheckpointerMiddleware(repo=self._repo, session=self._session),
-                MemoryMiddleware(context=f"Найденная информация:\n{found_data}"),
                 SummarizationMiddleware(
                     system_prompt=PROMPT_SUMMARIZE_CHAT,
                     number_of_tokens=70_000,
                 ),
             ],
-            runtime=Runtime(context=context, state=State(chat_id=chat.chat_id)),
+            runtime=StateRuntime(context=context, state=State(chat_id=chat.chat_id)),
         )
         result = await agent.invoke(messages=messages)
 

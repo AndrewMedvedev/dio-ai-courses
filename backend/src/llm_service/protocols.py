@@ -15,7 +15,7 @@ from .output import OutputStrategy
 from .schemas import (
     LLMImageResponse,
     LLMTextResponse,
-    Runtime,
+    StateRuntime,
     ToolCallParsed,
 )
 
@@ -23,7 +23,7 @@ from .schemas import (
 class LLMServiceProtocol[RequestT: BaseModel, ResponseT: BaseModel](Protocol):
     response_model: type[ResponseT]
     _client: SrvBaseClient
-    runtime: Runtime | None
+    runtime: StateRuntime | None
     middlewares: Sequence[BaseAgentMiddleware]
     model: str | None
 

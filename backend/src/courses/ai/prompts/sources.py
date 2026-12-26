@@ -20,12 +20,9 @@ class SearchHit(BaseModel):
 
 class WebSearchInput(BaseModel):
     search_query: str = Field(
-        pattern=r"\S",
         description="Поисковый запрос с предметными терминами и периодом, если он важен.",
     )
 
 
 class KnowledgeSearchInput(BaseModel):
-    search_query: str = Field(
-        pattern=r"\S", description="Вопрос или тема для поиска в базе знаний курса."
-    )
+    search_query: str = Field(description="Вопрос или тема для поиска в базе знаний курса.")

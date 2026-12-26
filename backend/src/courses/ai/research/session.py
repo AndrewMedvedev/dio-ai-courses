@@ -12,7 +12,8 @@ from src.courses.ai.prompts.generation.research import (
     ResearchResult,
     ResearchToolResult,
 )
-from src.courses.application.knowledge.document_search import EXCERPT_LENGTH
+
+EVIDENCE_LENGTH = 1200
 
 
 class Evidence(BaseModel):
@@ -42,6 +43,8 @@ class ResearchSession(BaseModel):
     facts: dict[FactId, ResearchFact] = Field(default_factory=dict)
     covered: set[int] = Field(default_factory=set)
     documents_searched: bool = False
+    lesson_task: str | None = None
+    external_task: str | None = None
 
     navigation: dict[str, str] = Field(default_factory=dict)
     seen: set[str] = Field(default_factory=set)
@@ -80,16 +83,17 @@ class ResearchSession(BaseModel):
         return "\n".join(lines)
 
     def mark_document(self, ref: str, title: str, text: str) -> str:
-        # Разделяем длинные блоки по границам предложений, не переписывая оригинал.
         lines = []
         start = 0
-        for boundary in re.finditer(r"(?<=[.!?])\s+|\n+", text):
-            if boundary.start() - start >= EXCERPT_LENGTH:
-                part = text[start : boundary.start()]
+        for boundary in re.finditer(r"\n\s*\n", text):
+            if boundary.start() - start < EVIDENCE_LENGTH:
+                continue
+            part = text[start : boundary.start()].strip()
+            if part:
                 lines.append(self.mark(Evidence(text=part, title=title, ref=ref)))
-                start = boundary.end()
-        if text[start:].strip():
-            lines.append(self.mark(Evidence(text=text[start:], title=title, ref=ref)))
+            start = boundary.end()
+        if part := text[start:].strip():
+            lines.append(self.mark(Evidence(text=part, title=title, ref=ref)))
         return "\n".join(lines)
 
     def mark(self, source: Evidence) -> str:

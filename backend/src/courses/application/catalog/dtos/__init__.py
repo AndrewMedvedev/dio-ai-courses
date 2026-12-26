@@ -15,7 +15,6 @@ from .theory import (
     Question,
     QuizBlock,
     TextBlock,
-    VideoBlock,
 )
 
 __all__ = (
@@ -23,8 +22,8 @@ __all__ = (
     "BasicInfoDTO",
     "ChemicalBlock",
     "CodeBlock",
-    "CourseVersionBasicInfoDTO",
     "CourseResponse",
+    "CourseVersionBasicInfoDTO",
     "CreateCourseDTO",
     "CreateLessonDTO",
     "CreateModuleDTO",
@@ -45,5 +44,4 @@ __all__ = (
     "TextBlock",
     "UpdateLessonDTO",
     "UpdateModuleDTO",
-    "VideoBlock",
 )

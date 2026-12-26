@@ -7,12 +7,12 @@ from asyncio import Semaphore, gather
 from collections.abc import Awaitable, Callable, Sequence
 from functools import wraps
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from src.llm_service.output import OutputStrategy
 from src.shared.infra.services import SrvBaseClient
 
-from .dataclasses import StructuredTool
+from .dataclasses import MAX_JSON_ERROR_LENGTH, StructuredTool
 from .middleware import BaseAgentMiddleware
 from .protocols import LLMServiceProtocol
 from .schemas import (
@@ -85,7 +85,11 @@ class BaseLLMService[RequestT: BaseModel, ResponseT: BaseModel](ABC):
 
     async def _send_request(self, request: RequestT, path: str) -> ResponseT:
         async with self._client._get_token_session() as session:  # noqa: SLF001
-            response = await session.post(url=path, json=request.model_dump(exclude_none=True))
+            response = await session.post(
+                url=path,
+                json=request.model_dump(exclude_none=True),
+            )
+            response.raise_for_status()
 
             return self.response_model.model_validate(await response.json())
 
@@ -213,6 +217,17 @@ class LLMTextService(BaseLLMService[LLMTextRequest, LLMTextResponse]):
     async def _process_tool(self, tool: ToolCallParsed) -> dict:
 
         logger.info("tool call %s", tool.name)
+
+        if tool.arguments_error:
+            return StructuredTool.to_tool_result(
+                call_id=tool.call_id,
+                result={
+                    "error": "invalid_json",
+                    "tool": tool.name,
+                    "message": tool.arguments_error[:MAX_JSON_ERROR_LENGTH],
+                },
+            )
+
         callable_func = (self.tools or {}).get(tool.name)
         if callable_func is None:
             logger.warning(
@@ -222,7 +237,11 @@ class LLMTextService(BaseLLMService[LLMTextRequest, LLMTextResponse]):
             )
             return StructuredTool.to_tool_result(
                 call_id=tool.call_id,
-                result={"error": f"Unknown tool '{tool.name}'. Use only available tools."},
+                result={
+                    "error": "unknown_tool",
+                    "tool": tool.name,
+                    "available_tools": list(self.tools or {}),
+                },
             )
         async with self.semaphore:
             try:
@@ -231,14 +250,27 @@ class LLMTextService(BaseLLMService[LLMTextRequest, LLMTextResponse]):
                 )
                 return callable_func.to_tool_result(call_id=tool.call_id, result=result)
 
-            except Exception:
-                logger.exception("tool call %s failed", tool.name)
-                return callable_func.to_tool_result(
-                    call_id=tool.call_id,
-                    result={
-                        "error": f"Tool '{tool.name}' failed to execute due to an internal error"
-                    },
+            except ValidationError as exc:
+                logger.exception(
+                    "Tool validation failed: name=%s, call_id=%s", tool.name, tool.call_id
                 )
+                error = {
+                    "error": "validation_error",
+                    "tool": tool.name,
+                    "issues": StructuredTool.validation_issues(exc),
+                }
+            except Exception as exc:
+                logger.exception(
+                    "Tool execution failed: name=%s, call_id=%s", tool.name, tool.call_id
+                )
+                error = {
+                    "error": "tool_execution_failed",
+                    "tool": tool.name,
+                    "type": type(exc).__name__,
+                    "message": "Вызов завершился ошибкой. Не считай это пустым результатом.",
+                }
+
+            return StructuredTool.to_tool_result(call_id=tool.call_id, result=error)
 
 
 class LLMImageService(BaseLLMService[LLMImageRequest, LLMImageResponse]):

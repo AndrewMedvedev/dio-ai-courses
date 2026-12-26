@@ -9,6 +9,9 @@ from dataclasses import dataclass
 from openai.types.responses import FunctionToolParam
 from pydantic import BaseModel, ValidationError
 
+MAX_ERROR_LENGTH = 512
+MAX_JSON_ERROR_LENGTH = 150
+
 
 @dataclass
 class ParamGroup:
@@ -43,14 +46,34 @@ class StructuredTool:
         return FunctionToolParam(type="function", strict=True, **self.args_schema)
 
     @staticmethod
+    def format_error(error: dict[str, Any], *, prefix: str = "") -> str:
+        output = json.dumps(error, ensure_ascii=False, separators=(",", ":"))
+        if len(prefix) + len(output) <= MAX_ERROR_LENGTH:
+            return prefix + output
+
+        code = str(error["error"])[:60]
+        summary: dict[str, Any] = {"error": code}
+        issues = error.get("issues")
+        if isinstance(issues, list) and issues:
+            summary["issues"] = issues[:1]
+        elif error.get("message"):
+            summary["message"] = str(error["message"])[:MAX_JSON_ERROR_LENGTH]
+
+        output = json.dumps(summary, ensure_ascii=False, separators=(",", ":"))
+        if len(prefix) + len(output) <= MAX_ERROR_LENGTH:
+            return prefix + output
+        return json.dumps({"error": code}, ensure_ascii=False)
+
+    @staticmethod
     def to_tool_result(call_id: str, result: Any) -> dict:
-        return {
-            "type": "function_call_output",
-            "call_id": call_id,
-            "output": result
-            if isinstance(result, str)
-            else json.dumps(result, ensure_ascii=False),
-        }
+        if isinstance(result, dict) and "error" in result:
+            output = StructuredTool.format_error(result)
+        elif isinstance(result, str):
+            output = result
+        else:
+            output = json.dumps(result, ensure_ascii=False)
+
+        return {"type": "function_call_output", "call_id": call_id, "output": output}
 
     def build_call_kwargs(self, validated: BaseModel, *, runtime: Any = None) -> dict[str, Any]:
         """
@@ -82,19 +105,26 @@ class StructuredTool:
 
         return call_kwargs
 
+    @staticmethod
+    def validation_issues(exc: ValidationError) -> list[dict[str, Any]]:
+        errors = exc.errors(include_input=False, include_url=False, include_context=False)
+        return [
+            {
+                "field": ".".join(map(str, error["loc"]))[:80],
+                "type": error["type"][:40],
+                "message": error["msg"][:120],
+            }
+            for error in errors[:2]
+        ]
+
     async def run_tool(self, raw_args: dict[str, Any], *, runtime: Any = None) -> Any:
         try:
             validated = self.args_model.model_validate(raw_args)
             call_kwargs = self.build_call_kwargs(validated, runtime=runtime)
         except ValidationError as exc:
-            issues = []
-            for error in exc.errors(include_input=False, include_url=False):
-                loc = list(error["loc"])
-                if loc and loc[0] not in self.args_model.model_fields:
-                    loc = []
-                issue = {"field": loc, "type": error["type"]}
-                if error["type"] == "string_pattern_mismatch":
-                    issue["pattern"] = error.get("ctx", {}).get("pattern")
-                issues.append(issue)
-            return {"error": "invalid_arguments", "issues": issues}
+            return {
+                "error": "invalid_arguments",
+                "issues": self.validation_issues(exc),
+            }
+
         return await self.func(**call_kwargs)

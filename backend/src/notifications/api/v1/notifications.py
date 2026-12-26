@@ -11,11 +11,12 @@ from fastapi.encoders import jsonable_encoder
 from sse_starlette.event import ServerSentEvent
 from sse_starlette.sse import EventSourceResponse
 
+from src.core.database import session_factory
 from src.iam.dependencies.identity import CurrentIdentity
 from src.shared.dependencies import sse_manager
 
-from ...application.dtos import NotificationStreamPagination, UnreadCountOut
-from ...dependencies.base import NotificationRepoDep
+from ...application.dtos import UnreadCountOut
+from ...dependencies.base import NotificationRepoDep, get_notification_repo
 from ...dependencies.services import NotificationServiceDep
 from ...domain.entities import Notification
 
@@ -71,8 +72,6 @@ async def mark_as_read(
 async def notification_stream(
     request: Request,
     identity: CurrentIdentity,
-    repository: NotificationRepoDep,
-    pagination: Annotated[NotificationStreamPagination, Query()],
 ):
     # Инициализация подключения
     queue: asyncio.Queue[Notification] = asyncio.Queue(maxsize=10)
@@ -82,11 +81,12 @@ async def notification_stream(
 
         try:
             # 1. Отправка последних непрочитанных уведомлений при подключении
-            unread_notifications = await repository.get_by_user(
-                user_id=identity.id,
-                pagination=pagination,
-                unread_only=True,
-            )
+            async with session_factory() as session:
+                unread_notifications = await get_notification_repo(session).get_by_user(
+                    user_id=identity.id,
+                    pagination=OffsetPagination(page=1, size=50),
+                    unread_only=True,
+                )
             for notification in unread_notifications.items:
                 payload = {
                     "type_": "notification",

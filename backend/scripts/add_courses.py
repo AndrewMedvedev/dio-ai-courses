@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from uuid import UUID, uuid5
+from uuid import UUID
 
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,7 +41,7 @@ def load_course_from_dict(
     version_status = CourseVersionStatus.DRAFT
     visibility = CourseVisibility.PUBLIC
     course = Course(
-        id=uuid5(organization_id, f"initial-course:{course_data['id']}"),
+        id=UUID(course_data["id"]),
         creator_id=creator_id,
         organization_id=organization_id,
         visibility=visibility,
@@ -49,6 +49,7 @@ def load_course_from_dict(
         popularity=course_data.get("popularity", 0),
         published_version_id=None,
     )
+
     version = CourseVersion(
         course_id=course.id,
         version=1,

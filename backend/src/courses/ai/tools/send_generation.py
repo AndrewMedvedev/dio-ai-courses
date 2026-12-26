@@ -7,7 +7,7 @@ from src.courses.ai.prompts.tools import (
 )
 from src.courses.ai.schemas.contexts import Context, GenerationContext, GenerationToolState
 from src.courses.ai.tools.helpers.generation import enqueue_generation
-from src.llm_service import Runtime, tool
+from src.llm_service import StateRuntime, tool
 
 
 @tool(
@@ -16,7 +16,7 @@ from src.llm_service import Runtime, tool
 )
 async def send_course_for_generation(
     schema: CourseGenerationInput,
-    runtime: Runtime[GenerationContext, GenerationToolState],
+    runtime: StateRuntime[GenerationContext, GenerationToolState],
 ) -> str:
     context = Context(
         user_id=runtime.context.user_id,
@@ -37,7 +37,7 @@ async def send_course_for_generation(
 )
 async def send_module_for_generation(
     structure: GenerationInput,
-    runtime: Runtime[GenerationContext, GenerationToolState],
+    runtime: StateRuntime[GenerationContext, GenerationToolState],
 ) -> str:
     from src.courses.infra.catalog.tasks import generate_module  # noqa: PLC0415
 
@@ -61,7 +61,7 @@ async def send_module_for_generation(
 )
 async def send_lesson_for_generation(
     structure: GenerationInput,
-    runtime: Runtime[GenerationContext, GenerationToolState],
+    runtime: StateRuntime[GenerationContext, GenerationToolState],
 ) -> str:
     from src.courses.infra.catalog.tasks import generate_lesson  # noqa: PLC0415
 

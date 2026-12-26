@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.courses.ai.middlewares import (
     ChatCheckpointerMiddleware,
-    MemoryMiddleware,
     StopInterview,
     SummarizationMiddleware,
     ToolCallLimitMiddleware,
@@ -19,7 +18,7 @@ from src.courses.application.conversations.repos import (
     ChatRepository,
 )
 from src.courses.infra.services import course_client
-from src.llm_service import LLMTextService, Runtime, StructuredTool
+from src.llm_service import LLMTextService, StateRuntime, StructuredTool
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +51,6 @@ class InterviewerAgent:
             },
             middlewares=[
                 ChatCheckpointerMiddleware(repo=self._repo, session=self._session),
-                MemoryMiddleware(),
                 SummarizationMiddleware(
                     system_prompt=PROMPT_SUMMARIZE_CHAT,
                     number_of_tokens=70_000,
@@ -68,7 +66,7 @@ class InterviewerAgent:
                 ),
                 StopInterview(),
             ],
-            runtime=Runtime(
+            runtime=StateRuntime(
                 context=context,
                 state=GenerationToolState(
                     chat_id=chat_id,

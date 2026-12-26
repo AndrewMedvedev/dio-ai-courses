@@ -35,7 +35,6 @@ class ContentType(StrEnum):
 
     TEXT = auto()  # Текстовый контент / лекция
     IMAGE = auto()  # Изображение
-    VIDEO = auto()  # Видео блок
     PROGRAM_CODE = auto()  # Пример кода
     MERMAID = auto()  # Mermaid диаграмма
     QUIZ = auto()  # Вопросы для самопроверки

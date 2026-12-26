@@ -44,7 +44,7 @@ async def run_module(course_version_id: UUID, rank: str) -> None:
             ),
         },
         config=RunnableConfig(
-            configurable={"thread_id": "module_thread_01a28fa0-8fd4-7104-acab-b02b1c88526c"}
+            configurable={"thread_id": "module_thread_01a28f24-c6e4-7176-8e4d-a97eef5d9122"}
         ),
     )
     print(result["module"])
@@ -62,4 +62,4 @@ async def main(course_version_id: UUID, rank: str) -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main(UUID("01a28fa0-8fd4-7104-acab-b02b1c88526c"), rank="x"))
+    asyncio.run(main(UUID("01a29d0e-cada-76c4-afa2-d96ee6b116e3"), rank="m"))

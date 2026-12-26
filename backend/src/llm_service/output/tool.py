@@ -1,7 +1,7 @@
 from openai.types.responses import FunctionToolParam
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
-from src.llm_service.dataclasses import StructuredTool
+from src.llm_service.dataclasses import MAX_JSON_ERROR_LENGTH, StructuredTool
 from src.llm_service.schemas import LLMTextRequest, LLMTextResponse
 from src.llm_service.strict_schema import to_strict_json_schema
 
@@ -34,15 +34,16 @@ class ToolOutputStrategy(OutputStrategy):
                 None,
                 [
                     request.instructions,
-                    f"Finish by calling {self.TOOL_NAME} exactly once, on its own, after "
-                    "receiving all other tool results. Its arguments must match the schema.",
+                    f"After receiving all tool results, call {self.TOOL_NAME} exactly once. "
+                    "Include the complete result in one call. "
+                    "Do not split the result across multiple calls. "
+                    "Do not call other tools in the same response.",
                 ],
             )
         )
 
     def process(self, response: LLMTextResponse) -> tuple[LLMTextResponse, bool]:
         final_calls = [call for call in response.tool_calls if call.name == self.TOOL_NAME]
-
         ordinary_calls = [call for call in response.tool_calls if call.name != self.TOOL_NAME]
 
         if not final_calls:
@@ -52,53 +53,85 @@ class ToolOutputStrategy(OutputStrategy):
             response.messages.append(
                 {
                     "role": "user",
-                    "content": (f"Call {self.TOOL_NAME} to submit the final structured result."),
+                    "content": (
+                        f"Call {self.TOOL_NAME} once with the complete result. "
+                        "Do not return the result as plain text."
+                    ),
                 }
             )
             return response, True
 
-        feedback = []
-
-        if len(final_calls) != 1 or ordinary_calls:
+        if ordinary_calls:
             for call in final_calls:
-                feedback.append(
-                    StructuredTool.to_tool_result(
-                        call.call_id,
-                        {"error": ("Submit exactly one final result without other tool calls.")},
-                    )
-                )
-
-        else:
-            call = final_calls[0]
-
-            try:
-                validated = self.adapter.validate_python(call.arguments)
-
-            except (ValidationError, ValueError) as exc:
-                feedback.append(
-                    StructuredTool.to_tool_result(
-                        call.call_id,
-                        {"error": str(exc)},
-                    )
-                )
-
-            else:
-                response.output = validated
-
                 response.messages.append(
                     StructuredTool.to_tool_result(
                         call.call_id,
-                        "Final result accepted.",
+                        {
+                            "error": "premature_final_result",
+                            "message": "Дождись результатов инструментов и отправь итог отдельно.",
+                        },
                     )
                 )
 
-                response.tool_calls = []
+            response.tool_calls = ordinary_calls
+            return response, False
+
+        return self._process_final_calls(response)
+
+    def _process_final_calls(self, response: LLMTextResponse) -> tuple[LLMTextResponse, bool]:
+        final_calls = response.tool_calls
+        valid_results = []
+        errors = {}
+
+        for call in final_calls:
+            if call.arguments_error:
+                errors[call.call_id] = {
+                    "error": "invalid_json",
+                    "message": call.arguments_error[:MAX_JSON_ERROR_LENGTH],
+                }
+                continue
+
+            try:
+                result = self.adapter.validate_python(call.arguments)
+            except ValidationError as exc:
+                errors[call.call_id] = {
+                    "error": "invalid_final_result",
+                    "issues": StructuredTool.validation_issues(exc),
+                }
+            except ValueError:
+                errors[call.call_id] = {
+                    "error": "invalid_final_result",
+                    "message": "Проверь типы и формат полей результата по схеме.",
+                }
+            else:
+                valid_results.append((call, result))
+
+        response.tool_calls = []
+
+        if valid_results:
+            accepted_call, result = valid_results[0]
+
+            if all(value == result for _, value in valid_results):
+                response.output = result
+
+                for call in final_calls:
+                    message = (
+                        "Final result accepted."
+                        if call.call_id == accepted_call.call_id
+                        else "Ignored additional final result."
+                    )
+                    response.messages.append(StructuredTool.to_tool_result(call.call_id, message))
+
                 return response, False
 
-        response.messages.extend(feedback)
+        for call in final_calls:
+            error = errors.get(
+                call.call_id,
+                {
+                    "error": "conflicting_final_results",
+                    "message": "Получены разные результаты. Передай один полный результат.",
+                },
+            )
+            response.messages.append(StructuredTool.to_tool_result(call.call_id, error))
 
-        # Оставляем только обычные инструменты.
-        # Финальные вызовы уже обработаны стратегией.
-        response.tool_calls = ordinary_calls
-
-        return response, not ordinary_calls
+        return response, True

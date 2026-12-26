@@ -14,11 +14,10 @@ from src.courses.application.conversations.repos import ChatRepository
 from src.courses.domain.catalog.enums import (
     ContentType,
 )
-from src.llm_service import Runtime
+from src.llm_service import StateRuntime
 
 from ..middlewares import (
     ChatCheckpointerMiddleware,
-    MemoryMiddleware,
     SummarizationMiddleware,
 )
 from .state import State
@@ -43,7 +42,7 @@ class EditorAgent:
             else json.dumps(chat.content, ensure_ascii=False)
         )
 
-        runtime = Runtime(context=context, state=State(chat_id=chat.chat_id))
+        runtime = StateRuntime(context=context, state=State(chat_id=chat.chat_id))
 
         if chat.content_type == ContentType.IMAGE:
             return await generate_image(
@@ -66,11 +65,6 @@ class EditorAgent:
             prompt=prompt,
             middlewares=[
                 ChatCheckpointerMiddleware(repo=self._repo, session=self._session),
-                MemoryMiddleware(
-                    context=(
-                        f"Теория:\n{chat.content_blocks}\nИзменяемый блок:\n{chat.content_block}"
-                    )
-                ),
                 SummarizationMiddleware(
                     system_prompt=PROMPT_SUMMARIZE_CHAT,
                     number_of_tokens=80_000,

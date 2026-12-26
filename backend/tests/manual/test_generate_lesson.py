@@ -16,7 +16,7 @@ from src.courses.infra.catalog.database.repos.lesson import SqlLessonRepository
 
 ORGANIZATION_ID = UUID("01a28f24-c6e4-7176-8e4d-a97eef5d9758")
 CREATOR_ID = UUID("01a28f24-baf3-7620-9ae4-00da9c950f65")
-COURSE_VERSION_ID = UUID("01a28fa0-8fd4-7104-acab-b02b1c88526c")
+COURSE_VERSION_ID = UUID("01a29d0e-cada-76c4-afa2-d96ee6b116e3")
 
 
 async def run_lesson(lesson: dict) -> None:
@@ -40,14 +40,14 @@ async def run_lesson(lesson: dict) -> None:
             "lesson_description": lesson["lesson_description"],
         },
         config=RunnableConfig(
-            configurable={"thread_id": "lesson_thread_01a28f24-c6e4-7176-8e4d-a97eef5d9758"}
+            configurable={"thread_id": "lesson_thread_01a29d0e-cada-76c4-afa2-d977fcb2c9cc"}
         ),
     )
     print(f"=== {lesson['label']} ===")
     print(result)
 
 
-PQC_MODULE_ID = UUID("01a28fa0-8fd4-7104-acab-b03925a01751")
+PQC_MODULE_ID = UUID("01a29d0e-cada-76c4-afa2-d977fcb2c9cc")
 
 
 async def main():

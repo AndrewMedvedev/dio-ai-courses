@@ -26,8 +26,8 @@ class Lesson(Entity):
     content_blocks: list[dict[str, Any]] = field(default_factory=list)
     estimated_time_minutes: int | None = None
 
-    def append_content_block(self, content_block: dict[str, Any]) -> None:
-        self.content_blocks.append(content_block)
+    def extend_content_blocks(self, content_blocks: list[dict[str, Any]]) -> None:
+        self.content_blocks.extend(content_blocks)
 
 
 @dataclass(kw_only=True, slots=True)

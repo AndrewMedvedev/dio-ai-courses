@@ -9,16 +9,14 @@ from src.courses.domain.generation.enums import GenerationStatus
 from src.courses.infra.generation.database.repos.generation_session import (
     SqlGenerationSessionRepository,
 )
-from src.llm_service import Runtime
+from src.llm_service import StateRuntime
 
 
 @asynccontextmanager
 async def enqueue_generation(
-    runtime: Runtime[GenerationContext, GenerationToolState],
+    runtime: StateRuntime[GenerationContext, GenerationToolState],
     prefix: str,
 ) -> AsyncIterator[str]:
-    if runtime.state is None:
-        raise RuntimeError("Не задано состояние запуска генерации")
     task_id = f"{prefix}:{uuid4()}"
     async with session_factory() as session:
         await SqlGenerationSessionRepository(session).create(

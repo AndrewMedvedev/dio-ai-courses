@@ -10,7 +10,7 @@ from src.courses.ai.research.session import Evidence, ResearchSession
 from src.courses.ai.schemas.contexts import Context
 from src.courses.ai.tools.helpers.web import page_fragments
 from src.courses.infra.catalog.browser_automation import get_page_text
-from src.llm_service import Runtime, tool
+from src.llm_service import StateRuntime, tool
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
     description="Открывает WEB-страницу и возвращает текст вместе с URL источника",
 )
 async def browse_page(
-    runtime: Runtime[Context, ResearchSession], schema: BrowsePageInput
+    runtime: StateRuntime[Context, ResearchSession], schema: BrowsePageInput
 ) -> dict[str, str]:
     page_text = await get_page_text(schema.link)
     if not page_text.startswith("Не получилось открыть страницу "):
@@ -45,7 +45,8 @@ async def browse_page(
     """,
 )
 async def web_search(
-    runtime: Runtime[Context, ResearchSession], schema: WebSearchInput
+    runtime: StateRuntime[Context, ResearchSession],
+    schema: WebSearchInput,
 ) -> list[dict[str, str]]:
     loop = asyncio.get_running_loop()
     results = await loop.run_in_executor(

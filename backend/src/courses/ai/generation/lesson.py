@@ -39,7 +39,6 @@ class LessonAgentState(TypedDict):
     learning_objectives: list[str]  # Цели обучения курса
     rank: str
     lesson_description: str  # Описание урока из структуры модуля
-    incomplete: NotRequired[bool]
     find_information: NotRequired[FindInformation]
     lesson_structure: NotRequired[LessonStructure]  # Структура/сценарий урока
     lesson: NotRequired[Lesson]  # Сгенерированный урок
@@ -55,7 +54,8 @@ class LessonAgent:
         max_parallel: int = 4,
     ) -> None:
         self._lesson_repo = lesson_repo
-        self.semaphore = Semaphore(max_parallel)
+        # self.semaphore = Semaphore(max_parallel)
+        self.semaphore = Semaphore(2)
 
     async def plan_lesson_structure(
         self,
@@ -125,7 +125,7 @@ class LessonAgent:
         )
         return {"find_information": research}
 
-    async def generate_content_blocks(self, state: LessonAgentState) -> dict[str, Lesson | bool]:
+    async def generate_content_blocks(self, state: LessonAgentState) -> dict[str, Lesson]:
         structure, lesson, research = (
             state["lesson_structure"],  # pyright: ignore[reportTypedDictNotRequiredAccess]
             state["lesson"],  # pyright: ignore[reportTypedDictNotRequiredAccess]
@@ -136,22 +136,11 @@ class LessonAgent:
             context=state["generation_context"],
             structure=structure,
             research=research,
-            audience=state["audience_description"],
             semaphore=self.semaphore,
         )
-        lesson.content_blocks = [blocks[index] for index in sorted(blocks)]
+        lesson.extend_content_blocks([blocks[index] for index in sorted(blocks)])
 
-        incomplete = research.status != "complete" or len(blocks) != len(structure.content_plan)
-        if incomplete:
-            outcomes = [
-                block.learning_outcome
-                for block in research.plan.knowledge_of_blocks
-                if block.block_id in blocks and block.question_ids and block.learning_outcome
-            ]
-            if outcomes:
-                lesson.learning_objectives = list(dict.fromkeys(outcomes))
-                lesson.description = "; ".join(lesson.learning_objectives)
-        return {"lesson": lesson, "incomplete": incomplete}
+        return {"lesson": lesson}
 
     async def save_lesson(self, state: LessonAgentState) -> None:
         from src.courses.infra.catalog.tasks import index_lesson
@@ -174,8 +163,6 @@ class LessonAgent:
                 await session.rollback()
                 raise
 
-        if state.get("incomplete") or not lesson.content_blocks:
-            return
         await index_lesson.kiq(  # pyright: ignore[reportCallIssue]
             course_version_id=state["generation_context"].course_version_id,
             lesson_id=lesson.id,
