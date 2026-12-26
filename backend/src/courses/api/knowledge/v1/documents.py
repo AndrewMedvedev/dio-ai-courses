@@ -85,17 +85,27 @@ async def upload_document(
         file_name=file.filename,  # pyright: ignore[reportArgumentType]
     )
     return {
-        "message": "Файл загружен", "document_id": str(root.id),
+        "message": "Файл загружен",
+        "document_id": str(root.id),
         "warning": root.warning or "",
     }
 
 
-@router.get("", summary="Личная библиотека документов")
+@router.get("/", summary="Личная библиотека документов")
 async def library(
-    identity: CurrentIdentity, repo: DocumentRepoDep,
+    identity: CurrentIdentity,
+    repo: DocumentRepoDep,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[LibraryItem]:
     docs = await repo.get_catalog(identity.id, limit, offset)
-    return [LibraryItem(document_id=doc.id, title=doc.title, purpose=DocumentPurpose(doc.purpose),
-                            priority=doc.priority, is_required=doc.is_required) for doc in docs]
+    return [
+        LibraryItem(
+            document_id=doc.id,
+            title=doc.title,
+            purpose=DocumentPurpose(doc.purpose),
+            priority=doc.priority,
+            is_required=doc.is_required,
+        )
+        for doc in docs
+    ]
