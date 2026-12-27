@@ -11,6 +11,8 @@ from pydantic import (
 )
 from pydantic.alias_generators import to_camel
 
+from src.courses.application.assessment.dtos.answer import SubmitAnswers
+from src.courses.application.assessment.dtos.version import CreateAssignmentContent, VersionRules
 from src.courses.domain.assessment.enums import EvaluationResult, EvaluationStatus, ExaminerType
 
 
@@ -66,3 +68,15 @@ class UpdateEvaluationDTO(BaseModel):
         default=None,
         description="Краткое объяснение оценки для участника.",
     )
+
+
+class EvaluateAssignmentRequest(BaseModel):
+    model_config = ConfigDict(
+        populate_by_name=True,
+        alias_generator=to_camel,
+        from_attributes=True,
+    )
+
+    content: CreateAssignmentContent
+    answers: SubmitAnswers
+    rules: VersionRules

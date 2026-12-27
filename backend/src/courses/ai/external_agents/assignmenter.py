@@ -1,3 +1,5 @@
+from typing import Any
+
 import base64
 import secrets
 from uuid import UUID
@@ -5,7 +7,6 @@ from uuid import UUID
 from ddf.application.exceptions import NotFoundError
 from pydantic import BaseModel
 
-from src.courses.ai.prompts.practice.common import AssignmentInput, EvaluationInput
 from src.courses.ai.prompts.practice.file_upload import (
     FILE_UPLOAD_PROMPT,
     PRACTICE_FILE_CHECKER_PROMPT,
@@ -47,12 +48,12 @@ async def generate(
     unit_repo: BasicCourseRepository,
     unit_id: UUID,
     assignment_type: AssignmentType,
-    materials: str | None = None,
 ) -> CreateAssignmentContent:
     context = await unit_repo.read_assignment_context(unit_id)
     if context is None:
         raise NotFoundError("Учебный юнит не найден")
-    payload = AssignmentInput(context=context, materials=(materials or "").strip() or None)
+    payload = {"context": context}
+
     if assignment_type != AssignmentType.TEST:
         return await _invoke(
             schema=PracticeContent,
@@ -108,9 +109,12 @@ async def evaluate(
     review = await _invoke(
         schema=CreateEvaluationDTO,
         system_prompt=prompt,
-        payload=EvaluationInput(
-            assignment=content, answer=answer, min_score=rules.min_score, max_score=rules.max_score
-        ),
+        payload={
+            "assignment": content.model_dump_json(),
+            "answer": answer,
+            "min_score": rules.min_score,
+            "max_score": rules.max_score,
+        },
     )
     if review.score > rules.max_score:
         raise ValueError("Оценка превышает максимальный балл")
@@ -123,7 +127,7 @@ async def _invoke[T: BaseModel](
     *,
     schema: type[T],
     system_prompt: str,
-    payload: AssignmentInput | EvaluationInput,
+    payload: dict[str, Any],
 ) -> T:
     service = LLMTextService(
         client=course_client,
@@ -131,7 +135,5 @@ async def _invoke[T: BaseModel](
         output_strategy=ToolOutputStrategy(schema),
     )
 
-    response = await service.invoke(
-        messages=[{"role": "user", "content": payload.model_dump_json()}]
-    )
+    response = await service.invoke(messages=[{"role": "user", "content": str(payload)}])
     return schema.model_validate(response.output)
