@@ -1307,6 +1307,8 @@ export function CourseViewer({
       )}
       <LessonChatWorkspace
         className={`generated-course-learning-grid ${!showContents ? 'is-overview-layout' : contentsCollapsed ? 'is-contents-collapsed' : ''}`}
+        selectionRootRef={theoryContentRef}
+        scrollContainerRef={theoryContainerRef}
         chatEnabled={
           isReadingTheory &&
           policy.mentor &&
@@ -1322,238 +1324,255 @@ export function CourseViewer({
           contentBlocks,
         }}
       >
-        {!showContents ? null : contentsCollapsed ? (
-          <CollapsedCourseContents
-            onExpand={() => setContentsCollapsed(false)}
-          />
-        ) : course.blocks.length > 0 ? (
-          <CourseNavigationTree
-            lessonLocks={locks}
-            lessonTabScope={scope}
-            onCollapse={() => setContentsCollapsed(true)}
-            compact={isReadingTheory}
-            onOpenModuleOverview={
-              isReadingTheory && selectedBlock
-                ? () => void openBlock(selectedBlock.id)
-                : undefined
-            }
-            selectedCourse={course}
-            selectedBlock={
-              isMetricsMode && !selectedLesson
-                ? NO_SELECTED_BLOCK
-                : (selectedAssessment?.unitType === 'MODULE'
-                    ? course.blocks.find(
-                        (block) => block.id === selectedAssessment.unitId,
-                      )
-                    : selectedBlock) || course.blocks[0]
-            }
-            selectedLessonId={selectedLesson?.id || ''}
-            summaryItem={
-              isMetricsMode
-                ? {
-                    label: 'Сводка по курсу',
-                    active: !selectedLesson,
-                    onOpen: openCourseOverview,
-                  }
-                : null
-            }
-            selectedPracticeId=""
-            completedLessons={{}}
-            completedPractices={{}}
-            openBlock={openBlock}
-            openLesson={openLesson}
-            openPractice={() => {}}
-            activeAssessment={selectedAssessment}
-            isAssessmentPassed={isPassed}
-            onOpenAssessment={openAssessment}
-            mode={isMetricsMode ? 'metrics' : 'theory'}
-            lessonProgressById={isProgressTracked ? lessonProgressById : null}
-            progressSummary={progressSummary}
-          />
-        ) : (
-          <aside className="course-nav-tree generated-course-navigation-shell tw:grid tw:gap-[10px] tw:sticky tw:top-[72px] tw:max-h-[calc(100vh_-_88px)] tw:overflow-x-hidden tw:overflow-y-auto tw:border-solid tw:border-(--glass-border) tw:rounded-[20px] tw:p-[18px_16px] tw:text-(--text) tw:[align-self:start] tw:max-1100:static tw:max-1100:max-h-[none] tw:max-1100:overflow-y-visible tw:[overscroll-behavior-y:contain] tw:[scrollbar-gutter:stable] tw:[border-width:1px] tw:[background:linear-gradient(var(--glass-highlight),_var(--glass-highlight)),_rgba(var(--accent-rgb),_0.05),_var(--glass-bg)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset),_inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[backdrop-filter:var(--glass-backdrop)] tw:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[scrollbar-width:thin] tw:[scrollbar-color:rgba(var(--accent-rgb),_0.66)_transparent] tw:max-1100:min-h-[auto] tw:dark:[.page_&]:border-[rgba(233,_222,_203,_0.24)] tw:no-backdrop-filter:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[background:var(--glass-fallback-bg)] tw:dark:[.page_&]:text-[#f2e7d4] tw:dark:[.page_&]:[background:linear-gradient(var(--glass-highlight),_var(--glass-highlight)),_var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[background:var(--glass-bg)] tw:dark:[.page_:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[background:var(--glass-bg)]">
-            <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
-              В курсе пока нет модулей.
-            </p>
-          </aside>
-        )}
+        {({ askAboutDiagram }) => (
+          <>
+            {!showContents ? null : contentsCollapsed ? (
+              <CollapsedCourseContents
+                onExpand={() => setContentsCollapsed(false)}
+              />
+            ) : course.blocks.length > 0 ? (
+              <CourseNavigationTree
+                lessonLocks={locks}
+                lessonTabScope={scope}
+                onCollapse={() => setContentsCollapsed(true)}
+                compact={isReadingTheory}
+                onOpenModuleOverview={
+                  isReadingTheory && selectedBlock
+                    ? () => void openBlock(selectedBlock.id)
+                    : undefined
+                }
+                selectedCourse={course}
+                selectedBlock={
+                  isMetricsMode && !selectedLesson
+                    ? NO_SELECTED_BLOCK
+                    : (selectedAssessment?.unitType === 'MODULE'
+                        ? course.blocks.find(
+                            (block) => block.id === selectedAssessment.unitId,
+                          )
+                        : selectedBlock) || course.blocks[0]
+                }
+                selectedLessonId={selectedLesson?.id || ''}
+                summaryItem={
+                  isMetricsMode
+                    ? {
+                        label: 'Сводка по курсу',
+                        active: !selectedLesson,
+                        onOpen: openCourseOverview,
+                      }
+                    : null
+                }
+                selectedPracticeId=""
+                completedLessons={{}}
+                completedPractices={{}}
+                openBlock={openBlock}
+                openLesson={openLesson}
+                openPractice={() => {}}
+                activeAssessment={selectedAssessment}
+                isAssessmentPassed={isPassed}
+                onOpenAssessment={openAssessment}
+                mode={isMetricsMode ? 'metrics' : 'theory'}
+                lessonProgressById={
+                  isProgressTracked ? lessonProgressById : null
+                }
+                progressSummary={progressSummary}
+              />
+            ) : (
+              <aside className="course-nav-tree generated-course-navigation-shell tw:grid tw:gap-[10px] tw:sticky tw:top-[72px] tw:max-h-[calc(100vh_-_88px)] tw:overflow-x-hidden tw:overflow-y-auto tw:border-solid tw:border-(--glass-border) tw:rounded-[20px] tw:p-[18px_16px] tw:text-(--text) tw:[align-self:start] tw:max-1100:static tw:max-1100:max-h-[none] tw:max-1100:overflow-y-visible tw:[overscroll-behavior-y:contain] tw:[scrollbar-gutter:stable] tw:[border-width:1px] tw:[background:linear-gradient(var(--glass-highlight),_var(--glass-highlight)),_rgba(var(--accent-rgb),_0.05),_var(--glass-bg)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset),_inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[backdrop-filter:var(--glass-backdrop)] tw:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[scrollbar-width:thin] tw:[scrollbar-color:rgba(var(--accent-rgb),_0.66)_transparent] tw:max-1100:min-h-[auto] tw:dark:[.page_&]:border-[rgba(233,_222,_203,_0.24)] tw:no-backdrop-filter:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[background:var(--glass-fallback-bg)] tw:dark:[.page_&]:text-[#f2e7d4] tw:dark:[.page_&]:[background:linear-gradient(var(--glass-highlight),_var(--glass-highlight)),_var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[background:var(--glass-bg)] tw:dark:[.page_:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[background:var(--glass-bg)]">
+                <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
+                  В курсе пока нет модулей.
+                </p>
+              </aside>
+            )}
 
-        <article
-          ref={theoryContainerRef}
-          className={`glass-card lesson-main-card generated-course-main-card tw:min-w-0 tw:w-full ${isReadingTheory ? 'tw:[&_.lesson-theory-content]:select-none tw:[&_.lesson-theory-content]:caret-transparent' : ''}`}
-          onScroll={(event) => {
-            event.currentTarget.classList.toggle(
-              'is-scrolled',
-              event.currentTarget.scrollTop > 8,
-            );
-          }}
-        >
-          <div
-            className={`lesson-scroll-frame generated-course-scroll-frame tw:has-[>.lesson-agent-panel:not(.lesson-agent-start)]:p-0! tw:[&_.lesson-agent-start]:[background:transparent]! tw:[&_.lesson-agent-start]:border-0! tw:[&_.lesson-agent-start]:p-0! tw:[&_.lesson-agent-head_h2]:text-[22px]! tw:min-w-0 tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:[&_h2]:[font-family:Inter,sans-serif] tw:[&_h3]:[font-family:Inter,sans-serif] tw:[&_.course-category]:hidden ${isReadingTheory ? 'tw:px-[clamp(20px,2.4vw,44px)] tw:pt-[clamp(24px,2.4vw,40px)] tw:pb-[56px] tw:max-760:px-[20px] tw:max-760:pb-[100px]' : 'tw:p-[28px] tw:max-760:p-[20px]'}`}
-          >
-            {isMetricsMode ? (
-              selectedLesson ? (
-                <LessonMetricsDashboard
-                  courseId={course.id}
-                  lesson={selectedLesson}
-                />
-              ) : (
-                <CourseMetricsSummary
-                  courseId={course.id}
-                  onOpenStudent={openStudentMetrics}
-                />
-              )
-            ) : selectedAssessment ? (
-              <>
-                {!isEnrolled && canViewWithoutEnrollment ? (
-                  <section className="tw:grid tw:gap-[16px]">
-                    <h2>
-                      {selectedAssessment.assignmentType === 'TEST'
-                        ? 'Тест'
-                        : 'Практика'}
-                    </h2>
-                    <p>
-                      Для прохождения задания нужна запись на курс в роли
-                      студента.
-                    </p>
-                  </section>
-                ) : selectedAssessment.assignmentType === 'TEST' ? (
-                  <LessonTestAgent
-                    key={`${selectedAssessment.unitType}:${selectedAssessment.unitId}:TEST`}
-                    courseId={course?.id}
-                    courseVersionId={course?.versionId}
-                    unitType={selectedAssessment.unitType}
-                    onChecked={handleAssessmentChecked('testCompletedAt')}
-                    unitId={selectedAssessment.unitId}
-                    onBackToTheory={() =>
-                      void navigate(
-                        `/course/${course?.id ?? effectiveCourseId}`,
-                      )
-                    }
-                  />
-                ) : (
-                  <LessonPracticeAgent
-                    key={`${selectedAssessment.unitType}:${selectedAssessment.unitId}:PRACTICE`}
-                    courseId={course?.id}
-                    courseVersionId={course?.versionId}
-                    unitType={selectedAssessment.unitType}
-                    onChecked={handleAssessmentChecked('practiceCompletedAt')}
-                    unitId={selectedAssessment.unitId}
-                    onBackToTheory={() =>
-                      void navigate(
-                        `/course/${course?.id ?? effectiveCourseId}`,
-                      )
-                    }
-                  />
-                )}
-              </>
-            ) : selectedBlock && selectedLesson ? (
-              <>
-                {activeTab !== 'theory' &&
-                !isEnrolled &&
-                canViewWithoutEnrollment ? (
-                  <section className="tw:grid tw:gap-[16px] tw:justify-items-start">
-                    <h2>
-                      {activeTab === 'questions'
-                        ? 'Проверочные вопросы'
-                        : 'Практика'}
-                    </h2>
-                    <p>
-                      Для прохождения задания нужна запись на курс в роли
-                      студента.
-                    </p>
-                    {canUpdateCourse && (
-                      <Link
-                        className={primaryActionClass}
-                        to={
-                          '/course/' +
-                          course.id +
-                          '/edit/lesson/' +
-                          selectedLesson.id
-                        }
-                        onClick={() =>
-                          setLessonActiveTab(selectedLesson.id, activeTab)
-                        }
-                      >
-                        Открыть в редакторе
-                      </Link>
-                    )}
-                  </section>
-                ) : activeTab === 'questions' ? (
-                  <LessonTestAgent
-                    courseId={course.id}
-                    key={`${selectedBlock.id}:${selectedLesson.id}:test`}
-                    moduleId={selectedBlock.id}
-                    lessonId={selectedLesson.id}
-                    onChecked={handleAssessmentChecked('testCompletedAt')}
-                    onBackToTheory={() =>
-                      setLessonActiveTab(lessonTabKey, 'theory')
-                    }
-                  />
-                ) : activeTab === 'practice' ? (
-                  <LessonPracticeAgent
-                    courseId={course.id}
-                    key={`${selectedBlock.id}:${selectedLesson.id}:practice`}
-                    moduleId={selectedBlock.id}
-                    lessonId={selectedLesson.id}
-                    onChecked={handleAssessmentChecked('practiceCompletedAt')}
-                    onBackToTheory={() =>
-                      setLessonActiveTab(lessonTabKey, 'theory')
-                    }
-                  />
-                ) : (
-                  <div className="lesson-theory-content">
-                    <div className="tw:w-full tw:min-w-0 tw:wrap-anywhere">
-                      <header>
-                        <LessonTheoryTitle title={selectedLesson.title} />
-                        {!isLoadingLesson &&
-                          contentLessonId === selectedLesson.id &&
-                          !contentBlocks.length &&
-                          lessonBasicInfo?.description && (
-                            <p className="tw:mt-[18px] tw:mb-0 tw:text-[clamp(16px,1.3vw,19px)] tw:leading-[1.65] tw:text-(--muted) tw:wrap-anywhere">
-                              {lessonBasicInfo.description}
-                            </p>
-                          )}
-                      </header>
-                      {isLoadingLesson ||
-                      contentLessonId !== selectedLesson.id ? (
-                        <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
-                          Загружаем теорию урока...
+            <article
+              ref={theoryContainerRef}
+              className="glass-card lesson-main-card generated-course-main-card tw:min-w-0 tw:w-full"
+              onScroll={(event) => {
+                event.currentTarget.classList.toggle(
+                  'is-scrolled',
+                  event.currentTarget.scrollTop > 8,
+                );
+              }}
+            >
+              <div
+                className={`lesson-scroll-frame generated-course-scroll-frame tw:has-[>.lesson-agent-panel:not(.lesson-agent-start)]:p-0! tw:[&_.lesson-agent-start]:[background:transparent]! tw:[&_.lesson-agent-start]:border-0! tw:[&_.lesson-agent-start]:p-0! tw:[&_.lesson-agent-head_h2]:text-[22px]! tw:min-w-0 tw:rounded-[24px] tw:border tw:border-solid tw:border-(--glass-border) tw:bg-(--panel-bg) tw:[&_h2]:[font-family:Inter,sans-serif] tw:[&_h3]:[font-family:Inter,sans-serif] tw:[&_.course-category]:hidden ${isReadingTheory ? 'tw:px-[clamp(20px,2.4vw,44px)] tw:pt-[clamp(24px,2.4vw,40px)] tw:pb-[56px] tw:max-760:px-[20px] tw:max-760:pb-[100px]' : 'tw:p-[28px] tw:max-760:p-[20px]'}`}
+              >
+                {isMetricsMode ? (
+                  selectedLesson ? (
+                    <LessonMetricsDashboard
+                      courseId={course.id}
+                      lesson={selectedLesson}
+                    />
+                  ) : (
+                    <CourseMetricsSummary
+                      courseId={course.id}
+                      onOpenStudent={openStudentMetrics}
+                    />
+                  )
+                ) : selectedAssessment ? (
+                  <>
+                    {!isEnrolled && canViewWithoutEnrollment ? (
+                      <section className="tw:grid tw:gap-[16px]">
+                        <h2>
+                          {selectedAssessment.assignmentType === 'TEST'
+                            ? 'Тест'
+                            : 'Практика'}
+                        </h2>
+                        <p>
+                          Для прохождения задания нужна запись на курс в роли
+                          студента.
                         </p>
-                      ) : (
-                        <ContentBlocks
-                          documentTitle={selectedLesson.title}
-                          ref={theoryContentRef}
-                          blocks={contentBlocks}
-                          lessonId={selectedLesson.id}
-                          ownerUserId={courseCreatorId || currentUserId}
-                        />
-                      )}
-                      {nextAssessment && (
-                        <footer className="tw:mt-[32px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:pt-[24px]">
-                          <button
-                            type="button"
-                            className={`${primaryActionClass} tw:gap-[32px] tw:rounded-[12px]! tw:min-h-[46px] tw:px-[18px]!`}
+                      </section>
+                    ) : selectedAssessment.assignmentType === 'TEST' ? (
+                      <LessonTestAgent
+                        key={`${selectedAssessment.unitType}:${selectedAssessment.unitId}:TEST`}
+                        courseId={course?.id}
+                        courseVersionId={course?.versionId}
+                        unitType={selectedAssessment.unitType}
+                        onChecked={handleAssessmentChecked('testCompletedAt')}
+                        unitId={selectedAssessment.unitId}
+                        onBackToTheory={() =>
+                          void navigate(
+                            `/course/${course?.id ?? effectiveCourseId}`,
+                          )
+                        }
+                      />
+                    ) : (
+                      <LessonPracticeAgent
+                        key={`${selectedAssessment.unitType}:${selectedAssessment.unitId}:PRACTICE`}
+                        courseId={course?.id}
+                        courseVersionId={course?.versionId}
+                        unitType={selectedAssessment.unitType}
+                        onChecked={handleAssessmentChecked(
+                          'practiceCompletedAt',
+                        )}
+                        unitId={selectedAssessment.unitId}
+                        onBackToTheory={() =>
+                          void navigate(
+                            `/course/${course?.id ?? effectiveCourseId}`,
+                          )
+                        }
+                      />
+                    )}
+                  </>
+                ) : selectedBlock && selectedLesson ? (
+                  <>
+                    {activeTab !== 'theory' &&
+                    !isEnrolled &&
+                    canViewWithoutEnrollment ? (
+                      <section className="tw:grid tw:gap-[16px] tw:justify-items-start">
+                        <h2>
+                          {activeTab === 'questions'
+                            ? 'Проверочные вопросы'
+                            : 'Практика'}
+                        </h2>
+                        <p>
+                          Для прохождения задания нужна запись на курс в роли
+                          студента.
+                        </p>
+                        {canUpdateCourse && (
+                          <Link
+                            className={primaryActionClass}
+                            to={
+                              '/course/' +
+                              course.id +
+                              '/edit/lesson/' +
+                              selectedLesson.id
+                            }
                             onClick={() =>
-                              setLessonActiveTab(lessonTabKey, nextAssessment)
+                              setLessonActiveTab(selectedLesson.id, activeTab)
                             }
                           >
-                            {nextAssessment === 'questions'
-                              ? 'Перейти к вопросам'
-                              : 'Перейти к практике'}
-                            <span aria-hidden="true" className="tw:text-[20px]">
-                              →
-                            </span>
-                          </button>
-                        </footer>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </>
-            ) : null}
-          </div>
-        </article>
+                            Открыть в редакторе
+                          </Link>
+                        )}
+                      </section>
+                    ) : activeTab === 'questions' ? (
+                      <LessonTestAgent
+                        courseId={course.id}
+                        key={`${selectedBlock.id}:${selectedLesson.id}:test`}
+                        moduleId={selectedBlock.id}
+                        lessonId={selectedLesson.id}
+                        onChecked={handleAssessmentChecked('testCompletedAt')}
+                        onBackToTheory={() =>
+                          setLessonActiveTab(lessonTabKey, 'theory')
+                        }
+                      />
+                    ) : activeTab === 'practice' ? (
+                      <LessonPracticeAgent
+                        courseId={course.id}
+                        key={`${selectedBlock.id}:${selectedLesson.id}:practice`}
+                        moduleId={selectedBlock.id}
+                        lessonId={selectedLesson.id}
+                        onChecked={handleAssessmentChecked(
+                          'practiceCompletedAt',
+                        )}
+                        onBackToTheory={() =>
+                          setLessonActiveTab(lessonTabKey, 'theory')
+                        }
+                      />
+                    ) : (
+                      <div className="lesson-theory-content">
+                        <div className="tw:w-full tw:min-w-0 tw:wrap-anywhere">
+                          <header>
+                            <LessonTheoryTitle title={selectedLesson.title} />
+                            {!isLoadingLesson &&
+                              contentLessonId === selectedLesson.id &&
+                              !contentBlocks.length &&
+                              lessonBasicInfo?.description && (
+                                <p className="tw:mt-[18px] tw:mb-0 tw:text-[clamp(16px,1.3vw,19px)] tw:leading-[1.65] tw:text-(--muted) tw:wrap-anywhere">
+                                  {lessonBasicInfo.description}
+                                </p>
+                              )}
+                          </header>
+                          {isLoadingLesson ||
+                          contentLessonId !== selectedLesson.id ? (
+                            <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
+                              Загружаем теорию урока...
+                            </p>
+                          ) : (
+                            <ContentBlocks
+                              documentTitle={selectedLesson.title}
+                              ref={theoryContentRef}
+                              blocks={contentBlocks}
+                              lessonId={selectedLesson.id}
+                              ownerUserId={courseCreatorId || currentUserId}
+                              onAskAboutDiagram={askAboutDiagram}
+                            />
+                          )}
+                          {nextAssessment && (
+                            <footer className="tw:mt-[32px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:pt-[24px]">
+                              <button
+                                type="button"
+                                className={`${primaryActionClass} tw:gap-[32px] tw:rounded-[12px]! tw:min-h-[46px] tw:px-[18px]!`}
+                                onClick={() =>
+                                  setLessonActiveTab(
+                                    lessonTabKey,
+                                    nextAssessment,
+                                  )
+                                }
+                              >
+                                {nextAssessment === 'questions'
+                                  ? 'Перейти к вопросам'
+                                  : 'Перейти к практике'}
+                                <span
+                                  aria-hidden="true"
+                                  className="tw:text-[20px]"
+                                >
+                                  →
+                                </span>
+                              </button>
+                            </footer>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : null}
+              </div>
+            </article>
+          </>
+        )}
       </LessonChatWorkspace>
     </section>
   );

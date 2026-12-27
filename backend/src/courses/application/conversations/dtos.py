@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Literal
 
 from uuid import UUID, uuid4
 
@@ -17,7 +17,7 @@ class ChatDTO(BaseModel):
     )
     chat_id: UUID = Field(default_factory=uuid4)
     role: Literal["assistant", "user"] = "user"
-    content: str | dict[str, Any]
+    content: str
 
 
 class ModuleGenerationChatDTO(ChatDTO):

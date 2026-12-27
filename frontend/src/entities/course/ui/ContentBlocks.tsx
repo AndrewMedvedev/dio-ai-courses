@@ -32,6 +32,11 @@ type OnPreview = (preview: ContentPreview) => void;
 interface BlockProps {
   block: BlockData;
   index: number;
+  onAskAboutDiagram?: (
+    source: string,
+    blockNumber: number,
+    title?: string,
+  ) => void;
 }
 
 export function LessonTheoryTitle({ title }: { title: string }) {
@@ -45,6 +50,11 @@ export function LessonTheoryTitle({ title }: { title: string }) {
 export interface ContentBlocksProps {
   startIndex?: number;
   documentTitle?: string;
+  onAskAboutDiagram?: (
+    source: string,
+    blockNumber: number,
+    title?: string,
+  ) => void;
   blocks: BlockData[] | null | undefined;
   /** Владелец картинок курса: из его папки в хранилище берутся изображения. */
   ownerUserId?: string | null;
@@ -585,7 +595,11 @@ function MermaidBlock({
   index,
   onPreview,
   lessonId,
-}: BlockProps & { onPreview: OnPreview; lessonId?: string | null }) {
+  onAskAboutDiagram,
+}: BlockProps & {
+  onPreview: OnPreview;
+  lessonId?: string | null;
+}) {
   return (
     <article className="content-block-card tw:border-solid tw:border-[rgba(114,_121,_156,_0.22)] tw:rounded-[24px] tw:p-[24px] tw:[border-width:1px] tw:[.generated-course-learning-grid_&]:border-[rgba(var(--accent-rgb),_0.34)] tw:[.generated-course-learning-grid_&]:rounded-[14px] tw:[background:rgba(255,_255,_255,_0.72)] tw:[box-shadow:none] tw:[.generated-course-learning-grid_&]:p-[14px] tw:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[backdrop-filter:var(--glass-backdrop)] tw:[.generated-course-learning-grid_&]:w-[100%] tw:[.generated-course-learning-grid_&]:min-w-[0] tw:[.generated-course-learning-grid_&]:max-w-[100%] tw:[.generated-course-learning-grid_&]:overflow-hidden tw:[.generated-course-learning-grid_&]:text-(--text) tw:dark:[*_&]:border-[rgba(255,_255,_255,_0.12)] tw:dark:[.page_.generated-course-learning-grid_&]:border-[rgba(var(--accent-rgb),_0.42)] tw:[.generated-course-learning-grid_&]:[background:linear-gradient(rgba(var(--accent-rgb),_0.08),_rgba(var(--accent-rgb),_0.08)),_var(--glass-bg-strong)] tw:[.generated-course-learning-grid_&]:[-webkit-backdrop-filter:none] tw:[.generated-course-learning-grid_&]:[backdrop-filter:none] tw:dark:[.page_.generated-course-learning-grid_&]:text-[#f4ead8] tw:dark:[*_&]:[background:rgba(19,_24,_42,_0.72)] tw:dark:[.page_.generated-course-learning-grid_&]:[background:linear-gradient(rgba(var(--accent-rgb),_0.12),_rgba(var(--accent-rgb),_0.12)),_var(--glass-bg-strong)]">
       <div className="course-viewer-eyebrow tw:text-(--ink-accent) tw:text-[0.78rem] tw:font-[700] tw:tracking-[0.08em] tw:uppercase tw:dark:[.page_.generated-course-learning-grid_.content-block-card_&]:text-[#f7dca8]">
@@ -593,25 +607,44 @@ function MermaidBlock({
       </div>
       {toText(block.title) && <h3>{toText(block.title)}</h3>}
       {block.md_content ? (
-        <button
-          type="button"
-          className="content-preview-trigger content-preview-diagram-trigger tw:block tw:w-[100%] tw:m-[12px_0] tw:p-[0] tw:text-left tw:[border:0] tw:[background:transparent] tw:[cursor:zoom-in] tw:focus-visible:[outline:2px_solid_rgba(var(--accent-rgb),_0.84)] tw:focus-visible:[outline-offset:3px]"
-          onClick={() =>
-            onPreview({
-              type: 'diagram',
-              chart: toText(block.md_content),
-              lessonId,
-              blockId: index,
-            })
-          }
-          aria-label={`Открыть схему${block.title ? `: ${toText(block.title)}` : ''}`}
-        >
-          <MermaidDiagram
-            chart={block.md_content}
-            lessonId={lessonId}
-            blockId={index}
-          />
-        </button>
+        <>
+          <button
+            type="button"
+            className="content-preview-trigger content-preview-diagram-trigger tw:block tw:w-[100%] tw:m-[12px_0] tw:p-[0] tw:text-left tw:[border:0] tw:[background:transparent] tw:[cursor:zoom-in] tw:focus-visible:[outline:2px_solid_rgba(var(--accent-rgb),_0.84)] tw:focus-visible:[outline-offset:3px]"
+            onClick={() =>
+              onPreview({
+                type: 'diagram',
+                chart: toText(block.md_content),
+                lessonId,
+                blockId: index,
+              })
+            }
+            aria-label={`Открыть схему${block.title ? `: ${toText(block.title)}` : ''}`}
+          >
+            <MermaidDiagram
+              chart={block.md_content}
+              lessonId={lessonId}
+              blockId={index}
+            />
+          </button>
+          {onAskAboutDiagram ? (
+            <button
+              type="button"
+              className="tw:min-h-[36px] tw:mt-[8px] tw:inline-flex tw:items-center tw:gap-[7px] tw:rounded-[9px] tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:px-[11px] tw:py-[6px] tw:text-[13px] tw:font-semibold tw:text-(--ink-accent) tw:cursor-pointer tw:hover:border-(--accent-soft) tw:focus-visible:outline-2 tw:focus-visible:outline-offset-2 tw:focus-visible:outline-(--ink-accent) tw:[border-width:1px]"
+              onClick={() =>
+                onAskAboutDiagram(
+                  toText(block.md_content),
+                  index + 1,
+                  toText(block.title) || undefined,
+                )
+              }
+              aria-label={`Спросить ИИ о схеме${block.title ? `: ${toText(block.title)}` : ''}`}
+            >
+              <span aria-hidden="true">✦</span>
+              Спросить ИИ о схеме
+            </button>
+          ) : null}
+        </>
       ) : (
         <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
           Код диаграммы отсутствует.
@@ -730,6 +763,11 @@ function renderContentBlock(
   ownerUserId: string | null | undefined,
   lessonId: string | null | undefined,
   documentTitle?: string,
+  onAskAboutDiagram?: (
+    source: string,
+    blockNumber: number,
+    title?: string,
+  ) => void,
 ) {
   const normalizedBlock = {
     ...block,
@@ -790,6 +828,7 @@ function renderContentBlock(
           index={index}
           onPreview={onPreview}
           lessonId={lessonId}
+          onAskAboutDiagram={onAskAboutDiagram}
         />
       );
     case 'math_formula':
@@ -833,7 +872,14 @@ function renderContentBlock(
 /** Теория урока: контент-блоки всех типов (текст, код, Mermaid, квиз…). */
 export const ContentBlocks = forwardRef<HTMLElement, ContentBlocksProps>(
   function ContentBlocks(
-    { blocks, ownerUserId, lessonId, startIndex = 0, documentTitle },
+    {
+      blocks,
+      ownerUserId,
+      lessonId,
+      startIndex = 0,
+      documentTitle,
+      onAskAboutDiagram,
+    },
     ref,
   ) {
     const [preview, setPreview] = useState<ContentPreview | null>(null);
@@ -871,6 +917,7 @@ export const ContentBlocks = forwardRef<HTMLElement, ContentBlocksProps>(
                   ownerUserId,
                   lessonId,
                   documentTitle,
+                  onAskAboutDiagram,
                 )}
                 <ContentBlockSources sources={block.sources} />
               </div>
@@ -882,6 +929,7 @@ export const ContentBlocks = forwardRef<HTMLElement, ContentBlocksProps>(
                 ownerUserId,
                 lessonId,
                 documentTitle,
+                onAskAboutDiagram,
               )
             ),
           )}

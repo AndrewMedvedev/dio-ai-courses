@@ -17,6 +17,7 @@ export {
 export {
   createAgentConversationKey,
   createInitialGenerationState,
+  MAX_AGENT_MESSAGE_LENGTH,
   useAgentStore,
   type GenerationPatch,
   type SendAgentMessageParams,

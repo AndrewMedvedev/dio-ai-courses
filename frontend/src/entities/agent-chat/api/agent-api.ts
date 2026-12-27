@@ -105,9 +105,7 @@ export async function askMentorAgent(
     await jsonRequest(
       `/agents/mentor/${encodeURIComponent(versionId)}`,
       'POST',
-      {
-        ...toAgentChatPayload(payload),
-      },
+      toAgentChatPayload(payload),
       options,
     ),
   );

@@ -69,6 +69,7 @@ import {
 } from '@/entities/session';
 import {
   createAgentConversationKey,
+  MAX_AGENT_MESSAGE_LENGTH,
   useAgentStore,
 } from '@/entities/agent-chat';
 import {
@@ -2620,15 +2621,15 @@ void test('deep lesson reload requests theory immediately and ignores changes to
       calls.filter((url) => url.endsWith(`/lessons/${lessonId}/theory`)).length,
       1,
     );
-    const chatButtons = () =>
+    const persistentChatButtons = () =>
       page!.root.findAllByProps({ 'aria-label': 'Открыть ИИ-чат' });
-    assert.equal(chatButtons().length, 1);
+    assert.equal(persistentChatButtons().length, 0);
     for (const tab of ['Проверочные вопросы', 'Практика']) {
       await click(page.root.findByProps({ 'aria-label': tab }));
-      assert.equal(chatButtons().length, 0);
+      assert.equal(persistentChatButtons().length, 0);
     }
     await click(page.root.findByProps({ 'aria-label': 'Теория' }));
-    assert.equal(chatButtons().length, 1);
+    assert.equal(persistentChatButtons().length, 0);
   } finally {
     if (page) await unmount(page);
     release();
@@ -2641,6 +2642,91 @@ void test('deep lesson reload requests theory immediately and ignores changes to
       Object.defineProperty(globalThis, 'document', originalDocument);
     else Reflect.deleteProperty(globalThis, 'document');
   }
+});
+
+void test('mentor retry reuses the failed user message and sends pinned course context once', async () => {
+  const key = createAgentConversationKey(
+    'mentor',
+    'mentor-course-retry',
+    'pinned-version:mentor-lesson-retry',
+  );
+  const content = 'Объяснить проще\n\nВыделенный фрагмент:\n«Выбранная цитата»';
+
+  const payloads: Array<Record<string, unknown>> = [];
+  let attempts = 0;
+  responder = (url, options) => {
+    assert.ok(url.endsWith('/agents/mentor/pinned-version'));
+    const requestBody = options?.body;
+    if (typeof requestBody !== 'string')
+      throw new Error('Mentor request body must be JSON text.');
+    payloads.push(JSON.parse(requestBody) as Record<string, unknown>);
+    attempts += 1;
+    if (attempts === 1)
+      return new Response('temporary failure', { status: 500 });
+    return Response.json({
+      content: 'Фактический ответ',
+      chat_id: 'mentor-chat',
+    });
+  };
+
+  const store = useAgentStore.getState();
+  store.initializeConversation({
+    key,
+    agent: 'mentor',
+    courseId: 'mentor-course-retry',
+  });
+  const request = {
+    key,
+    agent: 'mentor' as const,
+    courseId: 'mentor-course-retry',
+    versionId: 'pinned-version',
+    content,
+  };
+  await assert.rejects(store.sendMessage(request));
+  assert.equal(useAgentStore.getState().conversations[key].messages.length, 1);
+  assert.equal(
+    useAgentStore.getState().conversations[key].error.length > 0,
+    true,
+  );
+
+  await store.sendMessage({ ...request, retryLastUserMessage: true });
+  const conversation = useAgentStore.getState().conversations[key];
+  assert.equal(conversation.messages.length, 2);
+  assert.equal(conversation.messages[0].text, content);
+  assert.equal(conversation.messages[1].text, 'Фактический ответ');
+  assert.equal(conversation.status, 'success');
+  assert.equal(attempts, 2);
+  assert.deepEqual(payloads[0], payloads[1]);
+  assert.deepEqual(payloads[0], { role: 'user', content });
+});
+
+void test('agent message limit rejects the complete oversized context without sending it', async () => {
+  const key = createAgentConversationKey(
+    'mentor',
+    'mentor-course-limit',
+    'pinned-version:mentor-lesson-limit',
+  );
+  let sent = false;
+  responder = () => {
+    sent = true;
+    return Response.json({ content: 'Unexpected response' });
+  };
+  useAgentStore.getState().initializeConversation({
+    key,
+    agent: 'mentor',
+    courseId: 'mentor-course-limit',
+  });
+  await assert.rejects(
+    useAgentStore.getState().sendMessage({
+      key,
+      agent: 'mentor',
+      courseId: 'mentor-course-limit',
+      versionId: 'pinned-version',
+      content: 'x'.repeat(MAX_AGENT_MESSAGE_LENGTH + 1),
+    }),
+    /Максимум — 10000 символов/,
+  );
+  assert.equal(sent, false);
 });
 
 void test('failed page loading shows recovery controls and permits navigation without remounting healthy pages', async () => {

@@ -1,12 +1,20 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePersistenceScope } from '@/entities/session';
 import { useLocalState } from '@/shared/lib/storage';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
+import {
+  canStartContextualRequest,
+  contextualRequestKey,
+  type ContextualRequestIdentity,
+} from './contextual-request';
 import {
   createAgentConversationKey,
+  MAX_AGENT_MESSAGE_LENGTH,
   useAgentStore,
 } from '@/entities/agent-chat';
 import {
   AiChatPanel,
+  ChatButton,
   ChatComposer,
   ChatEmpty,
   ChatIconButton,
@@ -16,6 +24,7 @@ import {
   ChatThread,
   ChatTyping,
   IconDownload,
+  IconNewChat,
 } from '@/shared/ui/ai-chat';
 
 const QUICK_PROMPTS = [
@@ -37,6 +46,9 @@ export interface LessonAiChatProps {
   isOpen: boolean;
   onClose: () => void;
   onAssistantResponse?: () => void;
+  chatInstanceKey?: string;
+  contextualRequest?: ContextualRequestIdentity | null;
+  onContextualRequestStarted?: (requestId: number) => void;
 }
 
 /** Чат с ИИ-наставником по материалам урока — в общей панели ИИ-чата справа. */
@@ -51,11 +63,15 @@ export function LessonAiChat({
   isOpen,
   onClose,
   onAssistantResponse,
+  chatInstanceKey = '',
+  contextualRequest,
+  onContextualRequestStarted,
 }: LessonAiChatProps) {
   const scope = usePersistenceScope();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const latestAssistantMessageRef = useRef<string | null>(null);
   const didObserveMessagesRef = useRef(false);
+  const handledContextRequestRef = useRef<string | null>(null);
   const conversationKey = useMemo(
     () =>
       createAgentConversationKey(
@@ -78,11 +94,14 @@ export function LessonAiChat({
   );
   const sendAgentMessage = useAgentStore((state) => state.sendMessage);
   const cancelRequest = useAgentStore((state) => state.cancelRequest);
+  const clearConversation = useAgentStore((state) => state.clearConversation);
+  const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false);
   const messages = useMemo(
     () => conversation?.messages || [],
     [conversation?.messages],
   );
   const isSending = conversation?.status === 'loading';
+  const lastMessage = messages[messages.length - 1];
 
   useEffect(() => {
     initializeConversation({
@@ -114,24 +133,101 @@ export function LessonAiChat({
     }
   }, [isOpen, messages, onAssistantResponse]);
 
-  const sendMessage = async (value: string = inputValue) => {
-    const prompt = value.trim();
-    if (!prompt || isSending || !courseId || !courseVersionId) return;
+  const sendMessage = useCallback(
+    async (
+      value: string = inputValue,
+      retryLastUserMessage = false,
+      onStarted?: () => void,
+      displayContent?: string,
+    ): Promise<boolean> => {
+      const prompt = value.trim();
+      const currentConversation =
+        useAgentStore.getState().conversations[conversationKey];
+      if (
+        !prompt ||
+        currentConversation?.status === 'loading' ||
+        !courseId ||
+        !courseVersionId
+      ) {
+        return false;
+      }
 
-    setInputValue('');
-    try {
-      await sendAgentMessage({
-        key: conversationKey,
-        agent: 'mentor',
-        courseId,
-        versionId: courseVersionId,
-        content: prompt,
-        contentBlocks,
-      });
-    } catch {
-      setInputValue((current) => current || prompt);
+      if (prompt.length > MAX_AGENT_MESSAGE_LENGTH) {
+        setInputValue(prompt);
+        return false;
+      }
+
+      setInputValue('');
+      try {
+        const request = sendAgentMessage({
+          key: conversationKey,
+          agent: 'mentor',
+          courseId,
+          versionId: courseVersionId,
+          content: prompt,
+          displayContent,
+          contentBlocks,
+          retryLastUserMessage,
+        });
+        onStarted?.();
+        await request;
+        return true;
+      } catch {
+        setInputValue((current) => current || prompt);
+        return false;
+      }
+    },
+    [
+      contentBlocks,
+      conversationKey,
+      courseId,
+      courseVersionId,
+      inputValue,
+      sendAgentMessage,
+      setInputValue,
+    ],
+  );
+
+  const requestKey = contextualRequest
+    ? contextualRequestKey(contextualRequest)
+    : null;
+
+  useEffect(() => {
+    if (
+      !contextualRequest ||
+      !canStartContextualRequest({
+        request: contextualRequest,
+        conversationKey,
+        chatInstanceKey,
+        isOpen,
+        isBusy: isSending,
+        hasCourseIds: Boolean(courseId && courseVersionId),
+        handledRequestKey: handledContextRequestRef.current,
+      })
+    ) {
+      return;
     }
-  };
+    void sendMessage(
+      contextualRequest.content,
+      false,
+      () => {
+        handledContextRequestRef.current = requestKey;
+        onContextualRequestStarted?.(contextualRequest.id);
+      },
+      contextualRequest.displayContent,
+    );
+  }, [
+    chatInstanceKey,
+    contextualRequest,
+    conversationKey,
+    courseId,
+    courseVersionId,
+    isOpen,
+    isSending,
+    onContextualRequestStarted,
+    requestKey,
+    sendMessage,
+  ]);
 
   return (
     <AiChatPanel
@@ -141,16 +237,26 @@ export function LessonAiChat({
       tag="Урок"
       title={lessonTitle || 'Материалы урока'}
       initialFocusRef={inputRef}
-      className="lesson-page-ai-chat"
+      className="lesson-page-ai-chat tw:box-border tw:max-1024:[padding-top:env(safe-area-inset-top)] tw:max-1024:[padding-right:env(safe-area-inset-right)] tw:max-1024:[padding-bottom:env(safe-area-inset-bottom)] tw:max-1024:[padding-left:env(safe-area-inset-left)]"
       headerActions={
-        onDownloadSummary ? (
-          <ChatIconButton
-            label="Сохранить конспект урока в PDF"
-            onClick={onDownloadSummary}
-          >
-            <IconDownload />
-          </ChatIconButton>
-        ) : null
+        <>
+          {messages.length > 0 ? (
+            <ChatIconButton
+              label="Очистить чат"
+              onClick={() => setIsClearConfirmOpen(true)}
+            >
+              <IconNewChat />
+            </ChatIconButton>
+          ) : null}
+          {onDownloadSummary ? (
+            <ChatIconButton
+              label="Сохранить конспект урока в PDF"
+              onClick={onDownloadSummary}
+            >
+              <IconDownload />
+            </ChatIconButton>
+          ) : null}
+        </>
       }
     >
       <ChatThread
@@ -185,7 +291,29 @@ export function LessonAiChat({
         ))}
         {isSending ? <ChatTyping label="Готовлю ответ…" /> : null}
         {conversation?.error ? (
-          <ChatNotice tone="error">{conversation.error}</ChatNotice>
+          <ChatNotice
+            tone="error"
+            actions={
+              conversation.status === 'error' &&
+              lastMessage?.role === 'user' ? (
+                <ChatButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={() =>
+                    void sendMessage(
+                      lastMessage.requestContent || lastMessage.text,
+                      true,
+                    )
+                  }
+                  disabled={isSending}
+                >
+                  Повторить
+                </ChatButton>
+              ) : null
+            }
+          >
+            {conversation.error}
+          </ChatNotice>
         ) : null}
       </ChatThread>
       <ChatComposer
@@ -200,6 +328,19 @@ export function LessonAiChat({
           isSending ? 'Можно написать следующий вопрос…' : 'Спросите про урок…'
         }
         ariaLabel="Сообщение для ИИ"
+      />
+      <ConfirmDialog
+        open={isClearConfirmOpen}
+        danger
+        title="Очистить чат?"
+        description="Вся переписка с ИИ по этому уроку удалится. Отменить это нельзя."
+        confirmLabel="Очистить"
+        busyLabel="Очищаем..."
+        onCancel={() => setIsClearConfirmOpen(false)}
+        onConfirm={() => {
+          clearConversation(conversationKey);
+          setIsClearConfirmOpen(false);
+        }}
       />
     </AiChatPanel>
   );

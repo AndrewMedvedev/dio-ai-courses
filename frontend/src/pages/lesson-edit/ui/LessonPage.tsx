@@ -210,8 +210,14 @@ export function LessonPage({
         chatKey={
           isCourseEditMode ? 'author:' + selectedLesson.id : selectedLesson.id
         }
+        selectionRootRef={theoryContentRef}
+        scrollContainerRef={theoryContainerRef}
         chatProps={{
           courseId: selectedCourse.id,
+          courseVersionId:
+            typeof selectedCourse.versionId === 'string'
+              ? selectedCourse.versionId
+              : undefined,
           lessonId: selectedLesson.id,
           lessonTitle: selectedLesson.title,
           contentBlocks: visibleContentBlocks,
@@ -223,194 +229,202 @@ export function LessonPage({
             }),
         }}
       >
-        <CourseNavigationTree
-          compact
-          selectedCourse={selectedCourse}
-          selectedBlock={selectedBlock}
-          selectedLessonId={selectedLesson.id}
-          selectedPracticeId=""
-          completedLessons={completedLessons}
-          completedPractices={completedPractices}
-          openBlock={openBlock}
-          openLesson={openLesson}
-          openPractice={openPractice}
-          mode="theory"
-        />
-        <article
-          ref={theoryContainerRef}
-          className={`glass-card lesson-main-card tw:border-none tw:border-[currentcolor] tw:rounded-[0] tw:sticky tw:overflow-hidden tw:overflow-y-auto tw:isolation-auto tw:p-[6px] tw:top-[16px] tw:max-h-[calc(100vh_-_32px)] tw:[border-width:0] tw:hover:border-(--glass-glow) tw:[background:transparent] tw:[box-shadow:none] tw:[&.is-editing]:static tw:max-1100:static tw:[&.is-editing]:overflow-visible tw:max-1100:overflow-y-visible tw:[backdrop-filter:none] tw:[-webkit-backdrop-filter:none] tw:[.generated-course-learning-grid_&]:min-w-[0] tw:[.generated-course-learning-grid_&]:w-[100%] tw:[&.is-editing]:max-h-[none] tw:max-1100:max-h-[none] tw:[overscroll-behavior-y:contain] tw:[scrollbar-width:thin] tw:[scrollbar-color:rgba(var(--accent-rgb),_0.55)_transparent] tw:max-1100:min-h-[auto] tw:no-backdrop-filter:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[background:var(--glass-fallback-bg)] tw:[&:not(.lesson-main-card)]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[&:not(.lesson-main-card)]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[&:not(.lesson-main-card)]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:sticky tw:[&::before]:top-[-6px] tw:[&::before]:inset-[auto] tw:[&::before]:z-[20] tw:[&::before]:rounded-[20px_20px_0_0] tw:[&::before]:block tw:[&::before]:w-[calc(100%_+_12px)] tw:[&::before]:h-[52px] tw:[&::before]:ml-[-6px] tw:[&::before]:mb-[-52px] tw:[&::before]:pointer-events-none tw:[&::before]:opacity-[0] tw:[&::before]:[content:''] tw:[&::before]:[background:linear-gradient(_180deg,_rgba(245,_241,_232,_0.98)_0%,_rgba(245,_241,_232,_0.98)_30%,_rgba(245,_241,_232,_0.84)_58%,_rgba(245,_241,_232,_0)_100%_)] tw:[&::before]:[box-shadow:none] tw:[&::before]:[backdrop-filter:blur(12px)] tw:[&::before]:[-webkit-backdrop-filter:blur(12px)] tw:[&.is-scrolled]:[&::before]:opacity-[1] tw:[&::before]:[transform:translateY(-8px)] tw:[&::before]:[transition:opacity_160ms_ease,_transform_160ms_ease] tw:[&::after]:[content:none] tw:dark:[&::before]:[background:linear-gradient(_180deg,_rgba(31,_31,_31,_0.98)_0%,_rgba(31,_31,_31,_0.98)_30%,_rgba(31,_31,_31,_0.86)_58%,_rgba(31,_31,_31,_0)_100%_)] tw:[&.is-scrolled]:[&::before]:[transform:translateY(0)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1] ${isCourseEditMode ? 'is-editing' : ''}`}
-          onScroll={(event) => {
-            event.currentTarget.classList.toggle(
-              'is-scrolled',
-              event.currentTarget.scrollTop > 8,
-            );
-          }}
-        >
-          <div className="lesson-scroll-frame tw:[&:has(.lesson-draft-preview)]:p-0! tw:[&:has(.lesson-draft-preview)]:bg-(--panel-bg)! tw:[&:has(.lesson-draft-preview)]:shadow-none! tw:relative tw:isolate tw:overflow-visible tw:w-[100%] tw:min-w-[0] tw:p-[clamp(28px,_3vw,_42px)] tw:border-solid tw:border-(--glass-border) tw:rounded-[24px] tw:[border-width:1px] tw:dark:border-[rgba(233,_222,_203,_0.24)] tw:[background:var(--glass-bg-strong)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[-webkit-backdrop-filter:none] tw:[backdrop-filter:none] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:pointer-events-none tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[&::after]:[content:none] tw:[&_.glass-card]:[background:var(--glass-bg-strong)] tw:[&_.glass-card]:[backdrop-filter:none] tw:[&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
-            <div
-              className="lesson-mode-switch tw:inline-flex tw:flex-wrap tw:box-border tw:max-w-full tw:items-center tw:gap-[4px] tw:mb-[14px] tw:p-[4px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.34)] tw:rounded-[10px] tw:[.generated-course-learning-grid_&]:mb-[0] tw:[border-width:1px] tw:dark:border-[rgba(var(--accent-rgb),_0.42)] tw:[background:var(--glass-bg-strong)] tw:[.generated-course-learning-grid_&]:[justify-self:start]"
-              role="tablist"
-              aria-label="Тип материала"
+        {({ askAboutDiagram }) => (
+          <>
+            <CourseNavigationTree
+              compact
+              selectedCourse={selectedCourse}
+              selectedBlock={selectedBlock}
+              selectedLessonId={selectedLesson.id}
+              selectedPracticeId=""
+              completedLessons={completedLessons}
+              completedPractices={completedPractices}
+              openBlock={openBlock}
+              openLesson={openLesson}
+              openPractice={openPractice}
+              mode="theory"
+            />
+            <article
+              ref={theoryContainerRef}
+              tabIndex={-1}
+              className={`glass-card lesson-main-card tw:border-none tw:border-[currentcolor] tw:rounded-[0] tw:sticky tw:overflow-hidden tw:overflow-y-auto tw:isolation-auto tw:p-[6px] tw:top-[16px] tw:max-h-[calc(100vh_-_32px)] tw:[border-width:0] tw:hover:border-(--glass-glow) tw:[background:transparent] tw:[box-shadow:none] tw:[&.is-editing]:static tw:max-1100:static tw:[&.is-editing]:overflow-visible tw:max-1100:overflow-y-visible tw:[backdrop-filter:none] tw:[-webkit-backdrop-filter:none] tw:[.generated-course-learning-grid_&]:min-w-[0] tw:[.generated-course-learning-grid_&]:w-[100%] tw:[&.is-editing]:max-h-[none] tw:max-1100:max-h-[none] tw:[overscroll-behavior-y:contain] tw:[scrollbar-width:thin] tw:[scrollbar-color:rgba(var(--accent-rgb),_0.55)_transparent] tw:max-1100:min-h-[auto] tw:no-backdrop-filter:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[background:var(--glass-fallback-bg)] tw:[&:not(.lesson-main-card)]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[&:not(.lesson-main-card)]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[&:not(.lesson-main-card)]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:sticky tw:[&::before]:top-[-6px] tw:[&::before]:inset-[auto] tw:[&::before]:z-[20] tw:[&::before]:rounded-[20px_20px_0_0] tw:[&::before]:block tw:[&::before]:w-[calc(100%_+_12px)] tw:[&::before]:h-[52px] tw:[&::before]:ml-[-6px] tw:[&::before]:mb-[-52px] tw:[&::before]:pointer-events-none tw:[&::before]:opacity-[0] tw:[&::before]:[content:''] tw:[&::before]:[background:linear-gradient(_180deg,_rgba(245,_241,_232,_0.98)_0%,_rgba(245,_241,_232,_0.98)_30%,_rgba(245,_241,_232,_0.84)_58%,_rgba(245,_241,_232,_0)_100%_)] tw:[&::before]:[box-shadow:none] tw:[&::before]:[backdrop-filter:blur(12px)] tw:[&::before]:[-webkit-backdrop-filter:blur(12px)] tw:[&.is-scrolled]:[&::before]:opacity-[1] tw:[&::before]:[transform:translateY(-8px)] tw:[&::before]:[transition:opacity_160ms_ease,_transform_160ms_ease] tw:[&::after]:[content:none] tw:dark:[&::before]:[background:linear-gradient(_180deg,_rgba(31,_31,_31,_0.98)_0%,_rgba(31,_31,_31,_0.98)_30%,_rgba(31,_31,_31,_0.86)_58%,_rgba(31,_31,_31,_0)_100%_)] tw:[&.is-scrolled]:[&::before]:[transform:translateY(0)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1] ${isCourseEditMode ? 'is-editing' : ''}`}
+              onScroll={(event) => {
+                event.currentTarget.classList.toggle(
+                  'is-scrolled',
+                  event.currentTarget.scrollTop > 8,
+                );
+              }}
             >
-              <button
-                type="button"
-                role="tab"
-                className={`${lessonTabClass} ${activeTab === 'theory' ? 'is-active' : ''}`}
-                aria-selected={activeTab === 'theory'}
-                onClick={() => setLessonActiveTab(selectedLesson.id, 'theory')}
-              >
-                Теория
-              </button>
-              <>
-                {policy.tests && (
+              <div className="lesson-scroll-frame tw:[&:has(.lesson-draft-preview)]:p-0! tw:[&:has(.lesson-draft-preview)]:bg-(--panel-bg)! tw:[&:has(.lesson-draft-preview)]:shadow-none! tw:relative tw:isolate tw:overflow-visible tw:w-[100%] tw:min-w-[0] tw:p-[clamp(28px,_3vw,_42px)] tw:border-solid tw:border-(--glass-border) tw:rounded-[24px] tw:[border-width:1px] tw:dark:border-[rgba(233,_222,_203,_0.24)] tw:[background:var(--glass-bg-strong)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[-webkit-backdrop-filter:none] tw:[backdrop-filter:none] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:pointer-events-none tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[&::after]:[content:none] tw:[&_.glass-card]:[background:var(--glass-bg-strong)] tw:[&_.glass-card]:[backdrop-filter:none] tw:[&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
+                <div
+                  className="lesson-mode-switch tw:inline-flex tw:flex-wrap tw:box-border tw:max-w-full tw:items-center tw:gap-[4px] tw:mb-[14px] tw:p-[4px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.34)] tw:rounded-[10px] tw:[.generated-course-learning-grid_&]:mb-[0] tw:[border-width:1px] tw:dark:border-[rgba(var(--accent-rgb),_0.42)] tw:[background:var(--glass-bg-strong)] tw:[.generated-course-learning-grid_&]:[justify-self:start]"
+                  role="tablist"
+                  aria-label="Тип материала"
+                >
                   <button
                     type="button"
                     role="tab"
-                    className={`${lessonTabClass} ${activeTab === 'questions' ? 'is-active' : ''}`}
-                    aria-selected={activeTab === 'questions'}
+                    className={`${lessonTabClass} ${activeTab === 'theory' ? 'is-active' : ''}`}
+                    aria-selected={activeTab === 'theory'}
                     onClick={() =>
-                      setLessonActiveTab(selectedLesson.id, 'questions')
+                      setLessonActiveTab(selectedLesson.id, 'theory')
                     }
                   >
-                    Проверочные вопросы
+                    Теория
                   </button>
-                )}
-                {policy.practice && (
-                  <button
-                    type="button"
-                    role="tab"
-                    className={`${lessonTabClass} ${activeTab === 'practice' ? 'is-active' : ''}`}
-                    aria-selected={activeTab === 'practice'}
-                    onClick={() =>
-                      setLessonActiveTab(selectedLesson.id, 'practice')
-                    }
-                    disabled={!selectedBlock.id || !selectedLesson.id}
-                  >
-                    Практика
-                  </button>
-                )}
-              </>
-            </div>
-            {activeTab === 'questions' ? (
-              <LessonTestAgent
-                courseId={selectedCourse.id}
-                key={`${selectedBlock.id}:${selectedLesson.id}:test`}
-                moduleId={selectedBlock.id}
-                lessonId={selectedLesson.id}
-              />
-            ) : activeTab === 'practice' ? (
-              <LessonPracticeAgent
-                courseId={selectedCourse.id}
-                key={`${selectedBlock.id}:${selectedLesson.id}:practice`}
-                moduleId={selectedBlock.id}
-                lessonId={selectedLesson.id}
-              />
-            ) : (
-              <>
-                {isCourseEditMode && (
-                  <div className="course-editor-panel lesson-editor-panel tw:mt-[16px] tw:rounded-[14px] tw:p-[12px] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)]">
-                    <div className="course-editor-grid tw:grid tw:grid-cols-[repeat(2,_minmax(0,_1fr))] tw:gap-[14px] tw:w-[100%] tw:min-w-[0] tw:max-760:grid-cols-[1fr]">
-                      <label className="course-editor-field tw:grid tw:gap-[7px] tw:min-w-[0]">
-                        <span className="tw:text-[0.72rem] tw:text-(--muted) tw:font-[700] tw:tracking-[0.05em] tw:uppercase tw:wrap-anywhere tw:dark:text-[#cfc2ad]">
-                          Название урока
-                        </span>
-                        <input
-                          className="tw:w-[100%] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.28)] tw:rounded-[12px] tw:text-(--text) tw:p-[11px_13px] tw:text-[0.96rem] tw:leading-[1.45] tw:max-w-[100%] tw:min-h-[46px] tw:[border-width:1px] tw:focus:border-[rgba(var(--accent-rgb),_0.72)] tw:dark:border-[rgba(255,_255,_255,_0.18)] tw:[background:rgba(var(--accent-soft-rgb),_0.07)] tw:dark:text-[#f2e7d4] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-weight:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:[outline:none] tw:[transition:border-color_0.2s_ease,_background_0.2s_ease,_box-shadow_0.2s_ease] tw:placeholder:text-(--muted) tw:placeholder:opacity-[0.78] tw:dark:focus:border-[rgba(203,_170,_203,_0.72)] tw:dark:[background:rgba(255,_255,_255,_0.035)] tw:focus:[background:rgba(var(--accent-rgb),_0.09)] tw:focus:[box-shadow:0_0_0_3px_rgba(var(--accent-rgb),_0.08)] tw:dark:focus:[background:rgba(255,_255,_255,_0.07)] tw:dark:focus:[box-shadow:0_0_0_3px_rgba(203,_170,_203,_0.1)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:var(--glass-bg-strong)] tw:dark:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:rgba(255,_255,_255,_0.035)] tw:dark:focus:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[&&&&]:[background:rgba(255,_255,_255,_0.07)]"
-                          value={selectedLesson.title}
-                          onChange={(event) =>
-                            updateLesson(selectedLesson.id, {
-                              title: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="course-editor-field tw:grid tw:gap-[7px] tw:min-w-[0]">
-                        <span className="tw:text-[0.72rem] tw:text-(--muted) tw:font-[700] tw:tracking-[0.05em] tw:uppercase tw:wrap-anywhere tw:dark:text-[#cfc2ad]">
-                          Длительность
-                        </span>
-                        <input
-                          className="tw:w-[100%] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.28)] tw:rounded-[12px] tw:text-(--text) tw:p-[11px_13px] tw:text-[0.96rem] tw:leading-[1.45] tw:max-w-[100%] tw:min-h-[46px] tw:[border-width:1px] tw:focus:border-[rgba(var(--accent-rgb),_0.72)] tw:dark:border-[rgba(255,_255,_255,_0.18)] tw:[background:rgba(var(--accent-soft-rgb),_0.07)] tw:dark:text-[#f2e7d4] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-weight:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:[outline:none] tw:[transition:border-color_0.2s_ease,_background_0.2s_ease,_box-shadow_0.2s_ease] tw:placeholder:text-(--muted) tw:placeholder:opacity-[0.78] tw:dark:focus:border-[rgba(203,_170,_203,_0.72)] tw:dark:[background:rgba(255,_255,_255,_0.035)] tw:focus:[background:rgba(var(--accent-rgb),_0.09)] tw:focus:[box-shadow:0_0_0_3px_rgba(var(--accent-rgb),_0.08)] tw:dark:focus:[background:rgba(255,_255,_255,_0.07)] tw:dark:focus:[box-shadow:0_0_0_3px_rgba(203,_170,_203,_0.1)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:var(--glass-bg-strong)] tw:dark:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:rgba(255,_255,_255,_0.035)] tw:dark:focus:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[&&&&]:[background:rgba(255,_255,_255,_0.07)]"
-                          value={selectedLesson.duration}
-                          onChange={(event) =>
-                            updateLesson(selectedLesson.id, {
-                              duration: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="course-editor-field course-editor-field-wide tw:grid tw:gap-[7px] tw:col-[1_/_-1] tw:min-w-[0] tw:max-700:col-[auto]">
-                        <span className="tw:text-[0.72rem] tw:text-(--muted) tw:font-[700] tw:tracking-[0.05em] tw:uppercase tw:wrap-anywhere tw:dark:text-[#cfc2ad]">
-                          Краткое описание
-                        </span>
-                        <textarea
-                          className="tw:w-[100%] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.28)] tw:rounded-[12px] tw:text-(--text) tw:p-[12px_13px] tw:text-[0.96rem] tw:leading-[1.45] tw:min-h-[105px] tw:resize-y tw:max-w-[100%] tw:[border-width:1px] tw:focus:border-[rgba(var(--accent-rgb),_0.72)] tw:dark:border-[rgba(255,_255,_255,_0.18)] tw:[background:rgba(var(--accent-soft-rgb),_0.07)] tw:dark:text-[#f2e7d4] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-weight:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:[outline:none] tw:[transition:border-color_0.2s_ease,_background_0.2s_ease,_box-shadow_0.2s_ease] tw:placeholder:text-(--muted) tw:placeholder:opacity-[0.78] tw:dark:focus:border-[rgba(203,_170,_203,_0.72)] tw:dark:[background:rgba(255,_255,_255,_0.035)] tw:focus:[background:rgba(var(--accent-rgb),_0.09)] tw:focus:[box-shadow:0_0_0_3px_rgba(var(--accent-rgb),_0.08)] tw:dark:focus:[background:rgba(255,_255,_255,_0.07)] tw:dark:focus:[box-shadow:0_0_0_3px_rgba(203,_170,_203,_0.1)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:var(--glass-bg-strong)] tw:dark:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:rgba(255,_255,_255,_0.035)] tw:dark:focus:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[&&&&]:[background:rgba(255,_255,_255,_0.07)]"
-                          value={selectedLesson.summary || ''}
-                          onChange={(event) =>
-                            updateLesson(selectedLesson.id, {
-                              summary: event.target.value,
-                            })
-                          }
-                        />
-                      </label>
-                    </div>
+                  <>
+                    {policy.tests && (
+                      <button
+                        type="button"
+                        role="tab"
+                        className={`${lessonTabClass} ${activeTab === 'questions' ? 'is-active' : ''}`}
+                        aria-selected={activeTab === 'questions'}
+                        onClick={() =>
+                          setLessonActiveTab(selectedLesson.id, 'questions')
+                        }
+                      >
+                        Проверочные вопросы
+                      </button>
+                    )}
+                    {policy.practice && (
+                      <button
+                        type="button"
+                        role="tab"
+                        className={`${lessonTabClass} ${activeTab === 'practice' ? 'is-active' : ''}`}
+                        aria-selected={activeTab === 'practice'}
+                        onClick={() =>
+                          setLessonActiveTab(selectedLesson.id, 'practice')
+                        }
+                        disabled={!selectedBlock.id || !selectedLesson.id}
+                      >
+                        Практика
+                      </button>
+                    )}
+                  </>
+                </div>
+                {activeTab === 'questions' ? (
+                  <LessonTestAgent
+                    courseId={selectedCourse.id}
+                    key={`${selectedBlock.id}:${selectedLesson.id}:test`}
+                    moduleId={selectedBlock.id}
+                    lessonId={selectedLesson.id}
+                  />
+                ) : activeTab === 'practice' ? (
+                  <LessonPracticeAgent
+                    courseId={selectedCourse.id}
+                    key={`${selectedBlock.id}:${selectedLesson.id}:practice`}
+                    moduleId={selectedBlock.id}
+                    lessonId={selectedLesson.id}
+                  />
+                ) : (
+                  <>
+                    {isCourseEditMode && (
+                      <div className="course-editor-panel lesson-editor-panel tw:mt-[16px] tw:rounded-[14px] tw:p-[12px] tw:[border:1px_solid_rgba(var(--accent-rgb),_0.34)] tw:[background:rgba(var(--accent-rgb),_0.08)]">
+                        <div className="course-editor-grid tw:grid tw:grid-cols-[repeat(2,_minmax(0,_1fr))] tw:gap-[14px] tw:w-[100%] tw:min-w-[0] tw:max-760:grid-cols-[1fr]">
+                          <label className="course-editor-field tw:grid tw:gap-[7px] tw:min-w-[0]">
+                            <span className="tw:text-[0.72rem] tw:text-(--muted) tw:font-[700] tw:tracking-[0.05em] tw:uppercase tw:wrap-anywhere tw:dark:text-[#cfc2ad]">
+                              Название урока
+                            </span>
+                            <input
+                              className="tw:w-[100%] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.28)] tw:rounded-[12px] tw:text-(--text) tw:p-[11px_13px] tw:text-[0.96rem] tw:leading-[1.45] tw:max-w-[100%] tw:min-h-[46px] tw:[border-width:1px] tw:focus:border-[rgba(var(--accent-rgb),_0.72)] tw:dark:border-[rgba(255,_255,_255,_0.18)] tw:[background:rgba(var(--accent-soft-rgb),_0.07)] tw:dark:text-[#f2e7d4] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-weight:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:[outline:none] tw:[transition:border-color_0.2s_ease,_background_0.2s_ease,_box-shadow_0.2s_ease] tw:placeholder:text-(--muted) tw:placeholder:opacity-[0.78] tw:dark:focus:border-[rgba(203,_170,_203,_0.72)] tw:dark:[background:rgba(255,_255,_255,_0.035)] tw:focus:[background:rgba(var(--accent-rgb),_0.09)] tw:focus:[box-shadow:0_0_0_3px_rgba(var(--accent-rgb),_0.08)] tw:dark:focus:[background:rgba(255,_255,_255,_0.07)] tw:dark:focus:[box-shadow:0_0_0_3px_rgba(203,_170,_203,_0.1)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:var(--glass-bg-strong)] tw:dark:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:rgba(255,_255,_255,_0.035)] tw:dark:focus:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[&&&&]:[background:rgba(255,_255,_255,_0.07)]"
+                              value={selectedLesson.title}
+                              onChange={(event) =>
+                                updateLesson(selectedLesson.id, {
+                                  title: event.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="course-editor-field tw:grid tw:gap-[7px] tw:min-w-[0]">
+                            <span className="tw:text-[0.72rem] tw:text-(--muted) tw:font-[700] tw:tracking-[0.05em] tw:uppercase tw:wrap-anywhere tw:dark:text-[#cfc2ad]">
+                              Длительность
+                            </span>
+                            <input
+                              className="tw:w-[100%] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.28)] tw:rounded-[12px] tw:text-(--text) tw:p-[11px_13px] tw:text-[0.96rem] tw:leading-[1.45] tw:max-w-[100%] tw:min-h-[46px] tw:[border-width:1px] tw:focus:border-[rgba(var(--accent-rgb),_0.72)] tw:dark:border-[rgba(255,_255,_255,_0.18)] tw:[background:rgba(var(--accent-soft-rgb),_0.07)] tw:dark:text-[#f2e7d4] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-weight:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:[outline:none] tw:[transition:border-color_0.2s_ease,_background_0.2s_ease,_box-shadow_0.2s_ease] tw:placeholder:text-(--muted) tw:placeholder:opacity-[0.78] tw:dark:focus:border-[rgba(203,_170,_203,_0.72)] tw:dark:[background:rgba(255,_255,_255,_0.035)] tw:focus:[background:rgba(var(--accent-rgb),_0.09)] tw:focus:[box-shadow:0_0_0_3px_rgba(var(--accent-rgb),_0.08)] tw:dark:focus:[background:rgba(255,_255,_255,_0.07)] tw:dark:focus:[box-shadow:0_0_0_3px_rgba(203,_170,_203,_0.1)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:var(--glass-bg-strong)] tw:dark:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:rgba(255,_255,_255,_0.035)] tw:dark:focus:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[&&&&]:[background:rgba(255,_255,_255,_0.07)]"
+                              value={selectedLesson.duration}
+                              onChange={(event) =>
+                                updateLesson(selectedLesson.id, {
+                                  duration: event.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="course-editor-field course-editor-field-wide tw:grid tw:gap-[7px] tw:col-[1_/_-1] tw:min-w-[0] tw:max-700:col-[auto]">
+                            <span className="tw:text-[0.72rem] tw:text-(--muted) tw:font-[700] tw:tracking-[0.05em] tw:uppercase tw:wrap-anywhere tw:dark:text-[#cfc2ad]">
+                              Краткое описание
+                            </span>
+                            <textarea
+                              className="tw:w-[100%] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.28)] tw:rounded-[12px] tw:text-(--text) tw:p-[12px_13px] tw:text-[0.96rem] tw:leading-[1.45] tw:min-h-[105px] tw:resize-y tw:max-w-[100%] tw:[border-width:1px] tw:focus:border-[rgba(var(--accent-rgb),_0.72)] tw:dark:border-[rgba(255,_255,_255,_0.18)] tw:[background:rgba(var(--accent-soft-rgb),_0.07)] tw:dark:text-[#f2e7d4] tw:[font-style:inherit] tw:[font-variant:inherit] tw:[font-weight:inherit] tw:[font-stretch:inherit] tw:[font-family:inherit] tw:[outline:none] tw:[transition:border-color_0.2s_ease,_background_0.2s_ease,_box-shadow_0.2s_ease] tw:placeholder:text-(--muted) tw:placeholder:opacity-[0.78] tw:dark:focus:border-[rgba(203,_170,_203,_0.72)] tw:dark:[background:rgba(255,_255,_255,_0.035)] tw:focus:[background:rgba(var(--accent-rgb),_0.09)] tw:focus:[box-shadow:0_0_0_3px_rgba(var(--accent-rgb),_0.08)] tw:dark:focus:[background:rgba(255,_255,_255,_0.07)] tw:dark:focus:[box-shadow:0_0_0_3px_rgba(203,_170,_203,_0.1)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:var(--glass-bg-strong)] tw:dark:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[background:rgba(255,_255,_255,_0.035)] tw:dark:focus:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&:is(.course-editor-field_input,.course-editor-field_textarea,.course-editor-field_select)]:[&&&&]:[background:rgba(255,_255,_255,_0.07)]"
+                              value={selectedLesson.summary || ''}
+                              onChange={(event) =>
+                                updateLesson(selectedLesson.id, {
+                                  summary: event.target.value,
+                                })
+                              }
+                            />
+                          </label>
+                        </div>
 
-                    {isEditorWaitingForTheory ? (
-                      <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.72] tw:m-[10px_0_0] tw:text-[1rem] tw:tracking-[0.012em]">
+                        {isEditorWaitingForTheory ? (
+                          <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.72] tw:m-[10px_0_0] tw:text-[1rem] tw:tracking-[0.012em]">
+                            Загружаем теорию урока...
+                          </p>
+                        ) : theoryError ? (
+                          <article
+                            className="glass-card course-viewer-error tw:border-(--glass-border) tw:border-solid tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[border-width:1px] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:[.lesson-scroll-frame_&]:[background:var(--glass-bg-strong)] tw:[.lesson-scroll-frame_&]:[backdrop-filter:none] tw:[.lesson-scroll-frame_&]:[-webkit-backdrop-filter:none] tw:dark:[*_&]:[background:rgba(89,_56,_16,_0.36)] tw:[.lesson-view_&:not(.lesson-main-card)]:[background:var(--glass-bg)] tw:[.lesson-view_.glass-card_&:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:no-backdrop-filter:[.lesson-view_&]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[.lesson-view_&]:[background:var(--glass-fallback-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_.glass-card_&]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&:not(.lesson-main-card)]:[backdrop-filter:var(--glass-backdrop)] tw:[.lesson-view_.glass-card_&:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_.glass-card_&]:[backdrop-filter:none] tw:[.lesson-view_&:not(.lesson-main-card)]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[.lesson-view_.glass-card_&:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_.glass-card_&]:[-webkit-backdrop-filter:none] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[.lesson-view_&]:[&::after]:[content:none] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]"
+                            role="alert"
+                          >
+                            {theoryError}
+                          </article>
+                        ) : (
+                          <LessonContentEditor
+                            key={`${selectedLesson.id}:${contentBlocksLessonId}:${draftRevision}`}
+                            courseId={selectedCourse.id}
+                            versionId={
+                              typeof selectedCourse.versionId === 'string'
+                                ? selectedCourse.versionId
+                                : undefined
+                            }
+                            lesson={editorLesson}
+                            floatingAiEditor
+                            onChange={(changes) =>
+                              updateLesson(selectedLesson.id, changes, {
+                                originalContentBlocks: visibleContentBlocks,
+                              })
+                            }
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {!isCourseEditMode && isLoadingTheory ? (
+                      <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
                         Загружаем теорию урока...
                       </p>
-                    ) : theoryError ? (
+                    ) : !isCourseEditMode && theoryError ? (
                       <article
                         className="glass-card course-viewer-error tw:border-(--glass-border) tw:border-solid tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[border-width:1px] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:[.lesson-scroll-frame_&]:[background:var(--glass-bg-strong)] tw:[.lesson-scroll-frame_&]:[backdrop-filter:none] tw:[.lesson-scroll-frame_&]:[-webkit-backdrop-filter:none] tw:dark:[*_&]:[background:rgba(89,_56,_16,_0.36)] tw:[.lesson-view_&:not(.lesson-main-card)]:[background:var(--glass-bg)] tw:[.lesson-view_.glass-card_&:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:no-backdrop-filter:[.lesson-view_&]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[.lesson-view_&]:[background:var(--glass-fallback-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_.glass-card_&]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&:not(.lesson-main-card)]:[backdrop-filter:var(--glass-backdrop)] tw:[.lesson-view_.glass-card_&:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_.glass-card_&]:[backdrop-filter:none] tw:[.lesson-view_&:not(.lesson-main-card)]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[.lesson-view_.glass-card_&:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_.glass-card_&]:[-webkit-backdrop-filter:none] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[.lesson-view_&]:[&::after]:[content:none] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]"
                         role="alert"
                       >
                         {theoryError}
                       </article>
-                    ) : (
-                      <LessonContentEditor
-                        key={`${selectedLesson.id}:${contentBlocksLessonId}:${draftRevision}`}
-                        courseId={selectedCourse.id}
-                        versionId={
-                          typeof selectedCourse.versionId === 'string'
-                            ? selectedCourse.versionId
-                            : undefined
-                        }
-                        lesson={editorLesson}
-                        floatingAiEditor
-                        onChange={(changes) =>
-                          updateLesson(selectedLesson.id, changes, {
-                            originalContentBlocks: visibleContentBlocks,
-                          })
-                        }
-                      />
-                    )}
-                  </div>
+                    ) : !isCourseEditMode ? (
+                      <div className="lesson-theory-content">
+                        <ContentBlocks
+                          documentTitle={selectedLesson.title}
+                          ref={theoryContentRef}
+                          blocks={editorContentBlocks}
+                          lessonId={selectedLesson.id}
+                          onAskAboutDiagram={askAboutDiagram}
+                        />
+                      </div>
+                    ) : null}
+                  </>
                 )}
-
-                {!isCourseEditMode && isLoadingTheory ? (
-                  <p className="course-viewer-muted tw:text-(--muted) tw:leading-[1.6] tw:m-[10px_0_0]">
-                    Загружаем теорию урока...
-                  </p>
-                ) : !isCourseEditMode && theoryError ? (
-                  <article
-                    className="glass-card course-viewer-error tw:border-(--glass-border) tw:border-solid tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[border-width:1px] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:[.lesson-scroll-frame_&]:[background:var(--glass-bg-strong)] tw:[.lesson-scroll-frame_&]:[backdrop-filter:none] tw:[.lesson-scroll-frame_&]:[-webkit-backdrop-filter:none] tw:dark:[*_&]:[background:rgba(89,_56,_16,_0.36)] tw:[.lesson-view_&:not(.lesson-main-card)]:[background:var(--glass-bg)] tw:[.lesson-view_.glass-card_&:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:no-backdrop-filter:[.lesson-view_&]:[background:var(--glass-fallback-bg)] tw:transparency-reduce:[.lesson-view_&]:[background:var(--glass-fallback-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_.glass-card_&]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&:not(.lesson-main-card)]:[backdrop-filter:var(--glass-backdrop)] tw:[.lesson-view_.glass-card_&:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_.glass-card_&]:[backdrop-filter:none] tw:[.lesson-view_&:not(.lesson-main-card)]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[.lesson-view_.glass-card_&:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_.glass-card_&]:[-webkit-backdrop-filter:none] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[.lesson-view_&]:[&::after]:[content:none] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]"
-                    role="alert"
-                  >
-                    {theoryError}
-                  </article>
-                ) : !isCourseEditMode ? (
-                  <div className="lesson-theory-content">
-                    <ContentBlocks
-                      documentTitle={selectedLesson.title}
-                      ref={theoryContentRef}
-                      blocks={editorContentBlocks}
-                      lessonId={selectedLesson.id}
-                    />
-                  </div>
-                ) : null}
-              </>
-            )}
-          </div>
-        </article>
+              </div>
+            </article>
+          </>
+        )}
       </LessonChatWorkspace>
     </section>
   );

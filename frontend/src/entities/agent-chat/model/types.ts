@@ -11,6 +11,8 @@ export interface AgentMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  /** Полный текст запроса, если в истории показывается сокращённый контекст. */
+  requestContent?: string;
 }
 
 export interface AgentConversation {

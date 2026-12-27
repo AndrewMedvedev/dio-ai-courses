@@ -25,6 +25,11 @@ import {
   setResponder,
 } from './fixtures/api';
 import { ApiError, createApiError } from '../src/shared/api/api-error';
+import { apiFetch } from '../src/shared/api/backend';
+import {
+  readStoredSession,
+  saveStoredSession,
+} from '../src/shared/api/session';
 import { cancelAndResolveGeneration } from '../src/entities/course/api/cancel-generation';
 import { getErrorMessage } from '../src/shared/lib/errors';
 import {
@@ -1475,8 +1480,20 @@ void test('SGK-062 clients use resource routes, relative positions and camelCase
   await assert.rejects(askMentorAgent({ courseId: C, content: 'Explain' }));
   await assert.rejects(askEditorAgent({ courseId: C, content: 'Edit' }));
   assert.equal(calls.length, callsBeforeMissingVersion);
-  await askMentorAgent({ courseId: C, versionId: M, content: 'Explain' });
+  await askMentorAgent({
+    courseId: C,
+    versionId: M,
+    chat_id: '00000000-0000-4000-8000-000000000001',
+    role: 'user',
+    content: 'Explain',
+    content_blocks: [{ content_type: 'mermaid' }],
+  });
   assert.equal(calls.at(-1)!.path, `/agents/mentor/${M}`);
+  assert.deepEqual(calls.at(-1)!.body, {
+    chat_id: '00000000-0000-4000-8000-000000000001',
+    role: 'user',
+    content: 'Explain',
+  });
   const test = await generateLessonTest(L);
   assert.equal(
     calls.at(-1)?.path,
@@ -2011,4 +2028,83 @@ void test('accepted submission waits for evaluation and uses server outcome rath
     ],
   }));
   assert.equal((await getEvaluation(C, L, signal))?.is_passed, false);
+});
+
+void test('apiFetch refreshes an expired access token and persists the rotated pair', async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousFetch = globalThis.fetch;
+  const values = new Map<string, string>();
+  const localStorage = {
+    get length() {
+      return values.size;
+    },
+    clear: () => values.clear(),
+    getItem: (key: string) => values.get(key) ?? null,
+    key: (index: number) => [...values.keys()][index] ?? null,
+    removeItem: (key: string) => values.delete(key),
+    setItem: (key: string, value: string) => values.set(key, value),
+  } as Storage;
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: { localStorage },
+  });
+
+  const calls: Array<{
+    url: string;
+    body: string | null;
+    authorization: string | null;
+  }> = [];
+  globalThis.fetch = (input, init) => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    calls.push({
+      url,
+      body: typeof init?.body === 'string' ? init.body : null,
+      authorization: new Headers(init?.headers).get('Authorization'),
+    });
+    if (url.endsWith('/auth/token/refresh')) {
+      return Promise.resolve(
+        Response.json({
+          access_token: 'fresh-access-token',
+          refresh_token: 'rotated-refresh-token',
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+        }),
+      );
+    }
+    return Promise.resolve(Response.json({ ok: true }));
+  };
+
+  try {
+    saveStoredSession({
+      accessToken: 'expired-access-token',
+      refreshToken: 'refresh-token',
+      expiresAt: Math.floor(Date.now() / 1000) - 1,
+    });
+    const response = await apiFetch('/protected-resource');
+
+    assert.equal(response.status, 200);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].url, '/api/v1/auth/token/refresh');
+    assert.equal(JSON.parse(calls[0].body || 'null'), 'refresh-token');
+    assert.equal(calls[1].authorization, 'Bearer fresh-access-token');
+    const refreshed = readStoredSession();
+    assert.equal(refreshed.accessToken, 'fresh-access-token');
+    assert.equal(refreshed.refreshToken, 'rotated-refresh-token');
+    assert.ok(
+      refreshed.expiresAt &&
+        refreshed.expiresAt > Math.floor(Date.now() / 1000),
+    );
+  } finally {
+    saveStoredSession(null);
+    globalThis.fetch = previousFetch;
+    if (previousWindow) {
+      Object.defineProperty(globalThis, 'window', previousWindow);
+    } else {
+      Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
 });

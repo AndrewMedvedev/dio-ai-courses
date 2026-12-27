@@ -30,7 +30,9 @@ export interface SendAgentMessageParams {
   courseId: string;
   versionId?: string;
   content: string;
+  displayContent?: string;
   contentBlocks?: unknown[];
+  retryLastUserMessage?: boolean;
   editorPayload?: AgentPayload;
   emptyResponseMessage?: string;
   /** Текст в истории вместо ответа агента (например, «Генерация запущена»). */
@@ -79,7 +81,7 @@ const PERSISTED_AGENTS = new Set<string>([
 const MAX_PERSISTED_MESSAGES = 200;
 const MAX_PERSISTED_CONVERSATIONS = 30;
 
-const MAX_MESSAGE_LENGTH = 10_000;
+export const MAX_AGENT_MESSAGE_LENGTH = 10_000;
 const REQUEST_TIMEOUT_MS = 600_000;
 const requestControllers = new Map<string, AbortController>();
 let messageSequence = 0;
@@ -87,12 +89,14 @@ let messageSequence = 0;
 function createMessage(
   role: AgentMessage['role'],
   text: unknown,
+  requestContent?: string,
 ): AgentMessage {
   messageSequence += 1;
   return {
     id: `agent-message-${Date.now()}-${messageSequence}`,
     role,
     text: String(text),
+    ...(requestContent ? { requestContent } : {}),
   };
 }
 
@@ -112,9 +116,9 @@ function normalizeUserContent(value: unknown): string {
   if (!content) {
     throw new Error('Введите сообщение.');
   }
-  if (content.length > MAX_MESSAGE_LENGTH) {
+  if (content.length > MAX_AGENT_MESSAGE_LENGTH) {
     throw new Error(
-      `Сообщение слишком длинное. Максимум — ${MAX_MESSAGE_LENGTH} символов.`,
+      `Сообщение слишком длинное. Максимум — ${MAX_AGENT_MESSAGE_LENGTH} символов.`,
     );
   }
   return content;
@@ -412,7 +416,9 @@ export const useAgentStore = create<AgentState>()(
         courseId,
         versionId,
         content,
+        displayContent,
         contentBlocks = [],
+        retryLastUserMessage = false,
         editorPayload = {},
         emptyResponseMessage = 'ИИ не ответил. Попробуйте ещё раз.',
         responseDisplayMessage,
@@ -420,6 +426,19 @@ export const useAgentStore = create<AgentState>()(
         const normalizedContent = normalizeUserContent(content);
         if (!courseId) {
           throw new Error('Не указан курс для обращения к ИИ-агенту.');
+        }
+
+        const current = getConversation(get(), key, agent, courseId);
+        const lastMessage = current.messages[current.messages.length - 1];
+        if (
+          retryLastUserMessage &&
+          (lastMessage?.role !== 'user' ||
+            (lastMessage.requestContent || lastMessage.text) !==
+              normalizedContent)
+        ) {
+          throw new Error(
+            'Не удалось восстановить последнее сообщение для повтора.',
+          );
         }
 
         requestControllers.get(key)?.abort();
@@ -431,7 +450,6 @@ export const useAgentStore = create<AgentState>()(
         }, REQUEST_TIMEOUT_MS);
         requestControllers.set(key, controller);
         const requestId = Date.now() + Math.random();
-        const current = getConversation(get(), key, agent, courseId);
 
         set((state) => ({
           conversations: {
@@ -440,10 +458,16 @@ export const useAgentStore = create<AgentState>()(
               ...current,
               agent,
               courseId,
-              messages: [
-                ...current.messages,
-                createMessage('user', normalizedContent),
-              ],
+              messages: retryLastUserMessage
+                ? current.messages
+                : [
+                    ...current.messages,
+                    createMessage(
+                      'user',
+                      displayContent ?? normalizedContent,
+                      displayContent ? normalizedContent : undefined,
+                    ),
+                  ],
               status: 'loading',
               error: '',
               activeRequestId: requestId,

@@ -1,6 +1,3 @@
-# pyright: reportOptionalMemberAccess=false, reportOptionalSubscript=false, reportOptionalMemberAccess=false, reportArgumentType=false
-
-
 from typing import Any
 
 import logging
@@ -72,7 +69,7 @@ class ChatCheckpointerMiddleware(BaseSqlCheckpointer[Chat, ChatSchema]):
         chat = await self._read(
             chat_id=service.runtime.state.chat_id,
             user_id=service.runtime.context.user_id,
-            course_id=service.runtime.context.course_id,
+            course_version_id=service.runtime.context.course_version_id,
         )
         apply_changes(chat, messages=response.messages)
         await self._update(chat)
