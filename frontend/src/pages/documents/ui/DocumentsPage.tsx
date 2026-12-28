@@ -6,26 +6,20 @@ import {
   primaryActionClass,
   secondaryActionClass,
 } from '@/shared/ui/form-controls';
-import { type DocumentPurpose } from '@/shared/api';
 import { useLibrary } from '../model/useLibrary';
 
-const labels: Record<DocumentPurpose, string> = {
-  general: 'Общие материалы',
-  theory: 'Теория',
-  practice: 'Практика',
-  requirements: 'Требования',
-  curriculum: 'Учебная программа',
-  assessment: 'Оценивание',
-  reference: 'Справочные материалы',
-};
 const size = 15;
 function Library() {
   const input = useRef<HTMLInputElement>(null);
   const { items, loading, error, notice, uploading, upload, refresh } =
     useLibrary();
   const [query, search] = useState('');
-  const [purpose, filter] = useState('');
-  const [required, requirement] = useState('');
+  const [format, setFormat] = useState('');
+  const extension = (title: string | null) =>
+    title?.match(/\.([a-z0-9]{1,6})$/i)?.[1].toUpperCase() ?? '';
+  const formats = Array.from(
+    new Set(items.map((item) => extension(item.title)).filter(Boolean)),
+  ).sort();
   const [order, sort] = useState('default');
   const [page, go] = useState(1);
   const filtered = items.filter(
@@ -33,15 +27,13 @@ function Library() {
       (d.title || 'Без названия')
         .toLowerCase()
         .includes(query.trim().toLowerCase()) &&
-      (!purpose || purpose === d.purpose) &&
-      (!required || required === String(d.isRequired)),
+      (!format || extension(d.title) === format),
   );
   if (order === 'title')
     filtered.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'ru'));
-  if (order === 'priority') filtered.sort((a, b) => a.priority - b.priority);
   const pages = Math.max(1, Math.ceil(filtered.length / size));
   const current = Math.min(page, pages);
-  const hasFilters = Boolean(query || purpose || required);
+  const hasFilters = Boolean(query || format);
   return (
     <section className="container section tw:grid tw:min-w-0 tw:gap-6 tw:text-(--heading)">
       <header className="tw:flex tw:flex-wrap tw:items-center tw:justify-between tw:gap-4">
@@ -79,7 +71,7 @@ function Library() {
         </button>
       </header>
       <div
-        className="tw:grid tw:grid-cols-[minmax(240px,1fr)_250px_210px_188px] tw:max-1100:grid-cols-2 tw:gap-3"
+        className="tw:grid tw:grid-cols-[minmax(240px,1fr)_200px_210px] tw:max-1100:grid-cols-2 tw:gap-3"
         onChange={() => go(1)}
       >
         <input
@@ -92,26 +84,16 @@ function Library() {
         />
         <select
           className={formSelect}
-          aria-label="Назначение"
-          value={purpose}
-          onChange={(e) => filter(e.target.value)}
+          aria-label="Формат файла"
+          value={format}
+          onChange={(e) => setFormat(e.target.value)}
         >
-          <option value="">Все назначения</option>
-          {Object.entries(labels).map(([v, s]) => (
-            <option key={v} value={v}>
-              {s}
+          <option value="">Все форматы</option>
+          {formats.map((f) => (
+            <option key={f} value={f}>
+              {f}
             </option>
           ))}
-        </select>
-        <select
-          aria-label="Обязательность"
-          className={formSelect}
-          value={required}
-          onChange={(e) => requirement(e.target.value)}
-        >
-          <option value="">Обязательность</option>
-          <option value="true">Обязательные</option>
-          <option value="false">Необязательные</option>
         </select>
         <select
           aria-label="Сортировка"
@@ -121,7 +103,6 @@ function Library() {
         >
           <option value="default">По умолчанию</option>
           <option value="title">По названию</option>
-          <option value="priority">По приоритету</option>
         </select>
       </div>
       {notice && <p role="status">{notice}</p>}
@@ -139,24 +120,19 @@ function Library() {
             Загружаем документы…
           </p>
         ) : filtered.length ? (
-          <table className="tw:w-full tw:border-collapse tw:text-left tw:[&_th]:py-5 tw:[&_th]:text-(--muted) tw:[&_th]:font-semibold tw:[&_td]:py-5 tw:[&_td]:pr-5 tw:[&_td]:border-0 tw:[&_td]:border-t tw:[&_td]:border-solid tw:[&_td]:border-(--line)">
+          <table className="tw:w-full tw:border-collapse tw:text-left tw:[&_th]:py-5 tw:[&_th]:text-(--muted) tw:[&_th]:font-semibold tw:[&_td]:py-1 tw:[&_td]:px-0 tw:[&_td]:border-0 tw:[&_td]:border-t tw:[&_td]:border-solid tw:[&_td]:border-(--line)">
             <thead>
               <tr>
-                <th className="tw:w-[45%]">Документ</th>
-                <th>Назначение</th>
-                <th>Приоритет</th>
-                <th>Обязательный</th>
+                <th className="tw:w-full">Документ</th>
               </tr>
             </thead>
             <tbody>
               {filtered.slice((current - 1) * size, current * size).map((d) => {
-                const ext = d.title
-                  ?.match(/\.([a-z0-9]{1,6})$/i)?.[1]
-                  .toUpperCase();
+                const ext = extension(d.title);
                 return (
-                  <tr key={d.documentId} className="tw:hover:bg-(--surface)">
+                  <tr key={d.documentId} className="tw:group">
                     <td>
-                      <div className="tw:flex tw:items-center tw:gap-4">
+                      <div className="tw:-mx-3 tw:flex tw:items-center tw:gap-4 tw:rounded-[14px] tw:px-3 tw:py-4 tw:transition-colors tw:group-hover:bg-(--surface)">
                         <span
                           className={
                             'tw:w-[72px] tw:shrink-0 tw:rounded-full tw:py-2 tw:text-center tw:text-xs tw:font-bold ' +
@@ -176,17 +152,6 @@ function Library() {
                         </strong>
                       </div>
                     </td>
-                    <td>{labels[d.purpose] ?? d.purpose}</td>
-                    <td>{d.priority}</td>
-                    <td>
-                      {d.isRequired ? (
-                        <strong className="tw:text-emerald-800 tw:dark:text-emerald-200">
-                          Да
-                        </strong>
-                      ) : (
-                        'Нет'
-                      )}
-                    </td>
                   </tr>
                 );
               })}
@@ -205,8 +170,7 @@ function Library() {
                   className={secondaryActionClass + ' tw:mt-4'}
                   onClick={() => {
                     search('');
-                    filter('');
-                    requirement('');
+                    setFormat('');
                     go(1);
                   }}
                 >

@@ -15,6 +15,7 @@ export interface BreadcrumbsProps {
 
 const staticRoutes: Record<string, string> = {
   courses: 'Каталог',
+  documents: 'Мои документы',
   'my-courses': 'Мои курсы',
   'quick-start': 'Быстрый старт',
   creator: 'Создание курса',
