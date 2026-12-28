@@ -169,7 +169,7 @@ export function Header({
               aria-label={resumeLabel}
               data-tip="Ваш активный курс"
               className={(state) =>
-                `${navClass(state)} tw:my-[8px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:py-[10px] tw:hover:border-(--contrast)`
+                `${navClass(state)} tw:my-[8px] tw:shrink-0 tw:border tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:py-[10px] tw:hover:border-(--contrast)`
               }
             >
               <span className="tw:flex tw:shrink-0 tw:text-(--eyebrow)">
