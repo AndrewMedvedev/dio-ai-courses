@@ -1,5 +1,6 @@
 import {
   readBasicVersion,
+  getCourseVersion,
   versionId,
   latestVersion,
   saveSettings,
@@ -136,6 +137,7 @@ export async function createCourse(
 export async function getCourseBasicInfo(
   courseId: string,
   options: RequestInit = {},
+  selectedVersionId?: string,
 ): Promise<LearningCourse> {
   if (!isUuid(courseId)) {
     throw new ApiError('Некорректный идентификатор курса.', {
@@ -144,7 +146,14 @@ export async function getCourseBasicInfo(
     });
   }
 
-  const version = await latestVersion(courseId, options);
+  const version = selectedVersionId
+    ? await getCourseVersion(selectedVersionId, options)
+    : await latestVersion(courseId, options);
+  if (
+    selectedVersionId &&
+    (version.courseId !== courseId || version.id !== selectedVersionId)
+  )
+    throw new Error('Версия не принадлежит этому курсу.');
   const data = await readBasicVersion(toText(version.id), options);
   return courseBasicToLearningCourse({
     ...version,

@@ -175,6 +175,7 @@ export {
 
 export { CourseSettingsFields } from './ui/CourseSettingsFields';
 export {
+  COURSE_SETTINGS_FIELDS,
   toCourseSettings,
   type CourseSettingsDraft,
   type CourseSettingsInput,

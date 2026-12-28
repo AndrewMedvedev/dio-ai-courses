@@ -1,5 +1,6 @@
 import {
   formLabel,
+  formControl,
   formSelect,
   primaryActionClass,
   secondaryActionClass,
@@ -9,6 +10,7 @@ import { requestJson } from '@/shared/api';
 import { toText } from '@/shared/lib/text';
 import {
   latestVersion,
+  getCourseVersion,
   createCourseDraft,
   saveSettings,
 } from '../api/versions';
@@ -18,15 +20,19 @@ import {
   type CourseSettingsDraft,
   type CourseSetting,
 } from '../model/course-settings';
-import { CourseSettingsFields, settingsGrid } from './CourseSettingsFields';
+import { CourseSettingsFields } from './CourseSettingsFields';
 
 export function VersionSettings({
   courseId,
+  selectedVersionId,
+  section = 'all',
   onSettingsSaved,
   initiallyOpen = false,
 }: {
   initiallyOpen?: boolean;
   courseId: string;
+  selectedVersionId?: string;
+  section?: 'all' | 'course' | 'version';
   onSettingsSaved?: (changes: Record<string, unknown>) => void;
 }) {
   const [open, setOpen] = useState(initiallyOpen);
@@ -35,8 +41,10 @@ export function VersionSettings({
     editable: boolean;
     draft: CourseSettingsDraft;
     mode: string;
+    pool: string;
   } | null>(null);
   const [draft, setDraft] = useState<CourseSettingsDraft>({});
+  const [pool, setPool] = useState('');
   const [mode, setMode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -47,7 +55,11 @@ export function VersionSettings({
     const controller = new AbortController();
     const signal = controller.signal;
     async function load() {
-      const version = await latestVersion(courseId, { signal });
+      const version = selectedVersionId
+        ? await getCourseVersion(selectedVersionId, { signal })
+        : await latestVersion(courseId, { signal });
+      if (selectedVersionId && version.courseId !== courseId)
+        throw new Error('Неверный курс');
       const id = toText(version.id);
       const prefix = '/versions/' + encodeURIComponent(id);
       const [access, course, assignment] = await Promise.all(
@@ -65,7 +77,9 @@ export function VersionSettings({
         editable: version.status === 'draft',
         draft: values,
         mode: toText(access.enrollmentMode),
+        pool: toText(assignment.poolSize),
       });
+      setPool(toText(assignment.poolSize));
       setMode(toText(access.enrollmentMode));
       setDraft(values);
     }
@@ -79,7 +93,7 @@ export function VersionSettings({
         );
     });
     return () => controller.abort();
-  }, [open, path, courseId]);
+  }, [open, path, courseId, selectedVersionId]);
   async function save(copy = false) {
     if (!loaded || busy) return;
     setBusy(true);
@@ -94,14 +108,19 @@ export function VersionSettings({
         setLoaded(null);
         return;
       }
-      const current = await latestVersion(courseId);
+      const current = selectedVersionId
+        ? await getCourseVersion(loaded.id)
+        : await latestVersion(courseId);
       if (
         current.id !== loaded.id ||
         loaded.editable !== (current.status === 'draft')
       )
         throw new Error('Версия курса изменилась. Откройте настройки заново.');
-      const settings = loaded.editable ? toCourseSettings(draft) : null;
-      if (loaded.editable && !settings)
+      const settings =
+        loaded.editable && section !== 'course'
+          ? toCourseSettings(draft)
+          : null;
+      if (loaded.editable && section !== 'course' && !settings)
         throw new Error('Заполните настройки программы.');
       const data: Record<string, unknown> = {};
       if (settings) {
@@ -122,10 +141,22 @@ export function VersionSettings({
           data.assignmentSettings = settings.assignmentSettings;
       } else if (draft.visibility !== loaded.draft.visibility)
         data.visibility = draft.visibility;
+      if (loaded.editable && pool !== loaded.pool) {
+        if (
+          !pool.trim() ||
+          !Number.isSafeInteger(Number(pool)) ||
+          Number(pool) < 0
+        )
+          throw new Error('Укажите целое число от нуля.');
+        data.assignmentSettings = {
+          ...(data.assignmentSettings ?? {}),
+          poolSize: Number(pool),
+        };
+      }
       if (mode !== loaded.mode) data.enrollmentMode = mode;
       await saveSettings(courseId, loaded.id, data);
       onSettingsSaved?.(data);
-      setLoaded({ ...loaded, draft, mode });
+      setLoaded({ ...loaded, draft, mode, pool });
       setNotice('Настройки сохранены.');
     } catch (e) {
       setError(
@@ -156,52 +187,54 @@ export function VersionSettings({
       onToggle={(e) => setOpen(e.currentTarget.open)}
     >
       <summary className="tw:cursor-pointer tw:text-[19px] tw:font-bold">
-        Доступ, программа и задания
+        {section === 'course'
+          ? 'Настройки курса'
+          : section === 'version'
+            ? 'Настройки версии'
+            : 'Доступ, программа и задания'}
       </summary>
       {open && loaded && (
         <div className="tw:grid tw:min-w-0 tw:gap-[22px] tw:mt-[18px] tw:pt-[20px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line)">
-          {loaded.editable ? (
-            <CourseSettingsFields
-              enrollment={enrollment}
-              value={draft}
-              onChange={setDraft}
-              disabled={busy}
-            />
-          ) : (
-            <div className={settingsGrid}>
-              <label className={formLabel}>
-                Видимость{' '}
-                <select
-                  className={formSelect}
-                  value={draft.visibility}
-                  disabled={busy}
-                  onChange={(e) =>
-                    setDraft({ ...draft, visibility: e.target.value })
-                  }
-                >
-                  {Object.entries(COURSE_SETTINGS_FIELDS.visibility[1]).map(
-                    ([value, label]) => (
-                      <option key={value} value={value}>
-                        {label}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </label>
-              {enrollment}
-            </div>
+          {!loaded.editable && section !== 'course' && (
+            <p>
+              Доступ и запись действуют на весь курс. Чтобы изменить программу
+              или правила заданий, откройте черновик в разделе «Версии».
+            </p>
           )}
-
+          <CourseSettingsFields
+            section={section}
+            enrollment={enrollment}
+            value={draft}
+            onChange={setDraft}
+            disabled={busy}
+            locked={!loaded.editable}
+            pool={
+              loaded.pool !== '' && (
+                <label className={formLabel}>
+                  Размер пула заданий
+                  <input
+                    className={formControl}
+                    type="number"
+                    min="0"
+                    step="1"
+                    disabled={busy || !loaded.editable}
+                    value={pool}
+                    onChange={(e) => setPool(e.target.value)}
+                  />
+                </label>
+              )
+            }
+          />
           <div className="tw:flex tw:flex-wrap tw:gap-[12px]">
             <button
               type="button"
               className={primaryActionClass}
-              disabled={busy}
+              disabled={busy || (section === 'version' && !loaded.editable)}
               onClick={() => void save()}
             >
               Сохранить настройки
             </button>
-            {!loaded.editable && (
+            {!loaded.editable && !selectedVersionId && (
               <button
                 type="button"
                 className={secondaryActionClass}
