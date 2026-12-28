@@ -1,7 +1,49 @@
+from uuid import UUID
+
 from src.courses.application.assessment.dtos.answer import MultipleChoiceAnswer
+from src.courses.application.assessment.dtos.assignment import CreateAssignmentDTO
 from src.courses.application.assessment.dtos.evaluation import CreateEvaluationDTO
 from src.courses.application.assessment.dtos.version import MultipleChoiceTestContent, VersionRules
-from src.courses.domain.assessment.enums import EvaluationResult
+from src.courses.application.assessment.repos.assignment import AssignmentRepository
+from src.courses.application.assessment.repos.version import VersionRepository
+from src.courses.domain.assessment.entities import Assignment, AssignmentVersion
+from src.courses.domain.assessment.enums import (
+    AssignmentSource,
+    AssignmentStatus,
+    EvaluationResult,
+    UnitType,
+)
+
+
+async def create_assignment_with_version(
+    unit_id: UUID,
+    unit_type: UnitType,
+    dto: CreateAssignmentDTO,
+    source: AssignmentSource,
+    assignment_repo: AssignmentRepository,
+    version_repo: VersionRepository,
+) -> tuple[Assignment, AssignmentVersion]:
+    assignment = Assignment(
+        type=dto.type,
+        source=source,
+        status=AssignmentStatus.PUBLISHED
+        if source is AssignmentSource.AI
+        else AssignmentStatus.DRAFT,
+        unit_id=unit_id,
+        unit_type=unit_type,
+    )
+    version = AssignmentVersion(
+        assignment_id=assignment.id,
+        version=1,
+        title=dto.title,
+        description=dto.description,
+        content=dto.content.model_dump(mode="json"),
+        rules=dto.rules.model_dump(mode="json"),
+    )
+
+    await assignment_repo.create(assignment)
+    await version_repo.create(version)
+    return assignment, version
 
 
 def validate_question_indices(

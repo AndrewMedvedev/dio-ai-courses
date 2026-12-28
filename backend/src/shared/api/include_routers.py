@@ -3,6 +3,7 @@ import pkgutil
 from collections.abc import Iterable
 
 from fastapi import APIRouter
+from faststream.rabbit.fastapi import RabbitRouter
 
 
 def include_routers(
@@ -34,7 +35,7 @@ def include_routers(
         module = importlib.import_module(f"{package}.{module_name}")
         module_router = getattr(module, "router", None)
 
-        if isinstance(module_router, APIRouter):
+        if isinstance(module_router, APIRouter) and not isinstance(module_router, RabbitRouter):
             router.include_router(module_router)
 
 

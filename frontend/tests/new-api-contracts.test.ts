@@ -2,6 +2,8 @@ import {
   createSession,
   updateSession,
 } from '../src/entities/progress/api/theory-session-api';
+import { useCourseProgram } from '../src/entities/course/model/use-course-program';
+import { useCourseAccess, usePermissionStore } from '../src/entities/session';
 import { extractTaskId } from '../src/entities/agent-chat/lib/agent-chat-utils';
 import '../src/entities/feedback/api/feedback-api.test';
 import test from 'node:test';
@@ -101,6 +103,46 @@ function renderedText(node: unknown): string {
     return renderedText((node as { children?: unknown }).children);
   return '';
 }
+
+void test('course permissions follow the pinned program and editor version', async () => {
+  setResponder((path) => {
+    if (path.startsWith('/members?'))
+      return { items: [{ courseId: C, id: L }] };
+    if (path === `/courses/${C}/learning`)
+      return { courseId: C, id: L, modules: [] };
+    if (path === `/versions/courses/${C}`) return { items: [{ id: M }] };
+    if (path.startsWith(`/versions/${M}`)) return { id: M, modules: [] };
+    if (path.endsWith('/permissions')) return ['course:update'];
+    throw new Error(path);
+  });
+  usePermissionStore.getState().setPermissions(['course:update']);
+  function Probe({ mode }: { mode: 'editor' | 'viewer' }) {
+    const program = useCourseProgram(C, mode);
+    const access = useCourseAccess(program.course?.versionId);
+    assert.equal(access.canEdit && (program.pending || access.pending), false);
+    return createElement('span', null, access.canEdit ? 'allowed' : 'closed');
+  }
+  let view: ReturnType<typeof create> | undefined;
+  try {
+    await act(async () => {
+      view = create(createElement(Probe, { mode: 'viewer' }));
+    });
+    assert.equal(renderedText(view?.toJSON()), 'allowed');
+    await act(async () => {
+      view?.update(createElement(Probe, { mode: 'editor' }));
+    });
+    assert.equal(renderedText(view?.toJSON()), 'allowed');
+    assert.deepEqual(
+      calls
+        .map(({ path }) => path)
+        .filter((path) => path.endsWith('/permissions')),
+      [`/members/${L}/permissions`, `/members/${M}/permissions`],
+    );
+  } finally {
+    act(() => view?.unmount());
+    usePermissionStore.getState().resetPermissions();
+  }
+});
 
 void test('CourseInviteDialog paginates members forward/back and renders role', async () => {
   Object.defineProperty(globalThis, 'document', {

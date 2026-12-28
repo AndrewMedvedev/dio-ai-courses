@@ -69,23 +69,23 @@ SignCourseDep = Annotated[MemberResponse, Depends(sign_course)]
 async def get_course_permissions(
     uid: UUID,
     identity: CurrentIdentity,
-    course_repo: CourseRepoDep,
+    version_repo: CourseVersionRepoDep,
     member_repo: MemberRepoDep,
 ) -> set[PermissionGrant]:
 
-    ownership = await course_repo.read_course_ownership(uid)
+    ownership = await version_repo.read_course_ownership(uid)
 
     if ownership is None:
         raise NotFoundError("Course not found")
 
-    resolved_course_id, creator_id, _ = ownership
-    organization_id = await course_repo.read_course_organization_id(resolved_course_id)
+    course_id, creator_id, course_version_id = ownership
+    organization_id = await version_repo.read_course_organization_id(course_version_id)
     if organization_id is None:
         raise NotFoundError("Course not found")
 
     member_role = await member_repo.read_role(
         identity.id,
-        resolved_course_id,
+        course_id,
     )
 
     if identity.id != creator_id and member_role is None:

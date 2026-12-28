@@ -1,5 +1,6 @@
 from typing import Annotated
 
+import logging
 from dataclasses import dataclass
 from secrets import choice
 from uuid import UUID
@@ -10,6 +11,7 @@ from ddf.application.utils import NotFoundError, get_or_raise_not_found
 from ddf.domain.exceptions import InvalidStateError
 from fastapi import Depends
 
+from src.courses.ai.external_agents.assignmenter import generate
 from src.courses.api.dependencies.repos import (
     AssignmentRepoDep,
     AttemptRepoDep,
@@ -25,6 +27,7 @@ from src.courses.application.assessment.attempt_rules import (
     can_start_attempt,
     read_attempt_rules,
     require_assignment_type_enabled,
+    should_generate_assignment,
 )
 from src.courses.application.assessment.dtos.answer import SubmitAnswers
 from src.courses.application.assessment.dtos.attempt import AttemptResponse, MyAttemptHistory
@@ -35,12 +38,14 @@ from src.courses.application.assessment.dtos.version import (
 from src.courses.application.assessment.repos.assignment import AssignmentRepository
 from src.courses.application.assessment.repos.attempt import AttemptRepository
 from src.courses.application.assessment.repos.version import VersionRepository
+from src.courses.application.assessment.services import create_assignment_with_version
 from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO
 from src.courses.application.catalog.repos import BasicCourseRepository, CourseVersionRepository
 from src.courses.application.enrollment.repos import MemberRepository
 from src.courses.application.learning.access import require_lesson_navigation
 from src.courses.domain.assessment.entities import AssignmentAttempt, AssignmentVersion
 from src.courses.domain.assessment.enums import (
+    AssignmentSource,
     AssignmentType,
     AttemptStatus,
     UnitType,
@@ -52,6 +57,8 @@ from src.iam.dependencies import CurrentIdentity
 from src.shared.dependencies import DBSession
 from src.shared.domain.exceptions import ForbiddenError
 from src.shared.utils.time import current_datetime
+
+logger = logging.getLogger(__name__)
 
 
 async def require_course_member_for_unit(
@@ -165,6 +172,7 @@ async def select_assignment_version(
     attempt_repo: AttemptRepository,
     version_repo: VersionRepository,
     program_repo: CourseVersionRepository,
+    unit_repo: BasicCourseRepository,
 ) -> AssignmentVersion:
     program = await program_repo.read(context.course_version)
     if program is None:
@@ -178,6 +186,26 @@ async def select_assignment_version(
         unit_type=context.unit_type,
         assignment_type=assignment_type,
     )
+
+    if program.status == CourseVersionStatus.PUBLISHED and should_generate_assignment(
+        settings, len(pool)
+    ):
+        pool = await assignment_repo.list_ids_for_unit(
+            unit_id=context.unit_id,
+            unit_type=context.unit_type,
+            assignment_type=assignment_type,
+        )
+        if len(pool) < settings.pool_size:
+            generated_assignment = await generate(unit_repo, context.unit_id, assignment_type)
+            _, version = await create_assignment_with_version(
+                unit_id=context.unit_id,
+                unit_type=context.unit_type,
+                dto=generated_assignment,
+                source=AssignmentSource.AI,
+                assignment_repo=assignment_repo,
+                version_repo=version_repo,
+            )
+            return version
 
     if not pool:
         raise NotFoundError("No published assignments for this unit and course version")
@@ -223,6 +251,7 @@ async def start_attempt(
     version_repo: VersionRepoDep,
     program_repo: CourseVersionRepoDep,
     session: DBSession,
+    unit_repo: UnitRepoDep,
 ) -> StartAttemptResponse:
     active_attempt = await attempt_repo.read_in_progress_attempt(
         unit_id=context.unit_id,
@@ -244,6 +273,7 @@ async def start_attempt(
         attempt_repo=attempt_repo,
         version_repo=version_repo,
         program_repo=program_repo,
+        unit_repo=unit_repo,
     )
 
     number = await get_next_attempt_number(
@@ -339,6 +369,13 @@ async def send_for_check(
     if await attempt_repo.finish_attempt(attempt) is None:
         raise InvalidStateError("Attempt is not open for submission")
     await transaction(attempt)
+    logger.info(
+        "Submitted attempt event published: attempt_id=%s assignment_id=%s member_id=%s",
+        attempt.id,
+        attempt.assignment_id,
+        attempt.member_id,
+    )
+
     if attempt.status == AttemptStatus.EXPIRED:
         raise InvalidStateError()
 

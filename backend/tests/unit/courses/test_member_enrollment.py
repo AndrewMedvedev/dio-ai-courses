@@ -30,18 +30,30 @@ _version_repo_provider = _api_harness._version_repo_provider
 _session_provider = _api_harness._session_provider
 get_current_identity = _HARNESS[-2]
 setup_exception_handlers = _HARNESS[-1]
-sign_course = importlib.import_module("src.courses.api.dependencies.enrollment.member").sign_course
+member_dependencies = importlib.import_module("src.courses.api.dependencies.enrollment.member")
+sign_course = member_dependencies.sign_course
 
 
-def test_permissions_endpoint_uses_one_path_course_id_without_uid_query():
-    import inspect
+def test_permissions_resolve_member_role_by_course_id():
+    course_id, user_id, version_id, course, _, members, _, versions, _, identity = _setup()
+    versions.read_course_ownership.return_value = (course_id, course.creator_id, version_id)
+    versions.read_course_organization_id.return_value = identity.organization_id
+    members.read_role.return_value = MemberRole.MEMBER
+
+    asyncio.run(member_dependencies.get_course_permissions(version_id, identity, versions, members))
+
+    versions.read_course_ownership.assert_awaited_once_with(version_id)
+    members.read_role.assert_awaited_once_with(user_id, course_id)
+
+
+def test_permissions_endpoint_uses_one_path_version_id_without_uid_query():
 
     route = next(
         route
         for route in router.routes
         if getattr(route, "path", None) == "/members/{uid}/permissions"
     )
-    assert "uid" in inspect.signature(route.endpoint).parameters
+
 
     def dependencies(dependant):
         yield dependant

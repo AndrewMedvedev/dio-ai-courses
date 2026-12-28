@@ -34,10 +34,20 @@ class ToolOutputStrategy(OutputStrategy):
                 None,
                 [
                     request.instructions,
-                    f"After receiving all tool results, call {self.TOOL_NAME} exactly once. "
-                    "Include the complete result in one call. "
-                    "Do not split the result across multiple calls. "
-                    "Do not call other tools in the same response.",
+                    """
+                    When the task is complete, call submit_final_result exactly once
+                    with the complete structured result.
+                    Use the function parameter schema as the authoritative definition
+                    of field names, data types and nesting.
+                    Pass arrays as native arrays and objects as native objects.
+                    Never encode arrays or objects as JSON strings.
+                    Use strings only for parameters whose schema type is string.
+                    Do not split the result across multiple calls.
+                    Do not call other tools in the same response.
+                    If validation fails, correct the reported structural errors while
+                    preserving the original content and all valid elements.
+                    Do not shorten, simplify or remove content to resolve formatting errors.
+                    """,
                 ],
             )
         )

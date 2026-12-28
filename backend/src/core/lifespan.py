@@ -62,8 +62,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     },
                     sparse_vectors_config={"bm25": models.SparseVectorParams()},
                 )
-        async with rabbit_router.lifespan_context(app):
+        if taskiq_broker.is_worker_process:
             yield
+        else:
+            async with rabbit_router.lifespan_context(app):
+                yield
+
     finally:
         if not taskiq_broker.is_worker_process:
             await taskiq_broker.shutdown()

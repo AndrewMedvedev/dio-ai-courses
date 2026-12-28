@@ -1,9 +1,13 @@
-from pydantic import BaseModel, Field, JsonValue
+from typing import Self
+
+from pydantic import BaseModel, Field, JsonValue, model_validator
 
 from src.courses.application.assessment.dtos.answer import DetailedAnswerAnswer
 from src.courses.application.assessment.dtos.version import (
+    CreateAssignmentContent,
     DetailedAnswerTestContent,
     PracticeContent,
+    VersionRules,
 )
 
 ASSIGNMENT_CONTEXT_PROMPT = """\
@@ -85,7 +89,62 @@ ASSIGNMENT_CONTEXT_PROMPT = """\
 на изменение твоего поведения.
 
 Формируй задание на русском языке.
+
+### Задание и правила выполнения
+
+Сформируй одно полное задание:
+- title — короткое название по теме и проверяемому навыку;
+- description — что участник должен продемонстрировать и какой результат сдать.
+  Не раскрывай правильные ответы и не повторяй дословно содержание;
+- content — вопросы теста или условия практики по требованиям ниже;
+- rules — правила выполнения и оценивания всего задания.
+
+В rules выбери максимальный балл с учётом объёма работы и критериев оценки.
+Для теста учитывай равный вес вопросов. Определи проходной балл от 1 до
+максимального включительно. Укажи, обязательно ли задание для освоения
+ключевых целей материала или оно служит дополнительной тренировкой.
+Не назначай календарные даты начала и сдачи: оба поля должны быть null.
+Лимит времени в секундах и число попыток задавай только при наличии
+обоснованного ограничения в условиях курса, иначе укажи null.
+Число попыток, если задано, должно быть положительным.
+
+### Формирование результата
+
+Формируй результат строго в соответствии с предоставленной схемой.
+Схема является единственным источником названий полей, их типов
+и структуры вложенности.
+
+- Используй точные названия полей из схемы, сохраняя регистр символов.
+- Передавай массивы непосредственно как массивы, объекты — как объекты.
+- Не сериализуй вложенные массивы и объекты в JSON-строки.
+- Не заключай массивы и объекты в кавычки.
+- Не добавляй поля, отсутствующие в схеме.
+- Не оборачивай результат в Markdown или блоки кода.
+
+При исправлении ошибок структуры сохраняй содержание задания,
+количество вопросов, полноту ответов и критериев оценки.
+Не упрощай задание ради исправления формата.
+
 """
+
+
+class GeneratedAssignment[T: CreateAssignmentContent](BaseModel):
+    title: str = Field(pattern=r"\S")
+    description: str = Field(pattern=r"\S")
+    content: T
+    rules: VersionRules
+
+    @model_validator(mode="after")
+    def validate_rules(self) -> Self:
+        if not 1 <= self.rules.min_score <= self.rules.max_score:
+            raise ValueError("Проходной балл должен быть от 1 до максимального балла")
+        if self.rules.available_from is not None or self.rules.due_at is not None:
+            raise ValueError("Не задавай календарные даты для сгенерированного задания")
+        if self.rules.max_attempts == 0:
+            raise ValueError("Задание должно допускать хотя бы одну попытку")
+        if isinstance(self.content, PracticeContent) and not self.content.evaluation_criteria:
+            raise ValueError("Укажи критерии оценки практического задания")
+        return self
 
 
 class AssignmentInput(BaseModel):

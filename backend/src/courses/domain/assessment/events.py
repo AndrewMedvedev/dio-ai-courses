@@ -3,12 +3,12 @@ from typing import Annotated, ClassVar
 from dataclasses import dataclass
 from uuid import UUID
 
-from ddf.domain.events import Event
+from ddf.domain.events import PublicEvent
 from typing_extensions import Doc
 
 
 @dataclass(frozen=True, kw_only=True)
-class AttemptSubmitted(Event):
+class AttemptSubmitted(PublicEvent):
     """Участник сдал попытку и передал ответы на проверку."""
 
     event_type: ClassVar[str] = "courses.assessment.attempt_submitted"
@@ -20,7 +20,7 @@ class AttemptSubmitted(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
-class AttemptReadyForTeacher(Event):
+class AttemptReadyForTeacher(PublicEvent):
     """Работу можно передать преподавателю для итоговой проверки."""
 
     event_type: ClassVar[str] = "courses.assessment.attempt_ready_for_teacher"
@@ -33,7 +33,7 @@ class AttemptReadyForTeacher(Event):
 
 
 @dataclass(frozen=True, kw_only=True)
-class AiEvaluationCreated(Event):
+class AiEvaluationCreated(PublicEvent):
     """ИИ завершил проверку попытки, создана оценка."""
 
     event_type: ClassVar[str] = "courses.assessment.ai_evaluation_created"
