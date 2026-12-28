@@ -59,16 +59,19 @@ export function ProgramVersions({ course, versions, reload }: Props) {
   );
   return (
     <section className="tw:grid tw:min-w-0 tw:gap-5">
-      <div className={row + ' tw:justify-between'}>
-        <div>
-          <h2 className="tw:text-[30px]">Версии курса</h2>
-          <p className={subtle + ' tw:mt-2'}>
-            История программы и управление публикациями курса.
-          </p>
-        </div>
+      <div className={row + ' tw:justify-end'}>
         {!working && base && (
           <button className={primaryActionClass} onClick={() => choose(base)}>
             ＋ Создать черновик
+          </button>
+        )}
+        {versions.length > 1 && (
+          <button
+            className={secondaryActionClass}
+            aria-expanded={compare}
+            onClick={() => setCompare(!compare)}
+          >
+            {compare ? 'Скрыть сравнение' : 'Сравнить версии'}
           </button>
         )}
       </div>
@@ -96,23 +99,7 @@ export function ProgramVersions({ course, versions, reload }: Props) {
           {badge(published)}
         </Link>
       )}
-      <div className={row + ' tw:mt-3 tw:justify-between'}>
-        <div>
-          <h3 className="tw:text-2xl">Все версии</h3>
-          <p className={subtle + ' tw:mt-1'}>
-            Выберите версию, чтобы открыть программу и инструменты курса.
-          </p>
-        </div>
-        {versions.length > 1 && (
-          <button
-            className={secondaryActionClass}
-            aria-expanded={compare}
-            onClick={() => setCompare(!compare)}
-          >
-            {compare ? 'Скрыть сравнение' : 'Сравнить версии'}
-          </button>
-        )}
-      </div>
+
       {compare && versions.length > 1 && (
         <VersionComparison versions={versions} />
       )}
@@ -196,13 +183,7 @@ export function ProgramVersions({ course, versions, reload }: Props) {
         ))}
         {!versions.length && <p>В этом курсе пока нет версий.</p>}
       </div>
-      <aside className="tw:grid tw:gap-2 tw:rounded-2xl tw:bg-blue-400/10 tw:p-5">
-        <strong>Как работает версионирование</strong>
-        <p className={subtle}>
-          Создайте черновик на основе опубликованной или архивной версии.
-          Внесите изменения, проверьте программу и опубликуйте её.
-        </p>
-      </aside>
+
       {source && (
         <VersionDialog
           course={course}

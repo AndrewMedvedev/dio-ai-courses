@@ -35,7 +35,7 @@ export function VersionSettings({
   section?: 'all' | 'course' | 'version';
   onSettingsSaved?: (changes: Record<string, unknown>) => void;
 }) {
-  const [open, setOpen] = useState(initiallyOpen);
+  const [open, setOpen] = useState(section === 'version' || initiallyOpen);
   const [loaded, setLoaded] = useState<{
     id: string;
     editable: boolean;
@@ -182,19 +182,30 @@ export function VersionSettings({
   );
   return (
     <details
-      open={open}
-      className="tw:min-w-0 tw:rounded-[20px] tw:bg-(--panel-bg) tw:p-[clamp(16px,2vw,26px)] tw:text-(--heading)"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
+      open={section === 'version' || open}
+      aria-label={section === 'version' ? 'Настройки версии' : undefined}
+      className="tw:min-w-0 tw:rounded-[20px] tw:bg-(--panel-bg) tw:p-[clamp(16px,2vw,26px)] tw:text-[15px] tw:[font-family:inherit] tw:text-(--heading)"
+      onToggle={(e) => {
+        if (section !== 'version') setOpen(e.currentTarget.open);
+      }}
     >
-      <summary className="tw:cursor-pointer tw:text-[19px] tw:font-bold">
-        {section === 'course'
-          ? 'Настройки курса'
-          : section === 'version'
-            ? 'Настройки версии'
+      {section === 'version' ? (
+        <summary hidden aria-hidden="true" />
+      ) : (
+        <summary className="tw:cursor-pointer tw:text-[18px] tw:font-bold tw:leading-[1.4]">
+          {section === 'course'
+            ? 'Настройки курса'
             : 'Доступ, программа и задания'}
-      </summary>
+        </summary>
+      )}
       {open && loaded && (
-        <div className="tw:grid tw:min-w-0 tw:gap-[22px] tw:mt-[18px] tw:pt-[20px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line)">
+        <div
+          className={
+            section === 'version'
+              ? 'tw:grid tw:min-w-0 tw:gap-[22px]'
+              : 'tw:grid tw:min-w-0 tw:gap-[22px] tw:mt-[18px] tw:pt-[20px] tw:border-0 tw:border-t tw:border-solid tw:border-(--line)'
+          }
+        >
           {!loaded.editable && section !== 'course' && (
             <p>
               Доступ и запись действуют на весь курс. Чтобы изменить программу

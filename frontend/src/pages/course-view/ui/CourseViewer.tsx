@@ -187,6 +187,7 @@ export function CourseViewer({
     : '';
   const isMetricsMode = mode === 'metrics';
   const isAssessmentMode = mode === 'assignments';
+  const isProgramPreview = query.get('program') === '1';
   const isCourseManagementMode = isMetricsMode || isAssessmentMode;
   const choosingVersion =
     canUpdateCourse &&
@@ -1096,10 +1097,7 @@ export function CourseViewer({
             {activeAssessmentSection === 'settings' &&
               canUpdateCourse &&
               course.versionId && (
-                <AssignmentSettingsPanel
-                  courseVersionId={course.versionId}
-                  courseTitle={course.title}
-                />
+                <AssignmentSettingsPanel courseVersionId={course.versionId} />
               )}
           </div>
         </CourseWorkspace>
@@ -1286,21 +1284,24 @@ export function CourseViewer({
               progress={moduleProgressById}
               actions={
                 <>
-                  <button
-                    type="button"
-                    className={primaryActionClass}
-                    disabled={progressPending}
-                    onClick={startLearning}
-                  >
-                    {progressPending
-                      ? 'Загружаем прогресс…'
-                      : resumeLessonId
-                        ? 'Продолжить обучение'
-                        : canViewWithoutEnrollment
-                          ? 'Посмотреть теорию'
-                          : 'Перейти к обучению'}
-                  </button>
-                  {canUpdateCourse && (
+                  {!isProgramPreview &&
+                    (!canReadCourseContent || canUpdateCourse) && (
+                      <button
+                        type="button"
+                        className={primaryActionClass}
+                        disabled={progressPending}
+                        onClick={startLearning}
+                      >
+                        {progressPending
+                          ? 'Загружаем прогресс…'
+                          : resumeLessonId
+                            ? 'Продолжить обучение'
+                            : canViewWithoutEnrollment
+                              ? 'Посмотреть теорию'
+                              : 'Перейти к обучению'}
+                      </button>
+                    )}
+                  {canUpdateCourse && !isProgramPreview && (
                     <>
                       <button
                         type="button"
@@ -1318,16 +1319,17 @@ export function CourseViewer({
                       </button>
                     </>
                   )}
-                  {(canUpdateCourse || access.canReadReviews) && (
-                    <button
-                      type="button"
-                      className={courseActionClass}
-                      onClick={openCourseAssignments}
-                    >
-                      Задания курса
-                    </button>
-                  )}
-                  {renderInvite()}
+                  {(canUpdateCourse || access.canReadReviews) &&
+                    !isProgramPreview && (
+                      <button
+                        type="button"
+                        className={courseActionClass}
+                        onClick={openCourseAssignments}
+                      >
+                        Задания курса
+                      </button>
+                    )}
+                  {!isProgramPreview && renderInvite()}
                 </>
               }
             />

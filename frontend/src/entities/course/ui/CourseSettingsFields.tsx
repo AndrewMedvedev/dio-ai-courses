@@ -136,16 +136,7 @@ export function CourseSettingsFields({
           {toggle('mentorEnabled')}
         </section>
       )}
-      {section === 'version' && (
-        <section className={group}>
-          <h3 className={heading}>Создание заданий</h3>
-          <div className={settingsGrid}>
-            {choice('creationPolicy')}
-            {pool}
-          </div>
-          {toggle('autoGenerateMissing')}
-        </section>
-      )}
+
       {section === 'all' && (
         <section className={group}>
           <h3 className={heading}>Задания и проверка</h3>
