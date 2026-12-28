@@ -6,7 +6,13 @@ import { Breadcrumbs } from '@/widgets/breadcrumbs';
 import { CollapsedCourseContents } from '@/entities/course';
 import { toText } from '@/shared/lib/text';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { CourseWorkspace } from './CourseWorkspace';
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router-dom';
 
 import {
   ReviewQueue,
@@ -130,13 +136,9 @@ export function CourseViewer({
     `course-tree:${scope}:${courseId}`,
     false,
   );
-  const [assessmentPanelCollapsed, setAssessmentPanelCollapsed] = useLocalState(
-    `assessment-panel:${scope}:${courseId}`,
-    false,
-  );
-  const [assessmentSection, setAssessmentSection] = useState<
-    'bank' | 'reviews' | 'settings'
-  >('bank');
+  const [query] = useSearchParams();
+  const [programRevision, refreshProgram] = useState(0);
+  const assessmentSection = query.get('section');
   const [course, setCourse] = useState<LearningCourse | null>(null);
   const loadedCourseIdRef = useRef<string | null>(null);
   const loadedRouteRef = useRef('');
@@ -588,6 +590,7 @@ export function CourseViewer({
     };
   }, [
     blockId,
+    programRevision,
     access.pending,
     access.failed,
     canUpdateCourse,
@@ -666,7 +669,9 @@ export function CourseViewer({
     setSelectedModuleId(null);
     setSelectedLessonId(null);
     void navigate(
-      isMetricsMode ? `/course/${course.id}/metrics` : `/course/${course.id}`,
+      isMetricsMode
+        ? '/course/' + course.id + '/metrics'
+        : '/course/' + course.id + (canUpdateCourse ? '' : '?program=1'),
     );
   };
 
@@ -845,6 +850,59 @@ export function CourseViewer({
     }
   };
 
+  const management =
+    isUuid(effectiveCourseId) &&
+    (canUpdateCourse || access.canReadReviews || access.canInvite);
+  const autoStart =
+    isProgressTracked &&
+    mode === 'view' &&
+    isEnrolled &&
+    !management &&
+    !blockId &&
+    !lessonId &&
+    !unitId &&
+    query.get('program') !== '1' &&
+    course?.id === effectiveCourseId &&
+    !isLoadingCourse &&
+    !access.pending &&
+    !access.failed &&
+    canViewCourseInfo &&
+    canReadCourseContent &&
+    !error;
+  const available =
+    autoStart &&
+    currentProgressStructure &&
+    !isProgressLoading &&
+    !progressPending &&
+    !progressError
+      ? course?.blocks.flatMap((b) => b.lessons).filter((l) => !locks.has(l.id))
+      : undefined;
+  const target =
+    available?.find((l) => l.id === resumeLessonId)?.id ?? available?.[0]?.id;
+  useEffect(() => {
+    if (!target) return;
+    if (target === lastLessonId && savedLessonTab)
+      setLessonActiveTab(scope + ':' + target, savedLessonTab);
+    void navigate('/course/' + effectiveCourseId + '/lesson/' + target, {
+      replace: true,
+    });
+  }, [
+    target,
+    scope,
+    lastLessonId,
+    savedLessonTab,
+    setLessonActiveTab,
+    navigate,
+    effectiveCourseId,
+  ]);
+  if (
+    autoStart &&
+    (target ||
+      isProgressLoading ||
+      progressPending ||
+      (!progressError && !currentProgressStructure && isProgressTracked))
+  )
+    return <p role="status">Открываем урок…</p>;
   if (access.pending) return <p role="status">Проверяем права на курс…</p>;
   if (access.failed)
     return (
@@ -910,9 +968,40 @@ export function CourseViewer({
   }
 
   if (!course) return null;
+  const workspaceProps = {
+    course,
+    canEdit: canUpdateCourse,
+    canReview: access.canReadReviews,
+    invite: inviteControls,
+    editor: openCourseEditor,
+    metrics: openCourseMetrics,
+    refresh: () => refreshProgram((n) => n + 1),
+  };
+  if (
+    mode === 'view' &&
+    management &&
+    !blockId &&
+    !lessonId &&
+    !unitId &&
+    query.get('program') !== '1' &&
+    course.id === effectiveCourseId
+  ) {
+    return (
+      <section className="container section tw:grid tw:gap-6">
+        <Breadcrumbs selectedCourse={course} />
+        {error && <p role="alert">{error}</p>}
+        <CourseWorkspace key={scope + course.id} {...workspaceProps} />
+      </section>
+    );
+  }
   if (isAssessmentMode) {
     const activeAssessmentSection =
-      !canUpdateCourse && access.canReadReviews ? 'reviews' : assessmentSection;
+      !canUpdateCourse ||
+      (assessmentSection === 'reviews' && access.canReadReviews)
+        ? 'reviews'
+        : assessmentSection === 'settings'
+          ? 'settings'
+          : 'bank';
     const assessmentUnitNames: Record<string, string> = {};
     if (course.versionId) assessmentUnitNames[course.versionId] = 'Весь курс';
     for (const [index, block] of course.blocks.entries()) {
@@ -926,81 +1015,13 @@ export function CourseViewer({
         course.assignmentSettings?.evaluation_policy,
     );
     return (
-      <section className="container section tw:mx-auto tw:my-[20px] tw:w-[calc(100%_-_48px)] tw:[&_.breadcrumbs]:w-full! tw:[&_.breadcrumbs]:mb-[16px]! tw:min-w-0 tw:max-w-full tw:px-0">
+      <section className="container section tw:grid tw:gap-6">
         <Breadcrumbs selectedCourse={course} />
-        <div
-          className={`tw:grid ${assessmentPanelCollapsed ? 'tw:grid-cols-[48px_minmax(0,1fr)]' : 'tw:grid-cols-[minmax(230px,260px)_minmax(0,1fr)]'} tw:items-start tw:gap-[24px] tw:max-900:grid-cols-1`}
+        <CourseWorkspace
+          key={scope + course.id + activeAssessmentSection}
+          {...workspaceProps}
         >
-          {assessmentPanelCollapsed ? (
-            <button
-              type="button"
-              aria-label="Открыть панель заданий"
-              className="tw:sticky tw:top-[88px] tw:grid tw:size-[44px] tw:place-items-center tw:rounded-[12px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:text-(--heading)"
-              onClick={() => setAssessmentPanelCollapsed(false)}
-            >
-              ›
-            </button>
-          ) : (
-            <aside className="tw:sticky tw:top-[88px] tw:grid tw:min-w-0 tw:content-start tw:gap-[20px] tw:max-h-[calc(100vh_-_108px)] tw:overflow-y-auto tw:rounded-[22px] tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:p-[20px] tw:max-900:static tw:max-900:max-h-none">
-              <div className="tw:border-0 tw:border-b tw:border-solid tw:border-(--line) tw:pb-[18px]">
-                <p className="tw:m-0 tw:text-[10px] tw:font-extrabold tw:tracking-[0.06em] tw:text-(--muted)">
-                  УПРАВЛЕНИЕ КУРСОМ
-                </p>
-                <h2 className="tw:mt-[16px] tw:mb-[18px] tw:text-[19px] tw:leading-[1.2] tw:wrap-anywhere">
-                  {course.title}
-                </h2>
-                <button
-                  type="button"
-                  aria-label="Скрыть панель заданий"
-                  className="tw:absolute tw:right-[14px] tw:top-[14px] tw:grid tw:size-[30px] tw:place-items-center tw:rounded-full tw:border tw:border-solid tw:border-(--line) tw:bg-(--surface) tw:text-(--muted)"
-                  onClick={() => setAssessmentPanelCollapsed(true)}
-                >
-                  ‹
-                </button>
-              </div>
-              <nav
-                aria-label="Разделы заданий"
-                className="tw:-mx-[8px] tw:grid tw:gap-[8px] tw:[&>button]:flex tw:[&>button]:items-center tw:[&>button]:gap-[10px] tw:[&>button]:h-[44px] tw:[&>button]:rounded-[10px] tw:[&>button]:border tw:[&>button]:border-solid tw:[&>button]:border-transparent tw:[&>button]:bg-transparent tw:[&>button]:px-[12px] tw:[&>button]:text-left tw:[&>button]:text-[13px] tw:[&>button]:font-medium tw:[&>button]:text-(--text) tw:[&>button:hover]:bg-(--surface) tw:[&>button[aria-current]]:bg-(--navigation-active) tw:[&>button[aria-current]]:border-(--navigation-active-border) tw:[&>button[aria-current]]:font-bold"
-              >
-                {canUpdateCourse && (
-                  <button
-                    type="button"
-                    aria-current={
-                      activeAssessmentSection === 'bank' ? 'page' : undefined
-                    }
-                    onClick={() => setAssessmentSection('bank')}
-                  >
-                    Банк заданий
-                  </button>
-                )}
-                {access.canReadReviews && (
-                  <button
-                    type="button"
-                    aria-current={
-                      activeAssessmentSection === 'reviews' ? 'page' : undefined
-                    }
-                    onClick={() => setAssessmentSection('reviews')}
-                  >
-                    Работы учащихся
-                  </button>
-                )}
-                {canUpdateCourse && (
-                  <button
-                    type="button"
-                    aria-current={
-                      activeAssessmentSection === 'settings'
-                        ? 'page'
-                        : undefined
-                    }
-                    onClick={() => setAssessmentSection('settings')}
-                  >
-                    Настройки заданий
-                  </button>
-                )}
-              </nav>
-            </aside>
-          )}
-          <main className="tw:min-w-0">
+          <div className="tw:min-w-0">
             {activeAssessmentSection === 'bank' && canUpdateCourse && (
               <AssessmentBank course={course} />
             )}
@@ -1022,8 +1043,8 @@ export function CourseViewer({
                   courseTitle={course.title}
                 />
               )}
-          </main>
-        </div>
+          </div>
+        </CourseWorkspace>
       </section>
     );
   }
@@ -1184,6 +1205,9 @@ export function CourseViewer({
           >
             {error}
           </article>
+        )}
+        {autoStart && progressError && (
+          <p role="alert">Прогресс недоступен. Выберите модуль вручную.</p>
         )}
         {moduleBasicInfo ? (
           <ModuleOverview

@@ -523,8 +523,11 @@ export async function fetchCourseStatus(
 export async function publishCourse(
   courseId: string,
   options: RequestInit = {},
+  expectedVersionId?: string,
 ): Promise<CourseStatusResult> {
   const course = await getCourseBasicInfo(courseId, options);
+  if (expectedVersionId && course.versionId !== expectedVersionId)
+    throw new Error('Версия курса изменилась. Откройте список версий заново.');
   for (const module of course.blocks || []) {
     const fullModule = await getModuleBasicInfo(module.id, options);
     for (const lesson of fullModule.lessons || []) {
