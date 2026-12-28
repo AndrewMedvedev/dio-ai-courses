@@ -1219,6 +1219,15 @@ export function CreatorChatView() {
                 </ChatNotice>
               ) : null}
 
+              <div className="tw:mb-2 tw:px-4">
+                <ChatButton
+                  size="sm"
+                  onClick={() => setIsLibraryOpen(true)}
+                  disabled={isThinking || isUploadingFiles || !filesReady}
+                >
+                  Выбрать из библиотеки
+                </ChatButton>
+              </div>
               <ChatComposer
                 className="creator-chat-composer tw:max-480:px-[6px] tw:[&_.ai-chat-input]:text-[16px] tw:[&_.ai-chat-send]:min-w-[150px] tw:[&_.ai-chat-send]:h-[52px]! tw:[&_.ai-chat-send]:px-[24px]! tw:[&_.ai-chat-send]:text-[18px]! tw:[&_.ai-chat-send]:font-[600]"
                 showSendLabel

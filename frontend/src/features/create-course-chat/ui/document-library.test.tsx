@@ -202,7 +202,7 @@ void test('library API maps backend array, snake_case and null title using offse
       isRequired: true,
     },
   ]);
-  assert.match(requests[0].url, /\/documents\?offset=50&limit=25$/);
+  assert.match(requests[0].url, /\/documents\/\?offset=50&limit=25$/);
 });
 
 void test('library API returns an empty list and passes AbortSignal', async () => {
