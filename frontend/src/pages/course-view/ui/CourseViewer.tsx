@@ -27,6 +27,7 @@ import { LessonChatWorkspace } from '@/widgets/lesson-chat-workspace';
 import {
   CourseNavigationTree,
   getStudentProgram,
+  getCourseBasicInfo,
   lessonPolicy,
   lessonLocks,
   publicCourseCard,
@@ -180,9 +181,21 @@ export function CourseViewer({
     refreshRevision,
   );
   const canUpdateCourse = access.canEdit;
+  const requestedVersion = canUpdateCourse ? query.get('version') : null;
+  const versionSearch = requestedVersion
+    ? '?version=' + encodeURIComponent(requestedVersion)
+    : '';
   const isMetricsMode = mode === 'metrics';
   const isAssessmentMode = mode === 'assignments';
   const isCourseManagementMode = isMetricsMode || isAssessmentMode;
+  const choosingVersion =
+    canUpdateCourse &&
+    !requestedVersion &&
+    mode === 'view' &&
+    !blockId &&
+    !lessonId &&
+    !unitId &&
+    query.get('program') !== '1';
   const signCourse = useStudentStore((state) => state.signCourse);
   const loadMyCourses = useStudentStore((state) => state.loadMyCourses);
 
@@ -203,25 +216,47 @@ export function CourseViewer({
   const canViewWithoutEnrollment = isOwnCourse || canUpdateCourse;
   const canInviteToCourse = access.canInvite;
   const [isInviteOpen, setIsInviteOpen] = useState(false);
-  const inviteControls = canInviteToCourse ? (
-    <>
-      <button
-        type="button"
-        className={courseActionClass}
-        onClick={() => setIsInviteOpen(true)}
-      >
-        Пригласить
-      </button>
-      <CourseInviteDialog
-        open={isInviteOpen}
-        onClose={() => setIsInviteOpen(false)}
-        courseId={course?.id || effectiveCourseId}
-        courseTitle={course?.title}
-        canViewMembers={canUpdateCourse}
-        currentUserId={currentUserId}
-      />
-    </>
-  ) : null;
+  const renderInvite = (sidebar = false) =>
+    canInviteToCourse ? (
+      <>
+        <button
+          type="button"
+          className={
+            sidebar
+              ? 'tw:flex tw:items-center tw:gap-3 tw:rounded-xl tw:bg-transparent tw:border-0 tw:py-2.5 tw:cursor-pointer tw:text-left tw:text-(--text) tw:[font:inherit] tw:hover:bg-(--surface)'
+              : courseActionClass
+          }
+          onClick={() => setIsInviteOpen(true)}
+        >
+          {sidebar ? (
+            <>
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                aria-hidden="true"
+              >
+                <path d="M3 5h18v14H3z M3 6l9 7 9-7" />
+              </svg>
+              Приглашения
+            </>
+          ) : (
+            'Пригласить'
+          )}
+        </button>
+        <CourseInviteDialog
+          open={isInviteOpen}
+          onClose={() => setIsInviteOpen(false)}
+          courseId={course?.id || effectiveCourseId}
+          courseTitle={course?.title}
+          canViewMembers={canUpdateCourse}
+          currentUserId={currentUserId}
+        />
+      </>
+    ) : null;
   const canNavigateCourseContent = isCourseManagementMode
     ? canUpdateCourse
     : canReadCourseContent;
@@ -459,8 +494,10 @@ export function CourseViewer({
     async function loadCourse() {
       // При переходе по урокам того же курса не показываем полноэкранную загрузку:
       // иначе дерево и теория пересоздаются, а дерево прыгает в начало.
-      const isSameCourse = loadedCourseIdRef.current === effectiveCourseId;
+      const loadKey = effectiveCourseId + versionSearch;
+      const isSameCourse = loadedCourseIdRef.current === loadKey;
       if (!isSameCourse) {
+        setCourse(null);
         setIsLoadingCourse(true);
       }
       setError(null);
@@ -509,10 +546,19 @@ export function CourseViewer({
             (item) => item.id === effectiveCourseId,
           );
           if (isCourseManagementMode || authored || canUpdateCourse) {
-            const structure = await getCourseLearningStructure(
-              effectiveCourseId,
-              true,
-            );
+            const structure = choosingVersion
+              ? await getCourseBasicInfo(effectiveCourseId, {
+                  cache: 'no-store',
+                })
+              : requestedVersion
+                ? await loadProgramModules(
+                    await getCourseBasicInfo(
+                      effectiveCourseId,
+                      { cache: 'no-store' },
+                      requestedVersion,
+                    ),
+                  )
+                : await getCourseLearningStructure(effectiveCourseId, true);
             basicCourse = {
               ...authored,
               ...structure,
@@ -556,7 +602,7 @@ export function CourseViewer({
           }
         }
         if (!isMounted) return;
-        loadedCourseIdRef.current = effectiveCourseId;
+        loadedCourseIdRef.current = loadKey;
         setCourse(basicCourse);
         setIsEnrolled(enrolled);
         const route = `${effectiveCourseId}:${blockId || ''}:${lessonId || ''}`;
@@ -591,6 +637,9 @@ export function CourseViewer({
   }, [
     blockId,
     programRevision,
+    choosingVersion,
+    requestedVersion,
+    versionSearch,
     access.pending,
     access.failed,
     canUpdateCourse,
@@ -671,7 +720,9 @@ export function CourseViewer({
     void navigate(
       isMetricsMode
         ? '/course/' + course.id + '/metrics'
-        : '/course/' + course.id + (canUpdateCourse ? '' : '?program=1'),
+        : '/course/' +
+            course.id +
+            (canUpdateCourse ? versionSearch : '?program=1'),
     );
   };
 
@@ -683,7 +734,9 @@ export function CourseViewer({
       if (resumeLessonId === lastLessonId && savedLessonTab) {
         setLessonActiveTab(`${scope}:${resumeLessonId}`, savedLessonTab);
       }
-      void navigate(`/course/${course.id}/lesson/${resumeLessonId}`);
+      void navigate(
+        `/course/${course.id}/lesson/${resumeLessonId}` + versionSearch,
+      );
       return;
     }
     if (isProgressTracked && progressError) {
@@ -736,8 +789,9 @@ export function CourseViewer({
       });
       void navigate(
         isMetricsMode
-          ? `/course/${course.id}/metrics`
-          : `/course/${course.id}/block/${nextBlock.id || blockId}`,
+          ? `/course/${course.id}/metrics` + versionSearch
+          : `/course/${course.id}/block/${nextBlock.id || blockId}` +
+              versionSearch,
       );
     } catch (loadError) {
       setSelectedModuleId(fallbackBlock?.id ?? null);
@@ -787,8 +841,9 @@ export function CourseViewer({
       });
       void navigate(
         isMetricsMode
-          ? `/course/${course.id}/metrics/lessons/${nextLessonId}`
-          : `/course/${course.id}/lesson/${nextLessonId}`,
+          ? `/course/${course.id}/metrics/lessons/${nextLessonId}` +
+              versionSearch
+          : `/course/${course.id}/lesson/${nextLessonId}` + versionSearch,
       );
     } catch (loadError) {
       setError(errorText(loadError, 'Не удалось загрузить урок'));
@@ -806,19 +861,23 @@ export function CourseViewer({
 
   const openCourseEditor = () => {
     if (course?.id && canUpdateCourse) {
-      void navigate(`/course/${course.id}/edit`);
+      if (requestedVersion && course.status !== 'draft') {
+        void navigate('/course/' + course.id + versionSearch);
+        return;
+      }
+      void navigate(`/course/${course.id}/edit` + versionSearch);
     }
   };
 
   const openCourseMetrics = () => {
     if (course?.id && canUpdateCourse) {
-      void navigate(`/course/${course.id}/metrics`);
+      void navigate(`/course/${course.id}/metrics` + versionSearch);
     }
   };
 
   const openCourseAssignments = () => {
     if (course?.id && (canUpdateCourse || access.canReadReviews)) {
-      void navigate(`/course/${course.id}/assignments`);
+      void navigate(`/course/${course.id}/assignments` + versionSearch);
     }
   };
 
@@ -972,8 +1031,7 @@ export function CourseViewer({
     course,
     canEdit: canUpdateCourse,
     canReview: access.canReadReviews,
-    invite: inviteControls,
-    editor: openCourseEditor,
+    invite: renderInvite(true),
     metrics: openCourseMetrics,
     refresh: () => refreshProgram((n) => n + 1),
   };
@@ -1181,7 +1239,7 @@ export function CourseViewer({
                   </button>
                 </>
               )}
-              {inviteControls}
+              {renderInvite()}
             </div>
             {enrollmentError && (
               <p className="lesson-ai-error" role="alert">
@@ -1269,7 +1327,7 @@ export function CourseViewer({
                       Задания курса
                     </button>
                   )}
-                  {inviteControls}
+                  {renderInvite()}
                 </>
               }
             />
@@ -1494,22 +1552,23 @@ export function CourseViewer({
                           Для прохождения задания нужна запись на курс в роли
                           студента.
                         </p>
-                        {canUpdateCourse && (
-                          <Link
-                            className={primaryActionClass}
-                            to={
-                              '/course/' +
-                              course.id +
-                              '/edit/lesson/' +
-                              selectedLesson.id
-                            }
-                            onClick={() =>
-                              setLessonActiveTab(selectedLesson.id, activeTab)
-                            }
-                          >
-                            Открыть в редакторе
-                          </Link>
-                        )}
+                        {canUpdateCourse &&
+                          (!requestedVersion || course.status === 'draft') && (
+                            <Link
+                              className={primaryActionClass}
+                              to={
+                                '/course/' +
+                                course.id +
+                                '/edit/lesson/' +
+                                selectedLesson.id
+                              }
+                              onClick={() =>
+                                setLessonActiveTab(selectedLesson.id, activeTab)
+                              }
+                            >
+                              Открыть в редакторе
+                            </Link>
+                          )}
                       </section>
                     ) : activeTab === 'questions' ? (
                       <LessonTestAgent

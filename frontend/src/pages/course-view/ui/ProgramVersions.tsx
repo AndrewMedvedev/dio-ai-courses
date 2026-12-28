@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { VersionComparison } from './VersionComparison';
 import { useState } from 'react';
 import {
@@ -12,14 +13,13 @@ import {
   secondaryActionClass,
   formControl,
 } from '@/shared/ui/form-controls';
-import { getErrorMessage } from '@/shared/lib/errors';
+import { ConfirmDialog } from '@/shared/ui/confirm-dialog';
 import { card, row, subtle } from './workspaceStyles';
 
 interface Props {
   course: LearningCourse;
   versions: CourseVersionResponse[];
   reload: () => void;
-  edit: () => void;
 }
 const labels: Record<string, string> = {
   published: 'Опубликована',
@@ -27,174 +27,82 @@ const labels: Record<string, string> = {
   archived: 'В архиве',
   in_generation: 'Создаётся',
 };
-export function ProgramVersions({ course, versions, reload, edit }: Props) {
+export function ProgramVersions({ course, versions, reload }: Props) {
+  const href = (v: CourseVersionResponse) =>
+    '/course/' + course.id + '?version=' + encodeURIComponent(v.id);
   const [compare, setCompare] = useState(false);
   const [source, setSource] = useState<CourseVersionResponse | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [note, setNote] = useState('');
-  const [copy, setCopy] = useState(true);
+
   const draft = versions.find((v) => v.status === 'draft');
   const published = versions.find((v) => v.status === 'published');
   const working = draft ?? versions.find((v) => v.status === 'in_generation');
-  async function apply(v: CourseVersionResponse) {
-    setBusy(true);
-    setError('');
-    try {
-      if (v.status === 'draft')
-        await publishCourse(course.id, { cache: 'no-store' }, v.id);
-      else await createCourseDraft(course.id, v.id, copy, note.trim());
-      forgetCourseCache(
-        course.id,
-        course.blocks.map((b) => b.id),
-        course.blocks.flatMap((b) => b.lessons.map((l) => l.id)),
-      );
-      setSource(null);
-      reload();
-    } catch (e) {
-      setError(
-        getErrorMessage(
-          e,
-          e instanceof Error ? e.message : 'Не удалось изменить версию курса.',
-        ) || 'Не удалось изменить версию курса.',
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
   const choose = (v: CourseVersionResponse) => {
-    setError('');
     setSource(v);
-    setNote('');
-    setCopy(true);
   };
+  const base = published ?? versions.find((v) => v.status === 'archived');
+
+  const columns =
+    'tw:grid tw:grid-cols-[minmax(0,1fr)_160px_190px] tw:items-center tw:gap-4 tw:max-980:grid-cols-[minmax(0,1fr)_130px]';
+  const badge = (v: CourseVersionResponse) => (
+    <span
+      className={
+        'tw:w-fit tw:rounded-full tw:px-3 tw:py-1.5 tw:text-sm tw:font-semibold ' +
+        (v.status === 'published'
+          ? 'tw:bg-emerald-500/15 tw:text-emerald-800 tw:dark:text-emerald-200'
+          : v.status === 'draft'
+            ? 'tw:bg-(--cta) tw:text-(--text-solid)'
+            : 'tw:bg-(--surface)')
+      }
+    >
+      {labels[v.status] ?? v.status}
+    </span>
+  );
   return (
-    <section className={card}>
-      <h2>Версии курса</h2>
-      <div className="tw:my-6 tw:grid tw:grid-cols-[1fr_auto_1fr] tw:items-stretch tw:gap-4">
-        {[published, working].map((v, i) => (
-          <div
-            key={i}
-            className={
-              i
-                ? 'tw:col-start-3 tw:row-start-1 tw:rounded-2xl tw:bg-(--navigation-active) tw:p-6'
-                : 'tw:col-start-1 tw:row-start-1 tw:rounded-2xl tw:bg-(--surface) tw:p-6'
-            }
-          >
-            <span className={subtle}>
-              {i ? 'В работе' : 'Опубликованная программа'}
-            </span>
-            <h3 className="tw:my-3 tw:text-2xl">
-              {v
-                ? 'Версия ' + v.version
-                : i
-                  ? 'Нет черновика'
-                  : 'Нет публикаций'}
-            </h3>
-            <p className="tw:mb-5 tw:wrap-anywhere">
-              {v?.changelog ||
-                v?.title ||
-                (i
-                  ? 'Начните с копии одной из версий.'
-                  : 'Опубликуйте готовый черновик.')}
-            </p>
-            {i === 1 &&
-              (draft ? (
-                <div className={row}>
-                  <button className={primaryActionClass} onClick={edit}>
-                    Открыть редактор
-                  </button>
-                  <button
-                    className={secondaryActionClass}
-                    disabled={busy}
-                    onClick={() => choose(draft)}
-                  >
-                    Опубликовать
-                  </button>
-                </div>
-              ) : working ? (
-                <span>Идёт генерация</span>
-              ) : published ? (
-                <button
-                  className={primaryActionClass}
-                  disabled={busy}
-                  onClick={() => choose(published)}
-                >
-                  Создать черновик
-                </button>
-              ) : null)}
-          </div>
-        ))}
-        <span
-          aria-hidden
-          className="tw:col-start-2 tw:row-start-1 tw:self-center tw:text-2xl"
-        >
-          →
-        </span>
+    <section className="tw:grid tw:min-w-0 tw:gap-5">
+      <div className={row + ' tw:justify-between'}>
+        <div>
+          <h2 className="tw:text-[30px]">Версии курса</h2>
+          <p className={subtle + ' tw:mt-2'}>
+            История программы и управление публикациями курса.
+          </p>
+        </div>
+        {!working && base && (
+          <button className={primaryActionClass} onClick={() => choose(base)}>
+            ＋ Создать черновик
+          </button>
+        )}
       </div>
-      {source && (
-        <form
-          className="tw:my-6 tw:grid tw:gap-4 tw:rounded-2xl tw:border tw:border-solid tw:border-(--line) tw:p-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void apply(source);
-          }}
+      {published && (
+        <Link
+          to={href(published)}
+          className={
+            card +
+            ' tw:flex tw:items-center tw:gap-5 tw:text-(--heading) tw:no-underline tw:hover:border-(--ink-accent)'
+          }
         >
-          <h3>
-            {source.status === 'draft'
-              ? 'Опубликовать версию ' + source.version + '?'
-              : 'Черновик на основе версии ' + source.version}
-          </h3>
-          {source.status === 'draft' ? (
-            <p>
-              {published
-                ? 'Версия ' + published.version + ' перейдёт в архив. '
-                : ''}
-              Задания публикуются отдельно. Проверьте их в банке заданий.
-            </p>
-          ) : (
-            <>
-              <label>
-                Что изменится
-                <input
-                  className={formControl + ' tw:mt-2 tw:w-full'}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Комментарий к версии"
-                />
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={copy}
-                  onChange={(e) => setCopy(e.target.checked)}
-                />{' '}
-                Скопировать задания
-              </label>
-            </>
-          )}
-          {error && <p role="alert">{error}</p>}
-          <div className={row}>
-            <button disabled={busy} className={primaryActionClass}>
-              {busy
-                ? 'Сохраняем…'
-                : source.status === 'draft'
-                  ? 'Опубликовать версию'
-                  : 'Создать черновик'}
-            </button>
-            <button
-              type="button"
-              className={secondaryActionClass}
-              disabled={busy}
-              onClick={() => setSource(null)}
-            >
-              Отмена
-            </button>
+          <span
+            aria-hidden
+            className="tw:grid tw:size-11 tw:place-items-center tw:rounded-2xl tw:bg-emerald-500/15 tw:text-xl"
+          >
+            ✓
+          </span>
+          <div className="tw:grid tw:flex-1 tw:gap-1">
+            <span className="tw:text-xs tw:font-bold tw:uppercase tw:tracking-wide tw:text-(--muted)">
+              Сейчас опубликовано
+            </span>
+            <strong className="tw:text-xl">Версия {published.version}</strong>
+            <span className={subtle}>Эта программа доступна для записи.</span>
           </div>
-        </form>
+          {badge(published)}
+        </Link>
       )}
-      <div className={row + ' tw:mb-4 tw:justify-between'}>
-        <h3>История версий</h3>
+      <div className={row + ' tw:mt-3 tw:justify-between'}>
+        <div>
+          <h3 className="tw:text-2xl">Все версии</h3>
+          <p className={subtle + ' tw:mt-1'}>
+            Выберите версию, чтобы открыть программу и инструменты курса.
+          </p>
+        </div>
         {versions.length > 1 && (
           <button
             className={secondaryActionClass}
@@ -208,30 +116,201 @@ export function ProgramVersions({ course, versions, reload, edit }: Props) {
       {compare && versions.length > 1 && (
         <VersionComparison versions={versions} />
       )}
-      {versions.map((v) => (
+      <div className="tw:grid tw:gap-3">
         <div
-          key={v.id}
-          className="tw:flex tw:flex-wrap tw:items-center tw:gap-5 tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:py-5"
+          className={
+            columns +
+            ' tw:rounded-xl tw:bg-(--surface) tw:px-5 tw:py-3 tw:text-xs tw:font-bold tw:uppercase tw:tracking-wide tw:text-(--muted)'
+          }
         >
-          <strong>Версия {v.version}</strong>
-          <span className={subtle}>{labels[v.status] ?? v.status}</span>
-          <span className="tw:min-w-0 tw:flex-1 tw:wrap-anywhere">
-            {v.changelog || v.title}
-          </span>
-          {!working && v.status === 'archived' && (
-            <button
-              disabled={busy}
-              className={secondaryActionClass}
-              onClick={() => {
-                choose(v);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            >
-              Создать копию
-            </button>
-          )}
+          <span>Версия / изменения</span>
+          <span>Статус</span>
+          <span className="tw:max-980:hidden">Действия</span>
         </div>
-      ))}
+        {versions.map((v) => (
+          <div
+            key={v.id}
+            className={
+              columns +
+              ' tw:relative tw:rounded-2xl tw:border tw:border-solid tw:border-(--line) tw:bg-(--panel-bg) tw:p-5 tw:hover:border-(--ink-accent) tw:focus-within:border-(--ink-accent)'
+            }
+          >
+            <div className="tw:flex tw:items-start tw:gap-4">
+              <span
+                aria-hidden
+                className="tw:grid tw:size-10 tw:shrink-0 tw:place-items-center tw:rounded-xl tw:bg-(--navigation-active) tw:text-xl"
+              >
+                {v.status === 'published'
+                  ? '✓'
+                  : v.status === 'draft'
+                    ? '✎'
+                    : '↶'}
+              </span>
+              <div className="tw:grid tw:min-w-0 tw:gap-1.5 tw:wrap-anywhere">
+                <Link
+                  to={href(v)}
+                  className="tw:text-xl tw:font-bold tw:text-(--heading) tw:no-underline tw:after:absolute tw:after:inset-0 tw:after:rounded-2xl tw:after:content-['']"
+                >
+                  Версия {v.version}
+                </Link>
+                {v.changelog && <span>{v.changelog}</span>}
+                <span className={subtle}>
+                  {v.status === 'draft'
+                    ? 'Черновик видят только авторы.'
+                    : v.status === 'published'
+                      ? 'Текущая публикация'
+                      : v.status === 'archived'
+                        ? 'Предыдущая публикация'
+                        : v.title}
+                </span>
+              </div>
+            </div>
+            {badge(v)}
+            {v.status === 'draft' ? (
+              <button
+                className={
+                  secondaryActionClass + ' tw:relative tw:max-980:col-span-full'
+                }
+                onClick={() => choose(v)}
+              >
+                Опубликовать
+              </button>
+            ) : !working && v.status === 'archived' ? (
+              <button
+                className={
+                  secondaryActionClass + ' tw:relative tw:max-980:col-span-full'
+                }
+                onClick={() => choose(v)}
+              >
+                Создать копию
+              </button>
+            ) : (
+              <span
+                aria-hidden
+                className="tw:text-right tw:text-xl tw:max-980:hidden"
+              >
+                →
+              </span>
+            )}
+          </div>
+        ))}
+        {!versions.length && <p>В этом курсе пока нет версий.</p>}
+      </div>
+      <aside className="tw:grid tw:gap-2 tw:rounded-2xl tw:bg-blue-400/10 tw:p-5">
+        <strong>Как работает версионирование</strong>
+        <p className={subtle}>
+          Создайте черновик на основе опубликованной или архивной версии.
+          Внесите изменения, проверьте программу и опубликуйте её.
+        </p>
+      </aside>
+      {source && (
+        <VersionDialog
+          course={course}
+          published={published}
+          source={source}
+          reload={reload}
+          close={() => setSource(null)}
+        />
+      )}
     </section>
+  );
+}
+
+export function VersionDialog({
+  course,
+  source,
+  published,
+  reload,
+  close,
+}: Omit<Props, 'versions'> & {
+  source: CourseVersionResponse;
+  published?: CourseVersionResponse;
+  close: () => void;
+}) {
+  const publishing = source.status === 'draft';
+  const [note, setNote] = useState('');
+  const [copy, setCopy] = useState(true);
+  async function apply(v: CourseVersionResponse) {
+    if (v.status === 'draft')
+      await publishCourse(course.id, { cache: 'no-store' }, v.id);
+    else await createCourseDraft(course.id, v.id, copy, note.trim());
+    forgetCourseCache(
+      course.id,
+      course.blocks.map((b) => b.id),
+      course.blocks.flatMap((b) => b.lessons.map((l) => l.id)),
+    );
+    close();
+    reload();
+  }
+  return (
+    <ConfirmDialog
+      open
+      size="md"
+      eyebrow=""
+      title={publishing ? 'Подтвердить публикацию' : 'Создать черновик'}
+      description={
+        publishing
+          ? 'Версия ' +
+            source.version +
+            ' станет текущей.' +
+            (published
+              ? ' Версия ' + published.version + ' перейдёт в архив.'
+              : '')
+          : 'Новая версия будет отдельной копией выбранной программы.'
+      }
+      confirmLabel={publishing ? 'Опубликовать' : 'Создать черновик'}
+      onCancel={close}
+      onConfirm={() => apply(source)}
+    >
+      <div className="tw:grid tw:gap-4 tw:text-(--heading)">
+        {publishing ? (
+          <>
+            {published && (
+              <div className="tw:rounded-2xl tw:bg-(--surface) tw:p-5">
+                <p className={subtle}>Текущая версия</p>
+                <strong>Версия {published.version} · будет архивирована</strong>
+              </div>
+            )}
+            <div className="tw:rounded-2xl tw:bg-blue-400/15 tw:p-5">
+              <p className={subtle}>Будет опубликована</p>
+              <strong>
+                Версия {source.version} · {source.title}
+              </strong>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="tw:rounded-2xl tw:bg-(--surface) tw:p-5">
+              <p className={subtle}>Исходная версия</p>
+              <strong>
+                Версия {source.version} · {labels[source.status]}
+              </strong>
+            </div>
+            <p>Содержание программы скопируется автоматически.</p>
+            <label className={row}>
+              <input
+                type="checkbox"
+                className="tw:size-5 tw:accent-(--cta)"
+                checked={copy}
+                onChange={(e) => setCopy(e.target.checked)}
+              />
+              Скопировать задания
+            </label>
+            <label className="tw:grid tw:gap-2">
+              Описание изменений
+              <input
+                className={formControl}
+                placeholder="Необязательно"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </label>
+            <p className={subtle}>
+              До публикации программа для студентов не изменится.
+            </p>
+          </>
+        )}
+      </div>
+    </ConfirmDialog>
   );
 }

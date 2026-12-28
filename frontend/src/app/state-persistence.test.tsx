@@ -1479,7 +1479,7 @@ for (const [index, tab] of [
   'Проверочные вопросы',
   'Практика',
 ].entries()) {
-  void test(`course entry ${tab ? `restores ${tab} on the last visited completed lesson` : 'opens the structure when there is no progress'}`, async () => {
+  void test(`course entry ${tab ? `restores ${tab} on the last visited completed lesson` : 'opens the first available lesson directly when there is no progress'}`, async () => {
     const courseId = `80000000-0000-4000-8000-00000000001${index}`;
     const moduleId = '80000000-0000-4000-8000-000000000003';
     const first = '80000000-0000-4000-8000-000000000004';
@@ -1583,9 +1583,8 @@ for (const [index, tab] of [
       }
       page = await render(view(`/course/${courseId}`));
       await act(tick);
-      await click(
-        button(page, tab ? 'Продолжить обучение' : 'Перейти к обучению'),
-      );
+      assert.equal(button(page, 'Продолжить обучение'), undefined);
+      assert.equal(button(page, 'Перейти к обучению'), undefined);
       await act(tick);
       assert.equal(
         page.root.findAllByType(LessonTestAgent).length,
@@ -1597,11 +1596,11 @@ for (const [index, tab] of [
       );
       assert.equal(
         JSON.stringify(page.toJSON()).includes('Lesson text'),
-        tab === 'Теория',
+        !tab || tab === 'Теория',
       );
+      const tree = page.root.findByType(CourseNavigationTree);
+      assert.equal(tree.props.selectedLessonId, first);
       if (tab) {
-        const tree = page.root.findByType(CourseNavigationTree);
-        assert.equal(tree.props.selectedLessonId, first);
         assert.equal(
           tree.findByProps({ 'aria-label': tab }).props['aria-pressed'],
           true,
