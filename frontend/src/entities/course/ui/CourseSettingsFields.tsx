@@ -14,11 +14,17 @@ export function CourseSettingsFields({
   onChange,
   disabled,
   enrollment,
+  locked = false,
+  section = 'all',
+  pool,
 }: {
   value: CourseSettingsDraft;
   onChange: (value: CourseSettingsDraft) => void;
   disabled?: boolean;
   enrollment?: ReactNode;
+  locked?: boolean;
+  section?: 'all' | 'course' | 'version';
+  pool?: ReactNode;
 }) {
   const uid = useId();
   function choice(field: CourseSetting) {
@@ -38,6 +44,7 @@ export function CourseSettingsFields({
             )?.[1] ?? 'Выберите значение'}
           </span>
           <select
+            disabled={locked && field !== 'visibility'}
             aria-label={label}
             className="tw:absolute tw:inset-0 tw:w-full tw:h-full tw:opacity-0 tw:cursor-pointer tw:bg-(--bg) tw:text-(--heading) tw:text-[16px]"
             required
@@ -84,6 +91,7 @@ export function CourseSettingsFields({
             <label key={key} className="tw:relative tw:cursor-pointer">
               <input
                 className="tw:peer tw:sr-only"
+                disabled={locked}
                 type="radio"
                 name={uid + field}
                 value={key}
@@ -109,33 +117,41 @@ export function CourseSettingsFields({
       className="tw:m-0 tw:grid tw:min-w-0 tw:gap-[22px] tw:border-0 tw:p-0 tw:text-(--heading) tw:disabled:opacity-70"
     >
       <legend className="tw:sr-only">Настройки курса и заданий</legend>
-      <section className="tw:grid tw:min-w-0 tw:gap-[14px]">
-        <h3 className={heading}>Доступ к курсу</h3>
-        <div className={settingsGrid}>
-          {choice('visibility')}
-          {enrollment}
-        </div>
-      </section>
-      <section className={group}>
-        <h3 className={heading}>Прохождение курса</h3>
-        <div className={settingsGrid}>
-          {choice('navigationPolicy')}
-          {choice('completionPolicy')}
-        </div>
-        {toggle('mentorEnabled')}
-      </section>
-      <section className={group}>
-        <h3 className={heading}>Задания и проверка</h3>
-        <div className={settingsGrid}>
-          {choice('creationPolicy')}
-          {choice('evaluationPolicy')}
-        </div>
-        <div className={settingsGrid}>
-          {toggle('testsEnabled')}
-          {toggle('practiceEnabled')}
-          {toggle('autoGenerateMissing')}
-        </div>
-      </section>
+      {section !== 'version' && (
+        <section className="tw:grid tw:min-w-0 tw:gap-[14px]">
+          <h3 className={heading}>Доступ к курсу</h3>
+          <div className={settingsGrid}>
+            {choice('visibility')}
+            {enrollment}
+          </div>
+        </section>
+      )}
+      {section !== 'course' && (
+        <section className={section === 'all' ? group : 'tw:grid tw:gap-4'}>
+          <h3 className={heading}>Прохождение курса</h3>
+          <div className={settingsGrid}>
+            {choice('navigationPolicy')}
+            {choice('completionPolicy')}
+          </div>
+          {toggle('mentorEnabled')}
+        </section>
+      )}
+
+      {section === 'all' && (
+        <section className={group}>
+          <h3 className={heading}>Задания и проверка</h3>
+          <div className={settingsGrid}>
+            {choice('creationPolicy')}
+            {choice('evaluationPolicy')}
+          </div>
+          <div className={settingsGrid}>
+            {toggle('testsEnabled')}
+            {toggle('practiceEnabled')}
+            {toggle('autoGenerateMissing')}
+            {pool}
+          </div>
+        </section>
+      )}
     </fieldset>
   );
 }

@@ -9,7 +9,14 @@ export {
   getPublishedProgram,
   publicCourseCard,
 } from './api/course-api';
-export { createCourseDraft, getCourseVersion } from './api/versions';
+export {
+  createCourseDraft,
+  getCourseVersion,
+  listCourseVersions,
+  getProgramSnapshot,
+  type ProgramSnapshot,
+  type CourseVersionResponse,
+} from './api/versions';
 export {
   archiveCourse,
   assignLessonToModule,
@@ -169,6 +176,7 @@ export {
 
 export { CourseSettingsFields } from './ui/CourseSettingsFields';
 export {
+  COURSE_SETTINGS_FIELDS,
   toCourseSettings,
   type CourseSettingsDraft,
   type CourseSettingsInput,

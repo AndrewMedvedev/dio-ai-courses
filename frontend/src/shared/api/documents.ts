@@ -110,7 +110,7 @@ export async function getDocumentsLibrary({
     offset: String(offset),
     limit: String(limit),
   });
-  const items = await requestJson<LibraryItemDto[]>(`/documents?${query}`, {
+  const items = await requestJson<LibraryItemDto[]>(`/documents/?${query}`, {
     signal,
   });
   return items.map(
