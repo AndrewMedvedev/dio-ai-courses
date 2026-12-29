@@ -15,6 +15,7 @@ from src.courses.api.dependencies.repos import (
     CourseRepoDep,
     MemberRepoDep,
     get_course_repo,
+    get_course_version_repo,
 )
 from src.courses.application.catalog.dtos.basic import CourseVersionBasicInfoDTO
 from src.courses.application.enrollment.dtos.member import MemberResponse
@@ -76,7 +77,7 @@ async def get_course_members(
     status_code=status.HTTP_200_OK,
     summary="Получить права пользователя в курсе",
     description="Возвращает разрешения текущего пользователя в контексте курса.",
-    dependencies=[Depends(check_access(READ, get_course_repo))],
+    dependencies=[Depends(check_access(READ, get_course_version_repo))],
 )
 async def get_my_course_permissions(
     permissions: GetMemberPermsDep,

@@ -5,21 +5,27 @@ import { usePersistenceScope } from './persistence-scope';
 import { requestJson } from '@/shared/api';
 import { isUuid } from '@/shared/lib/uuid';
 
-export function useCourseAccess(id?: string | null, revision = 0) {
+export function useCourseAccess(
+  courseVersionId?: string | null,
+  revision = 0,
+  local = false,
+) {
   const scope = usePersistenceScope();
   const global = usePermissionStore((s) => s.permissions);
   const key =
-    id && isUuid(id) ? [scope, id, revision, global.join(',')].join('|') : '';
+    courseVersionId && isUuid(courseVersionId)
+      ? [scope, courseVersionId, revision, global.join(',')].join('|')
+      : '';
   const [resolved, setResolved] = useState<{
     key: string;
     grants: string[];
     failed?: boolean;
   }>();
   useEffect(() => {
-    if (!key || !id) return;
+    if (!key || !courseVersionId) return;
     const controller = new AbortController();
     void requestJson<unknown>(
-      '/members/' + encodeURIComponent(id) + '/permissions',
+      '/members/' + encodeURIComponent(courseVersionId) + '/permissions',
       { signal: controller.signal, cache: 'no-store' },
     )
       .then((data) => {
@@ -33,16 +39,14 @@ export function useCourseAccess(id?: string | null, revision = 0) {
           setResolved({
             key,
             grants: [],
-            failed: ![403, 404].includes(
-              Number((error as { status?: number })?.status),
-            ),
+            failed: Number((error as { status?: number })?.status) !== 403,
           });
       });
     return () => controller.abort();
-  }, [id, key]);
+  }, [courseVersionId, key]);
   const result = resolved?.key === key ? resolved : null;
   const can = (code: string) =>
-    global.includes(code) && (!key || !!result?.grants.includes(code));
+    global.includes(code) && (local || !!result?.grants.includes(code));
   return {
     pending: !!key && !result,
     failed: result?.failed,

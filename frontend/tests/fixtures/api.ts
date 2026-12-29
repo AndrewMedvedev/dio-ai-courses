@@ -1,3 +1,10 @@
+export {
+  isTokenExpired,
+  normalizeTokenResponse,
+  saveStoredSession,
+  setTokenChangeHandler,
+} from '../../src/shared/api/session';
+export { setUnauthorizedHandler } from '../../src/shared/api/backend';
 export { ApiError, createApiError } from '../../src/shared/api/api-error';
 export { asRecord, asRecords, asArray } from '../../src/shared/api/read-values';
 export type { RawApiRecord } from '../../src/shared/api/types';
@@ -19,11 +26,12 @@ export const requestOptions: {
   clearOnUnauthorized?: boolean;
 }[] = [];
 export const requestBodyProvided: boolean[] = [];
+type ApiResponse = RawApiRecord | string[];
 export let respond: (
   path: string,
   method: string,
   body: TestBody,
-) => RawApiRecord | Promise<RawApiRecord> = () => ({});
+) => ApiResponse | Promise<ApiResponse> = () => ({});
 export function setResponder(next: typeof respond) {
   calls.length = 0;
   requestOptions.length = 0;
@@ -34,7 +42,7 @@ export async function requestJson(
   path: string,
   options: RequestInit = {},
   auth?: { clearOnUnauthorized?: boolean },
-): Promise<RawApiRecord> {
+): Promise<ApiResponse> {
   const body =
     typeof options.body === 'string'
       ? (JSON.parse(options.body) as TestBody)

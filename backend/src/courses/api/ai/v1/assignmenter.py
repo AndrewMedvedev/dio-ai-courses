@@ -8,12 +8,10 @@ from src.courses.ai.external_agents.assignmenter import evaluate, generate
 from src.courses.api.dependencies.access import check_access
 from src.courses.api.dependencies.repos import UnitRepoDep, get_assignment_repo, get_unit_repo
 from src.courses.api.dependencies.services import get_identity_id
+from src.courses.application.assessment.dtos.assignment import CreateAssignmentDTO
 from src.courses.application.assessment.dtos.evaluation import (
     CreateEvaluationDTO,
     EvaluateAssignmentRequest,
-)
-from src.courses.application.assessment.dtos.version import (
-    CreateAssignmentContent,
 )
 from src.courses.domain.assessment.enums import AssignmentType, UnitType
 from src.courses.domain.permissions.assessment import REVIEW
@@ -42,7 +40,7 @@ async def generate_assignment(
     unit_type: UnitType,  # noqa: ARG001
     assignment_type: AssignmentType,
     unit_repo: UnitRepoDep,
-) -> CreateAssignmentContent:
+) -> CreateAssignmentDTO:
     return await generate(unit_repo, uid, assignment_type)
 
 

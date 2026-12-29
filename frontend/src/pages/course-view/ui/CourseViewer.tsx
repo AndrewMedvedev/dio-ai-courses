@@ -32,11 +32,10 @@ import {
   lessonLocks,
   publicCourseCard,
   loadProgramModules,
-  getCourseLearningStructure,
+  useCourseProgram,
   getLessonById,
   getLessonContentBlocks,
   getModuleById,
-  fetchMyCoursesPage,
   useStudentStore,
   ContentBlocks,
   LessonTheoryTitle,
@@ -176,10 +175,18 @@ export function CourseViewer({
   // Remote pages must not reload whenever App updates its separate editor tree.
   const effectiveLocalCourse = isUuid(effectiveCourseId) ? null : localCourse;
   const refreshRevision = useRefreshOnReturn(isUuid(effectiveCourseId));
-  const access = useCourseAccess(
-    isAuthenticated ? effectiveCourseId : null,
+  const program = useCourseProgram(
+    isAuthenticated && canReadCourseContent ? effectiveCourseId : null,
+    'viewer',
     refreshRevision,
   );
+  const access = useCourseAccess(
+    program.course?.versionId,
+    refreshRevision,
+    !!effectiveLocalCourse,
+  );
+  const accessPending = program.pending || access.pending;
+  const accessFailed = program.failed || access.failed;
   const canUpdateCourse = access.canEdit;
   const requestedVersion = canUpdateCourse ? query.get('version') : null;
   const versionSearch = requestedVersion
@@ -198,7 +205,6 @@ export function CourseViewer({
     !unitId &&
     query.get('program') !== '1';
   const signCourse = useStudentStore((state) => state.signCourse);
-  const loadMyCourses = useStudentStore((state) => state.loadMyCourses);
 
   const isCourseSigning = useStudentStore((state) =>
     state.isCourseSigning(course?.id || effectiveCourseId),
@@ -285,7 +291,7 @@ export function CourseViewer({
     );
   }, [selectedBlock, selectedLessonId]);
   const lessonContentTargetId =
-    selectedAssessment || access.pending || access.failed
+    selectedAssessment || accessPending || accessFailed
       ? undefined
       : lessonId || selectedLesson?.id;
 
@@ -505,8 +511,8 @@ export function CourseViewer({
 
       try {
         if (
-          access.pending ||
-          access.failed ||
+          accessPending ||
+          accessFailed ||
           (isMetricsMode && !canUpdateCourse) ||
           (isAssessmentMode && !canUpdateCourse && !access.canReadReviews)
         )
@@ -520,25 +526,16 @@ export function CourseViewer({
         // не находится и вместо него открывается обзор курса.
         const isDeepLink =
           isUuid(effectiveCourseId) && Boolean(blockId || lessonId);
-        if (
-          !isCourseManagementMode &&
-          canReadCourseContent &&
-          isUuid(effectiveCourseId)
-        ) {
-          await loadMyCourses({ page: 1, size: 100 }).catch(() => null);
-        }
-        if (!isMounted) return;
-        const enrolled =
-          canReadCourseContent &&
-          !canUpdateCourse &&
-          useStudentStore.getState().isCourseEnrolled(effectiveCourseId);
+        const enrolled = program.enrolled && !canUpdateCourse;
         let basicCourse: LearningCourse;
-        if (effectiveLocalCourse?.id === effectiveCourseId)
+        if (effectiveLocalCourse?.id === effectiveCourseId) {
           basicCourse = effectiveLocalCourse as LearningCourse;
-        else if (enrolled && !isMetricsMode) {
-          basicCourse = await getStudentProgram(effectiveCourseId, {
-            cache: 'no-store',
-          });
+        } else if (program.course) {
+          basicCourse = enrolled
+            ? program.course
+            : await loadProgramModules(program.course, true);
+          if (!program.enrolled && !getCourseCreatorId(basicCourse))
+            basicCourse = { ...basicCourse, creatorId: currentUserId };
         } else {
           const own = canReadCourseContent
             ? await fetchMyCoursesPage({ page: 1, size: 100 }).catch(() => null)
@@ -637,12 +634,12 @@ export function CourseViewer({
     };
   }, [
     blockId,
+    accessPending,
+    accessFailed,
     programRevision,
     choosingVersion,
     requestedVersion,
     versionSearch,
-    access.pending,
-    access.failed,
     canUpdateCourse,
     canReadCourseContent,
     currentUserId,
@@ -652,7 +649,8 @@ export function CourseViewer({
     isCourseManagementMode,
     access.canReadReviews,
     lessonId,
-    loadMyCourses,
+    program.course,
+    program.enrolled,
     effectiveLocalCourse,
     refreshRevision,
   ]);
@@ -924,8 +922,8 @@ export function CourseViewer({
     query.get('program') !== '1' &&
     course?.id === effectiveCourseId &&
     !isLoadingCourse &&
-    !access.pending &&
-    !access.failed &&
+    !accessPending &&
+    !accessFailed &&
     canViewCourseInfo &&
     canReadCourseContent &&
     !error;
@@ -963,8 +961,8 @@ export function CourseViewer({
       (!progressError && !currentProgressStructure && isProgressTracked))
   )
     return <p role="status">Открываем урок…</p>;
-  if (access.pending) return <p role="status">Проверяем права на курс…</p>;
-  if (access.failed)
+  if (accessPending) return <p role="status">Проверяем права на курс…</p>;
+  if (accessFailed)
     return (
       <p role="alert">Не удалось проверить права на курс. Обновите страницу.</p>
     );

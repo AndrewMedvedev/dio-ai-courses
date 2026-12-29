@@ -21,6 +21,7 @@ from src.courses.application.assessment.dtos.assignment import (
     CreateAssignmentVersionResponse,
 )
 from src.courses.application.assessment.dtos.version import VersionResponse
+from src.courses.application.assessment.services import create_assignment_with_version
 from src.courses.domain.assessment.entities import Assignment, AssignmentVersion
 from src.courses.domain.assessment.enums import AssignmentSource, AssignmentStatus, UnitType
 from src.courses.domain.catalog.enums import CourseVersionStatus
@@ -103,25 +104,14 @@ async def create_assignment(
     if course_version.status is not CourseVersionStatus.DRAFT:
         raise InvalidStateError("Assignments can only be created in a draft course version")
 
-    assignment = Assignment(
-        type=dto.type,
-        source=AssignmentSource.TEACHER,
-        status=AssignmentStatus.DRAFT,
-        unit_type=unit_type,
+    assignment, version = await create_assignment_with_version(
         unit_id=uid,
+        unit_type=unit_type,
+        dto=dto,
+        source=AssignmentSource.TEACHER,
+        assignment_repo=assignment_repo,
+        version_repo=version_repo,
     )
-
-    version = AssignmentVersion(
-        assignment_id=assignment.id,
-        version=1,
-        title=dto.title,
-        description=dto.description,
-        content=dto.content.model_dump(mode="json"),
-        rules=dto.rules.model_dump(mode="json"),
-    )
-
-    await assignment_repo.create(assignment)
-    await version_repo.create(version)
     await session.commit()
 
     return CreateAssignmentVersionResponse(

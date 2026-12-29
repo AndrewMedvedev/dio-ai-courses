@@ -7,6 +7,7 @@ from uuid import UUID
 from ddf.application.exceptions import NotFoundError
 from pydantic import BaseModel
 
+from src.courses.ai.prompts.practice.common import GeneratedAssignment
 from src.courses.ai.prompts.practice.file_upload import (
     FILE_UPLOAD_PROMPT,
     PRACTICE_FILE_CHECKER_PROMPT,
@@ -21,6 +22,7 @@ from src.courses.application.assessment.dtos.answer import (
     MultipleChoiceAnswer,
     SubmitAnswers,
 )
+from src.courses.application.assessment.dtos.assignment import CreateAssignmentDTO
 from src.courses.application.assessment.dtos.evaluation import CreateEvaluationDTO
 from src.courses.application.assessment.dtos.version import (
     CreateAssignmentContent,
@@ -48,26 +50,25 @@ async def generate(
     unit_repo: BasicCourseRepository,
     unit_id: UUID,
     assignment_type: AssignmentType,
-) -> CreateAssignmentContent:
+) -> CreateAssignmentDTO:
     context = await unit_repo.read_assignment_context(unit_id)
     if context is None:
         raise NotFoundError("Учебный юнит не найден")
-    payload = {"context": context}
 
-    if assignment_type != AssignmentType.TEST:
-        return await _invoke(
-            schema=PracticeContent,
-            system_prompt=FILE_UPLOAD_PROMPT,
-            payload=payload,
-        )
+    if assignment_type == AssignmentType.PRACTICE:
+        schema = GeneratedAssignment[PracticeContent]
+        prompt = FILE_UPLOAD_PROMPT
+    else:
+        test_type = secrets.choice(tuple(TestType))
+        schema, prompt = KNOWLEDGE_CONFIG[test_type]
 
-    test_type = secrets.choice(tuple(TestType))
-    config = KNOWLEDGE_CONFIG[test_type]
-
-    return await _invoke(
-        schema=config["response_format"],
-        system_prompt=config["system_prompt"],
-        payload=payload,
+    generated = await _invoke(schema=schema, system_prompt=prompt, payload={"context": context})
+    return CreateAssignmentDTO(
+        type=assignment_type,
+        title=generated.title,
+        description=generated.description,
+        content=generated.content,
+        rules=generated.rules,
     )
 
 

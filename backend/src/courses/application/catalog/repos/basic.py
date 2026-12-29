@@ -10,7 +10,7 @@ class CourseOwnershipRepository(Protocol):
     async def read_course_ownership(
         self,
         uid: UUID,
-    ) -> tuple[UUID, UUID, UUID | None] | None: ...
+    ) -> tuple[UUID, UUID, UUID] | None: ...
 
     async def read_course_organization_id(
         self,

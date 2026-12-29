@@ -54,7 +54,4 @@ TestAnswers = Annotated[
     Field(discriminator="test_type"),
 ]
 
-SubmitAnswers = Annotated[
-    FilePracticeAnswer | TestAnswers,
-    Field(discriminator="type"),
-]
+SubmitAnswers = FilePracticeAnswer | TestAnswers

@@ -1,3 +1,4 @@
+export { useCourseProgram } from './model/use-course-program';
 export { lessonPolicy, lessonLocks } from './model/lesson-policy';
 export {
   cancelAndResolveGeneration,

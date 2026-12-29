@@ -6,6 +6,7 @@ from pydantic import ValidationError
 
 from src.courses.application.assessment.dtos.version import VersionRules
 from src.courses.application.catalog.dtos.settings import AssignmentSettingsDTO
+from src.courses.application.catalog.enums import AssignmentPolicy
 from src.courses.domain.assessment.entities import AssignmentAttempt, AssignmentVersion
 from src.courses.domain.assessment.enums import AssignmentType, AttemptStatus
 from src.shared.domain.exceptions import InternalServerError
@@ -43,6 +44,14 @@ def require_assignment_type_enabled(
     }
     if not enabled[assignment_type]:
         raise InvalidStateError("This assignment type is disabled for the course")
+
+
+def should_generate_assignment(settings: AssignmentSettingsDTO, published_count: int) -> bool:
+    return (
+        settings.auto_generate_missing
+        and settings.creation_policy in {AssignmentPolicy.AI_ONLY, AssignmentPolicy.HYBRID}
+        and published_count < settings.pool_size
+    )
 
 
 def read_attempt_rules(version: AssignmentVersion) -> VersionRules:

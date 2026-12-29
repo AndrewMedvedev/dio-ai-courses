@@ -1,3 +1,6 @@
+import logging
+
+from ddf.application.events import EventEnvelope
 from ddf.application.utils import NotFoundError, get_or_raise_not_found
 from faststream.rabbit import RabbitQueue
 from pydantic import TypeAdapter
@@ -30,9 +33,10 @@ from src.courses.domain.assessment.events import (
 from src.courses.domain.catalog.enums import CourseVersionStatus
 from src.courses.domain.enrollment.entities import Member
 from src.courses.domain.enrollment.vo import MemberRole
-from src.shared.dependencies import DBSession
 from src.shared.dependencies.database import EventDispatcherDep
 from src.shared.utils.time import current_datetime
+
+logger = logging.getLogger(__name__)
 
 
 async def _process_attempt_submitted(
@@ -51,7 +55,9 @@ async def _process_attempt_submitted(
     require_matching_submitted_attempt(event, attempt)
 
     assignment = await get_or_raise_not_found(
-        assignment_repo.read, attempt.assignment_id, Assignment
+        assignment_repo.read,
+        attempt.assignment_id,
+        Assignment,
     )
     if assignment.is_deleted or assignment.id != event.assignment_id:
         raise NotFoundError("Задание попытки не найдено")
@@ -79,8 +85,19 @@ async def _process_attempt_submitted(
         raise NotFoundError("Assignment program not available")
     settings = AssignmentSettingsDTO.model_validate(program.assignment_settings)
     policy = settings.evaluation_policy
+    logger.info(
+        "Attempt evaluation policy selected: attempt_id=%s course_version_id=%s policy=%s",
+        attempt.id,
+        ownership[2],
+        policy.value,
+    )
 
     if policy == AssignmentPolicy.TEACHER_ONLY:
+        logger.info(
+            "AI evaluation skipped: teacher-only policy, attempt_id=%s",
+            attempt.id,
+        )
+
         ready_for_teacher = AttemptReadyForTeacher(
             attempt_id=event.attempt_id,
             assignment_id=event.assignment_id,
@@ -99,7 +116,18 @@ async def _process_attempt_submitted(
             ExaminerType.AI,
         )
         if existing_ai_evaluation:
+            logger.info(
+                "AI evaluation skipped: completed evaluation already exists, attempt_id=%s",
+                attempt.id,
+            )
             return
+
+        logger.info(
+            "Starting AI evaluation: attempt_id=%s course_version_id=%s policy=%s",
+            attempt.id,
+            ownership[2],
+            policy.value,
+        )
 
         review = await evaluate(
             content=TypeAdapter(CreateAssignmentContent).validate_python(version.content),
@@ -127,18 +155,25 @@ async def _process_attempt_submitted(
         )
         await evaluation_repo.create(evaluation)
         await transaction(evaluation)
+        logger.info(
+            "AI evaluation saved: attempt_id=%s evaluation_id=%s result=%s score=%s",
+            attempt.id,
+            evaluation.id,
+            evaluation.result.value,
+            evaluation.score,
+        )
 
 
 @router.subscriber(
     queue=RabbitQueue(
         "courses.assessment.route_submitted_attempt",
         durable=True,
-        routing_key=AttemptSubmitted.event_type,
+        routing_key=f"{AttemptSubmitted.event_type}.v1",
     ),
     exchange=events_exchange,
 )
 async def on_attempt_submitted(
-    event: AttemptSubmitted,
+    envelope: EventEnvelope,
     attempt_repo: AttemptRepoDep,
     version_repo: VersionRepoDep,
     evaluation_repo: EvaluationRepoDep,
@@ -146,9 +181,34 @@ async def on_attempt_submitted(
     program_repo: CourseVersionRepoDep,
     transaction: EventDispatcherDep,
     assignment_repo: AssignmentRepoDep,
-    session: DBSession,
 ) -> None:
+    logger.info(
+        "Received event: event_id=%s event_type=%s producer=%s",
+        envelope.event_id,
+        envelope.event_type,
+        envelope.producer,
+    )
+
     try:
+        if envelope.event_type != AttemptSubmitted.event_type or envelope.version != 1:
+            raise ValueError(f"Unexpected event: {envelope.event_type}.v{envelope.version}")
+
+        event = TypeAdapter(AttemptSubmitted).validate_python(
+            {
+                **envelope.payload,
+                "event_id": envelope.event_id,
+                "occurred_on": envelope.occurred_on,
+                "version": envelope.version,
+            }
+        )
+
+        logger.info(
+            "Received submitted attempt: attempt_id=%s assignment_id=%s member_id=%s",
+            event.attempt_id,
+            event.assignment_id,
+            event.member_id,
+        )
+
         await _process_attempt_submitted(
             event=event,
             attempt_repo=attempt_repo,
@@ -159,6 +219,9 @@ async def on_attempt_submitted(
             transaction=transaction,
             assignment_repo=assignment_repo,
         )
-    except BaseException:
-        await session.rollback()
+    except Exception:
+        logger.exception(
+            "Failed to process submitted attempt event: event_id=%s",
+            envelope.event_id,
+        )
         raise

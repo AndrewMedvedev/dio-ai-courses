@@ -31,7 +31,7 @@ import {
   deleteLesson as deleteLessonApi,
   deleteModule as deleteModuleApi,
   fetchCoursesPage,
-  getCachedCourseBasicInfo,
+  useCourseProgram,
   getLessonBasicInfo,
   getModuleBasicInfo,
   updateCourse as updateCourseApi,
@@ -386,8 +386,6 @@ function AppContent() {
   const [coursesTotalPages, setCoursesTotalPages] = useState(1);
   const [coursesTotal, setCoursesTotal] = useState(0);
   const coursesPageRequestRef = useRef(0);
-  const courseRequestRef = useRef(0);
-  const loadedCourseDetailsRef = useRef(new Set<string>());
   const moduleRequestRef = useRef(0);
   const loadedModuleDetailsRef = useRef(new Set<string>());
   const lessonRequestRef = useRef(0);
@@ -404,11 +402,17 @@ function AppContent() {
     !!selectedCourseId &&
     isUuid(selectedCourseId) &&
     location.pathname.startsWith('/course/' + selectedCourseId + '/edit');
-  const access = useCourseAccess(
-    editingRemote && accessToken && arePermissionsLoaded
+  const editorProgram = useCourseProgram(
+    editingRemote &&
+      accessToken &&
+      arePermissionsLoaded &&
+      globalUpdate &&
+      canViewCourseInfo
       ? selectedCourseId
       : null,
+    'editor',
   );
+  const access = useCourseAccess(editorProgram.course?.versionId);
   const canUpdateCourse = editingRemote ? access.canEdit : globalUpdate;
   const [selectedBlockId, setSelectedBlockId] = useState<
     string | null | undefined
@@ -520,53 +524,19 @@ function AppContent() {
     setSelectedPracticeId(routeState.practiceId);
   }, [editableCourses, location.pathname]);
 
+  const editorCourse = editorProgram.course;
   useEffect(() => {
-    const courseFromState = editableCourses.find(
-      (course) => course.id === selectedCourseId,
-    );
-    const hasLoadedBlocks = Boolean(courseFromState?.blocks?.length);
-
-    if (
-      !canViewCourseInfo ||
-      !canUpdateCourse ||
-      !/^\/course\/[^/]+\/edit(?:\/|$)/.test(location.pathname) ||
-      !selectedCourseId ||
-      hasLoadedBlocks ||
-      (courseFromState && loadedCourseDetailsRef.current.has(selectedCourseId))
-    ) {
-      return;
-    }
-
-    loadedCourseDetailsRef.current.add(selectedCourseId);
-    const requestId = courseRequestRef.current + 1;
-    courseRequestRef.current = requestId;
-    setCoursesLoading(true);
-    setCoursesError('');
-
-    getCachedCourseBasicInfo(selectedCourseId, true)
-      .then((nextCourse) => {
-        // Keep successfully loaded entities even if another course request
-        // became active. Otherwise the loaded marker hides a missing course.
-        setEditableCourses((prev) => mergeCourse(prev, nextCourse));
-      })
-      .catch((error) => {
-        loadedCourseDetailsRef.current.delete(selectedCourseId);
-        if (courseRequestRef.current === requestId) {
-          setCoursesError(errorText(error, 'Не удалось загрузить курс.'));
-        }
-      })
-      .finally(() => {
-        if (courseRequestRef.current === requestId) {
-          setCoursesLoading(false);
-        }
-      });
-  }, [
-    canViewCourseInfo,
-    canUpdateCourse,
-    editableCourses,
-    selectedCourseId,
-    location.pathname,
-  ]);
+    if (!editorCourse || !canUpdateCourse) return;
+    setEditableCourses((previous) => {
+      const existing = previous.find((item) => item.id === editorCourse.id);
+      if (
+        existing?.versionId === editorCourse.versionId &&
+        existing?.blocks?.length
+      )
+        return previous;
+      return mergeCourse(previous, editorCourse);
+    });
+  }, [editorCourse, canUpdateCourse]);
 
   const selectedCourse = getSelectedCourse(editableCourses, selectedCourseId);
   const isEditorCourseLoading =
@@ -1808,7 +1778,10 @@ function AppContent() {
               {retrying ? 'Проверяем…' : 'Повторить'}
             </button>
           </section>
-        ) : !arePermissionsLoaded || access.pending || isEditorCourseLoading ? (
+        ) : !arePermissionsLoaded ||
+          editorProgram.pending ||
+          access.pending ||
+          isEditorCourseLoading ? (
           <section className="container section tw:relative tw:z-[1] tw:w-[min(1360px,_96vw)] tw:max-w-[100%] tw:mt-[64px] tw:m-[0_auto] tw:min-1180:[&:has(.lesson-editor-block-row.has-ai)]:w-[min(1760px,_99vw)]">
             <article className="glass-card tw:border-solid tw:border-(--glass-border) tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:[border-width:1px] tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:[.page.is-home-page_&]:[background:transparent] tw:[.page.is-home-page_&]:[backdrop-filter:none] tw:[.page.is-home-page_&]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[.page.is-home-page_&]:[&::after]:absolute tw:[.page.is-home-page_&]:[&::after]:inset-[0] tw:[.page.is-home-page_&]:[&::after]:z-[-1] tw:[.page.is-home-page_&]:[&::after]:rounded-[inherit] tw:[.page.is-home-page_&]:[&::after]:pointer-events-none tw:[.page.is-home-page_&]:[&::after]:[content:''] tw:[.page.is-home-page_&]:[&::after]:[filter:url(#glass-distortion)] tw:[.page.is-home-page_&]:[&::after]:[-webkit-filter:url('#glass-distortion')] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
               <p className="course-details-text tw:m-[12px_0_0] tw:text-(--muted)">
@@ -1865,7 +1838,7 @@ function AppContent() {
                 element={
                   editingRemote && accessToken && !canUpdateCourse ? (
                     <p role="alert">
-                      {access.failed
+                      {editorProgram.failed || access.failed
                         ? 'Не удалось проверить права на курс. Обновите страницу.'
                         : 'Нет прав на редактирование этого курса.'}
                     </p>
