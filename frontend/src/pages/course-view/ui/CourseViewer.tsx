@@ -531,44 +531,24 @@ export function CourseViewer({
         if (effectiveLocalCourse?.id === effectiveCourseId) {
           basicCourse = effectiveLocalCourse as LearningCourse;
         } else if (program.course) {
-          basicCourse = enrolled
-            ? program.course
-            : await loadProgramModules(program.course, true);
+          const structure = requestedVersion
+            ? await getCourseBasicInfo(
+                effectiveCourseId,
+                { cache: 'no-store' },
+                requestedVersion,
+              )
+            : program.course;
+          basicCourse =
+            enrolled || choosingVersion
+              ? structure
+              : await loadProgramModules(structure, true);
           if (!program.enrolled && !getCourseCreatorId(basicCourse))
-            basicCourse = { ...basicCourse, creatorId: currentUserId };
-        } else {
-          const own = canReadCourseContent
-            ? await fetchMyCoursesPage({ page: 1, size: 100 }).catch(() => null)
-            : null;
-          const authored = own?.items.find(
-            (item) => item.id === effectiveCourseId,
-          );
-          if (isCourseManagementMode || authored || canUpdateCourse) {
-            const structure = choosingVersion
-              ? await getCourseBasicInfo(effectiveCourseId, {
-                  cache: 'no-store',
-                })
-              : requestedVersion
-                ? await loadProgramModules(
-                    await getCourseBasicInfo(
-                      effectiveCourseId,
-                      { cache: 'no-store' },
-                      requestedVersion,
-                    ),
-                  )
-                : await getCourseLearningStructure(effectiveCourseId, true);
             basicCourse = {
-              ...authored,
-              ...structure,
-              creatorId:
-                authored?.creatorId ??
-                authored?.creator_id ??
-                (authored ? currentUserId : undefined),
+              ...basicCourse,
+              creatorId: getCourseCreatorId(program.course) || currentUserId,
             };
-          } else {
-            const card = await publicCourseCard(effectiveCourseId);
-            basicCourse = card;
-          }
+        } else {
+          basicCourse = await publicCourseCard(effectiveCourseId);
         }
         if (!isMounted) return;
         if (
@@ -641,12 +621,10 @@ export function CourseViewer({
     requestedVersion,
     versionSearch,
     canUpdateCourse,
-    canReadCourseContent,
     currentUserId,
     effectiveCourseId,
     isMetricsMode,
     isAssessmentMode,
-    isCourseManagementMode,
     access.canReadReviews,
     lessonId,
     program.course,
