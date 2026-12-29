@@ -157,6 +157,9 @@ export function CourseWorkspace({
       </button>
     </p>
   ) : null;
+  // До загрузки статуса черновик нельзя открывать по ссылкам для чтения.
+  if (selected && !children && !section && !versions)
+    return failure ?? <p role="status">Загружаем версию…</p>;
   if (canEdit && !selected && !children)
     return (
       <div className="tw:grid tw:gap-5 tw:text-(--heading)">
@@ -402,7 +405,13 @@ export function CourseWorkspace({
                   {course.blocks.map((b, i) => (
                     <Link
                       key={b.id}
-                      to={scoped(root + '/block/' + b.id)}
+                      to={scoped(
+                        root +
+                          (version?.status === 'draft'
+                            ? '/edit/block/'
+                            : '/block/') +
+                          b.id,
+                      )}
                       className="tw:relative tw:isolate tw:flex tw:items-center tw:gap-4 tw:border-0 tw:border-t tw:border-solid tw:border-(--line) tw:py-5 tw:text-(--heading) tw:no-underline tw:before:absolute tw:before:-inset-x-3 tw:before:inset-y-1 tw:before:-z-10 tw:before:rounded-[16px] tw:before:transition-colors tw:before:content-[''] tw:hover:before:bg-(--surface) tw:focus-visible:before:bg-(--navigation-active) tw:focus-visible:rounded-[16px] tw:focus-visible:outline-(--ink-accent)"
                     >
                       <span className="tw:rounded-xl tw:bg-(--navigation-active) tw:px-3 tw:py-2 tw:text-sm tw:font-bold">

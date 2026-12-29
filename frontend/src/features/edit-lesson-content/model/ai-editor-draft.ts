@@ -8,6 +8,15 @@ import {
   type EditorBlockWithId,
 } from './block-editor';
 
+// Ключ локального диалога нужен и на HTTP-стендах без randomUUID.
+function createConversationKey() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return Array.from(
+    globalThis.crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
 interface BlockReference {
   key: string;
   blockId: string;
@@ -93,7 +102,7 @@ export function useAiEditorDraft(
             key:
               activeBlock?.id === blockId && draft.target
                 ? draft.target.key
-                : crypto.randomUUID(),
+                : createConversationKey(),
             blockId,
             index,
             content: stripUiFields(nextBlocks[index]),
@@ -110,7 +119,7 @@ export function useAiEditorDraft(
         proposal && index >= 0
           ? {
               target: {
-                key: draft.target?.key || crypto.randomUUID(),
+                key: draft.target?.key || createConversationKey(),
                 blockId: blocks[index].id,
                 index,
                 content: stripUiFields(blocks[index]),

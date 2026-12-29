@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom';
 import { SectionTop } from '@/shared/ui/section-top';
 import {
   CourseNavigationTree,
-  VersionSettings,
   COURSE_LEVELS,
   formatCourseLevel,
   type BlockNode,
@@ -19,16 +18,12 @@ import {
   generationJobKey,
   useGenerationJobsStore,
 } from '@/entities/generation-job';
-import { getErrorMessage } from '@/shared/lib/errors';
 import { isUuid } from '@/shared/lib/uuid';
 
 // На странице курса в дереве не выделен ни один модуль.
 const NO_SELECTED_BLOCK = { id: '' };
 
 type CompletedMap = Record<string, boolean | undefined>;
-
-/** Смена статуса курса: публикация, только по приглашению, архив. */
-export type CourseStatusAction = 'publish' | 'invite_only' | 'archive';
 
 export interface LeaderboardStudent {
   id: string;
@@ -38,7 +33,6 @@ export interface LeaderboardStudent {
 }
 
 interface PendingDelete {
-  type: 'module' | 'course';
   id: string;
   title?: string;
 }
@@ -46,7 +40,6 @@ interface PendingDelete {
 export interface CoursePageProps {
   selectedCourse: CourseNode;
   selectedCourseLeaderboard: LeaderboardStudent[];
-  onSettingsSaved?: (changes: Record<string, unknown>) => void;
   completedLessons: CompletedMap;
   completedPractices: CompletedMap;
   openCourses?: () => void;
@@ -54,15 +47,7 @@ export interface CoursePageProps {
   openLesson: (lessonId: string) => void;
   openPractice: (practiceId: string) => void;
   isCourseEditMode: boolean;
-  setIsCourseEditMode: (isEditMode: boolean) => void;
   canReadCourse: boolean;
-  canUpdateCourse: boolean;
-  canDeleteCourse: boolean;
-  deleteCourse: (courseId: string) => Promise<unknown>;
-  updateCourseStatus?: (
-    courseId: string,
-    action: CourseStatusAction,
-  ) => Promise<unknown>;
   updateCourse: (changes: Partial<CourseNode>) => void;
   updateCourseBlock: (blockId: string, changes: Partial<BlockNode>) => void;
   insertCourseBlock: (index: number) => Promise<string | null | undefined>;
@@ -70,23 +55,17 @@ export interface CoursePageProps {
   deleteBlock: (blockId: string) => Promise<boolean | void>;
 }
 
-/** Курс в режиме автора: описание, цели, модули, статус и генерация модуля с ИИ. */
+/** Курс в режиме автора: описание, цели, модули и генерация модуля с ИИ. */
 export function CoursePage({
   selectedCourse,
   selectedCourseLeaderboard,
-  onSettingsSaved,
   completedLessons,
   completedPractices,
   openBlock,
   openLesson,
   openPractice,
   isCourseEditMode,
-  setIsCourseEditMode,
   canReadCourse,
-  canUpdateCourse,
-  canDeleteCourse,
-  deleteCourse,
-  updateCourseStatus,
   updateCourse,
   updateCourseBlock,
   insertCourseBlock,
@@ -94,12 +73,9 @@ export function CoursePage({
   deleteBlock,
 }: CoursePageProps) {
   const [activeBlockId, setActiveBlockId] = useState<string | null>(null);
-  const [statusError, setStatusError] = useState('');
-  const [statusAction, setStatusAction] = useState('');
   // Позиция в списке модулей, где открыт чат генерации модуля (null — закрыт).
   const [moduleAgentIndex, setModuleAgentIndex] = useState<number | null>(null);
   const [isModuleChatVisible, setIsModuleChatVisible] = useState(true);
-  // { type: "module" | "course", id, title } — что пользователь хочет удалить.
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(
     null,
   );
@@ -158,24 +134,6 @@ export function CoursePage({
     const blockId = await insertCourseBlock(index);
     if (blockId) {
       setActiveBlockId(blockId);
-    }
-  };
-
-  const changeStatus = async (action: CourseStatusAction) => {
-    if (!updateCourseStatus || statusAction) return;
-    setStatusError('');
-    setStatusAction(action);
-    try {
-      const status = await updateCourseStatus(selectedCourse.id, action);
-      if (status === null)
-        setStatusError('Изменение статуса курса недоступно.');
-    } catch (error) {
-      setStatusError(
-        getErrorMessage(error, 'Не удалось изменить статус курса.') ||
-          'Не удалось изменить статус курса.',
-      );
-    } finally {
-      setStatusAction('');
     }
   };
 
@@ -340,77 +298,6 @@ export function CoursePage({
           mode="theory"
         />
         <div className="course-edit-main tw:grid tw:gap-[14px] tw:[align-content:start]">
-          <div className="course-page-actions tw:mt-[0] tw:flex tw:flex-wrap tw:items-center tw:gap-[10px]">
-            {canUpdateCourse && !isCourseEditMode && (
-              <button
-                type="button"
-                className="btn btn-outline course-edit-toggle tw:p-[12px_20px] tw:min-h-[44px] tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
-                onClick={() => setIsCourseEditMode(true)}
-              >
-                Редактировать курс
-              </button>
-            )}
-            {isCourseEditMode &&
-              canUpdateCourse &&
-              selectedCourse.status !== 'archived' && (
-                <>
-                  {selectedCourse.status !== 'published' && (
-                    <button
-                      type="button"
-                      className="btn btn-outline tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[12px_20px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:text-[0.96rem] tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
-                      onClick={() => changeStatus('publish')}
-                      disabled={Boolean(statusAction)}
-                    >
-                      {statusAction === 'publish'
-                        ? 'Публикуем...'
-                        : 'Опубликовать'}
-                    </button>
-                  )}
-                  {selectedCourse.status !== 'invite_only' && (
-                    <button
-                      type="button"
-                      className="btn btn-outline tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[12px_20px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:text-[0.96rem] tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
-                      onClick={() => changeStatus('invite_only')}
-                      disabled={Boolean(statusAction)}
-                    >
-                      {statusAction === 'invite_only'
-                        ? 'Сохраняем...'
-                        : 'Только для приглашённых'}
-                    </button>
-                  )}
-                </>
-              )}
-            {isCourseEditMode &&
-              canDeleteCourse &&
-              selectedCourse.status !== 'archived' && (
-                <button
-                  type="button"
-                  className="btn btn-outline course-delete-btn tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[12px_20px] tw:border-solid tw:border-[rgba(var(--accent-rgb),_0.78)] tw:font-[700] tw:tracking-[0.01em] tw:text-(--ink-accent) tw:text-[0.96rem] tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:[background:rgba(var(--accent-rgb),_0.14)] tw:[backdrop-filter:blur(24px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(24px)_saturate(145%)] tw:[box-shadow:var(--glass-inset),_0_8px_18px_rgba(79,_67,_48,_0.06)] tw:hover:[transform:translateY(-1px)]"
-                  onClick={() =>
-                    setPendingDelete({
-                      type: 'course',
-                      id: selectedCourse.id,
-                      title: selectedCourse.title,
-                    })
-                  }
-                  disabled={Boolean(statusAction)}
-                >
-                  {statusAction === 'archive' ? 'Удаляем...' : 'Удалить курс'}
-                </button>
-              )}
-          </div>
-          {statusError && (
-            <p role="alert" className="lesson-ai-error tw:m-0 tw:wrap-anywhere">
-              {statusError}
-            </p>
-          )}
-          {isCourseEditMode && canUpdateCourse && isUuid(selectedCourse.id) && (
-            <VersionSettings
-              onSettingsSaved={onSettingsSaved}
-              key={selectedCourse.id + selectedCourse.status}
-              courseId={selectedCourse.id}
-            />
-          )}
           <div className="course-details-grid tw:mt-[0] tw:grid tw:grid-cols-[minmax(0,_1fr)] tw:gap-[14px]">
             <article className="glass-card course-details-main tw:border-solid tw:border-(--glass-border) tw:rounded-[22px] tw:relative tw:overflow-hidden tw:isolate tw:p-[22px] tw:[border-width:1px] tw:hover:border-(--glass-glow) tw:[background:var(--glass-tint)] tw:[box-shadow:var(--glass-shadow),_var(--glass-inset)] tw:[backdrop-filter:blur(var(--glass-blur))] tw:[-webkit-backdrop-filter:blur(var(--glass-blur))] tw:max-760:p-[18px] tw:[order:1] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[background:var(--glass-bg)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[backdrop-filter:var(--glass-backdrop)] tw:[:is(.course-details-view,.block-view,.practice-view)_&]:[-webkit-backdrop-filter:var(--glass-backdrop)] tw:[&::before]:absolute tw:[&::before]:inset-[0] tw:[&::before]:z-[0] tw:[&::before]:rounded-[inherit] tw:[&::before]:bg-(--glass-highlight) tw:[&::before]:[content:''] tw:[&::before]:[box-shadow:inset_0_0_20px_-5px_var(--glass-glow),_inset_0_1px_0_var(--glass-top-shine)] tw:[:is(.course-details-view,.block-view,.practice-view,.lesson-view)_&]:[&::after]:[content:none] tw:[.course-viewer_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[background:var(--glass-bg-strong)] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[background:var(--glass-bg-strong)] tw:[.course-viewer_&_.glass-card]:[backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[backdrop-filter:none] tw:[.course-viewer_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[.lesson-view_&_.glass-card:not(.lesson-main-card)]:[-webkit-backdrop-filter:none] tw:[:is(.course-details-view,.block-view,.practice-view)_&_.glass-card]:[-webkit-backdrop-filter:none] tw:[&_>_*]:relative tw:[&_>_*]:z-[1]">
               {isCourseEditMode && (
@@ -686,7 +573,6 @@ export function CoursePage({
                                 className="btn btn-flat editor-danger-btn tw:inline-flex tw:items-center tw:justify-center tw:rounded-[999px] tw:p-[8px_13px] tw:border-solid tw:border-[rgba(220,_53,_69,_0.36)] tw:font-[700] tw:tracking-[0.01em] tw:text-[#b53945] tw:leading-[1.45] tw:[text-decoration:none] tw:[border-width:1px] tw:[transition:transform_0.18s_ease,_background_0.18s_ease] tw:dark:text-[#ff7d8b] tw:[background:rgba(220,_53,_69,_0.08)] tw:[backdrop-filter:blur(22px)_saturate(145%)] tw:[-webkit-backdrop-filter:blur(22px)_saturate(145%)] tw:[&&]:text-[0.96rem] tw:hover:[transform:translateY(-1px)] tw:dark:[background:rgba(220,_53,_69,_0.16)] tw:[.course-editor-actions_&:disabled]:opacity-[0.5] tw:[.course-editor-actions_&:disabled]:cursor-not-allowed tw:[.course-editor-actions_&:disabled]:[transform:none]"
                                 onClick={() =>
                                   setPendingDelete({
-                                    type: 'module',
                                     id: block.id,
                                     title: block.title,
                                   })
@@ -799,31 +685,16 @@ export function CoursePage({
         open={Boolean(pendingDelete)}
         danger
         eyebrow="Необратимое действие"
-        title={
-          pendingDelete?.type === 'course' ? 'Удалить курс?' : 'Удалить модуль?'
-        }
-        description={
-          pendingDelete?.type === 'course'
-            ? `Курс «${pendingDelete?.title || ''}» будет перенесён в архив и пропадёт из каталога.`
-            : `Модуль «${pendingDelete?.title || ''}» и все его уроки будут удалены. Отменить удаление нельзя.`
-        }
+        title="Удалить модуль?"
+        description={`Модуль «${pendingDelete?.title || ''}» и все его уроки будут удалены. Отменить удаление нельзя.`}
         confirmLabel="Удалить"
         busyLabel="Удаляем..."
         onCancel={() => setPendingDelete(null)}
         onConfirm={async () => {
           const target = pendingDelete;
           if (!target) return;
-          if (target.type === 'course') {
-            setStatusAction('archive');
-            try {
-              await deleteCourse(target.id);
-            } finally {
-              setStatusAction('');
-            }
-          } else {
-            const deleted = await deleteBlock(target.id);
-            if (deleted === false) return false;
-          }
+          const deleted = await deleteBlock(target.id);
+          if (deleted === false) return false;
           setPendingDelete(null);
         }}
       />

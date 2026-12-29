@@ -26,7 +26,6 @@ import { HomePage } from '@/pages/home';
 import { getErrorMessage } from '@/shared/lib/errors';
 import {
   getRouteState,
-  archiveCourse as archiveCourseApi,
   createLesson as createLessonApi,
   createModule as createModuleApi,
   deleteLesson as deleteLessonApi,
@@ -35,8 +34,6 @@ import {
   getCachedCourseBasicInfo,
   getLessonBasicInfo,
   getModuleBasicInfo,
-  publishCourse as publishCourseApi,
-  setCourseInviteOnly as setCourseInviteOnlyApi,
   updateCourse as updateCourseApi,
   updateLesson as updateLessonApi,
   updateLessonContentBlocks,
@@ -61,7 +58,6 @@ import {
   type LessonNode,
   type PracticeNode,
 } from '@/entities/course';
-import type { CourseStatusAction } from '@/pages/course-edit';
 import type { LessonChanges, UpdateLessonOptions } from '@/pages/lesson-edit';
 import type { DraftEdit } from '@/features/edit-course-draft';
 import {
@@ -296,7 +292,6 @@ function AppContent() {
     canBrowseCourses,
     canViewCourseInfo,
     canUpdateCourse: globalUpdate,
-    canDeleteCourse: globalDelete,
     canCreateOrganization,
     canReadOrganization,
     canReadOwnOrganization,
@@ -415,7 +410,6 @@ function AppContent() {
       : null,
   );
   const canUpdateCourse = editingRemote ? access.canEdit : globalUpdate;
-  const canDeleteCourse = editingRemote ? access.canDelete : globalDelete;
   const [selectedBlockId, setSelectedBlockId] = useState<
     string | null | undefined
   >(initialRouteState.blockId);
@@ -789,7 +783,8 @@ function AppContent() {
       !canViewCourseInfo ||
       !selectedCourse.id ||
       !selectedLessonId ||
-      !location.pathname.startsWith(`/course/${selectedCourse.id}/edit`)
+      getCourseRouteTarget(location.pathname).id !== selectedLessonId ||
+      !location.pathname.startsWith(`/course/${selectedCourse.id}/edit/lesson/`)
     ) {
       return;
     }
@@ -868,68 +863,6 @@ function AppContent() {
     void navigate('/course/' + encodeURIComponent(courseId));
   };
 
-  const updateCourseStatus = async (
-    courseId: string,
-    action: CourseStatusAction,
-  ) => {
-    if (!courseId) {
-      return null;
-    }
-    if (action !== 'archive' && !canUpdateCourse) {
-      return null;
-    }
-    if (action === 'archive' && !canDeleteCourse) {
-      return null;
-    }
-
-    const statusAction = {
-      publish: publishCourseApi,
-      invite_only: setCourseInviteOnlyApi,
-      archive: archiveCourseApi,
-    }[action];
-
-    if (!statusAction) {
-      return null;
-    }
-
-    try {
-      const result = await statusAction(courseId);
-      const nextStatus =
-        result?.status ||
-        (action === 'publish'
-          ? 'published'
-          : action === 'invite_only'
-            ? 'invite_only'
-            : 'archived');
-      setEditableCourses((prev) =>
-        prev.map((course) =>
-          course.id === courseId
-            ? action === 'invite_only'
-              ? { ...course, enrollmentMode: 'invite_only' }
-              : { ...course, status: nextStatus }
-            : course,
-        ),
-      );
-      return nextStatus;
-    } catch (error) {
-      setCoursesError(errorText(error, 'Не удалось изменить статус курса.'));
-      throw error;
-    }
-  };
-
-  const deleteCourse = async (courseId: string) => {
-    if (!canDeleteCourse) {
-      return;
-    }
-
-    await updateCourseStatus(courseId, 'archive');
-
-    if (selectedCourse?.id === courseId) {
-      setIsCourseEditMode(false);
-      void navigate('/courses', { replace: true });
-    }
-  };
-
   const loadBlockDetails = async (
     blockId: string | null | undefined,
   ): Promise<BlockNode | null> => {
@@ -1000,17 +933,12 @@ function AppContent() {
     const nextBlock = selectedCourse.blocks.find((block) =>
       (block.lessons || []).some((lesson) => lesson.id === lessonId),
     );
-    if (nextBlock) {
-      setSelectedBlockId(nextBlock.id);
-      setSelectedPracticeId(nextBlock.practice?.[0]?.id ?? null);
-    }
-    setSelectedLessonId(lessonId);
-
     try {
       const loadedLesson = isUuid(lessonId)
         ? await getLessonBasicInfo(lessonId)
         : nextBlock?.lessons.find((lesson) => lesson.id === lessonId);
       if (lessonRequestRef.current !== requestId || !loadedLesson) return null;
+      loadedLessonDetailsRef.current.add(lessonId);
       setEditableCourses((prev) =>
         prev.map((course) =>
           course.id === selectedCourse.id
@@ -1946,15 +1874,6 @@ function AppContent() {
                     <CoursePage
                       selectedCourse={selectedCourse}
                       selectedCourseLeaderboard={[]}
-                      onSettingsSaved={(changes) =>
-                        setEditableCourses((previous) =>
-                          previous.map((item) =>
-                            item.id === selectedCourse.id
-                              ? { ...item, ...changes }
-                              : item,
-                          ),
-                        )
-                      }
                       completedLessons={completedLessons}
                       completedPractices={completedPractices}
                       openCourses={openCourses}
@@ -1962,12 +1881,7 @@ function AppContent() {
                       openLesson={openLessonInEditMode}
                       openPractice={openPracticeInEditMode}
                       isCourseEditMode={isCourseEditMode}
-                      setIsCourseEditMode={setIsCourseEditMode}
                       canReadCourse={canOpenCourse}
-                      canUpdateCourse={canUpdateCourse}
-                      canDeleteCourse={canDeleteCourse}
-                      deleteCourse={deleteCourse}
-                      updateCourseStatus={updateCourseStatus}
                       updateCourse={updateCourse}
                       updateCourseBlock={updateCourseBlock}
                       insertCourseBlock={insertCourseBlock}

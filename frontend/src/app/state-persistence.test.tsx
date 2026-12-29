@@ -2052,6 +2052,58 @@ const editorBlocks = [
   { content_type: 'text', md_content: 'Original first block' },
   { content_type: 'text', md_content: 'Original second block' },
 ];
+void test('lesson author can switch and edit content blocks without randomUUID', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    globalThis.crypto,
+    'randomUUID',
+  );
+  const changes: LessonContentChange[] = [];
+  const page = await render(
+    <LessonContentEditor
+      courseId={editorCourse}
+      versionId="editor-version"
+      lesson={{ id: 'editor-block-selection', contentBlocks: editorBlocks }}
+      floatingAiEditor
+      onChange={(change) => changes.push(change)}
+    />,
+  );
+  try {
+    Object.defineProperty(globalThis.crypto, 'randomUUID', {
+      configurable: true,
+      value: undefined,
+    });
+    for (const index of [1, 0]) {
+      const preview = page.root.find(
+        (item) =>
+          typeof item.props['aria-label'] === 'string' &&
+          item.props['aria-label'].startsWith(
+            `Редактировать блок ${index + 1}:`,
+          ),
+      );
+      await click(preview);
+      const field = page.root.findByType('textarea');
+      assert.equal(field.props.value, editorBlocks[index].md_content);
+      act(() => {
+        (field.props.onChange as (event: unknown) => void)({
+          target: { value: `Updated ${index}` },
+        });
+      });
+    }
+    assert.deepEqual(
+      changes
+        .at(-1)
+        ?.contentBlocks.map((block) =>
+          'md_content' in block ? block.md_content : '',
+        ),
+      ['Updated 0', 'Updated 1'],
+    );
+  } finally {
+    if (descriptor)
+      Object.defineProperty(globalThis.crypto, 'randomUUID', descriptor);
+    else Reflect.deleteProperty(globalThis.crypto, 'randomUUID');
+    await unmount(page);
+  }
+});
 function editorInput(page: ReactTestRenderer) {
   return page.root
     .findAllByType('textarea')
