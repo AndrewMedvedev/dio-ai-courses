@@ -1307,6 +1307,54 @@ void test('tree restores only passed attempts for the pinned course version', as
   }
 });
 
+void test('lesson tree opens parent editors only for the author', async () => {
+  const calls: string[] = [];
+  for (const editing of [false, true]) {
+    const page = await render(
+      <CourseNavigationTree
+        selectedCourse={{
+          title: 'Course',
+          blocks: [
+            {
+              id: 'm',
+              title: 'Module',
+              lessons: [{ id: 'l', title: 'Lesson' }],
+              practice: [],
+            },
+          ],
+        }}
+        selectedBlock={{ id: 'm' }}
+        selectedLessonId="l"
+        completedLessons={{}}
+        completedPractices={{}}
+        openCourseEditor={editing ? () => calls.push('course') : undefined}
+        openBlock={(id) => calls.push(id)}
+        openLesson={() => {}}
+        openPractice={() => {}}
+      />,
+    );
+    try {
+      const byTitle = (title: string) =>
+        page.root
+          .findAllByType('button')
+          .find(
+            (item) => item.findAllByProps({ 'data-tip': title }).length > 0,
+          );
+      await click(byTitle('Module')!);
+      if (editing) {
+        await click(byTitle('Course')!);
+        assert.deepEqual(calls, ['m', 'course']);
+      } else {
+        assert.equal(byTitle('Course'), undefined);
+        assert.equal(byTitle('Module')!.props['aria-expanded'], false);
+        assert.deepEqual(calls, []);
+      }
+    } finally {
+      await unmount(page);
+    }
+  }
+});
+
 void test('tree marks passed assignments by unit and type without marking neighbouring items', async () => {
   const page = await render(
     <CourseNavigationTree

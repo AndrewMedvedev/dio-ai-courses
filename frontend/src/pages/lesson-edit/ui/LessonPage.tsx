@@ -43,7 +43,7 @@ export interface LessonPageProps {
   completedLessons: CompletedMap;
   completedPractices: CompletedMap;
   openBlock: (blockId: string) => void;
-  openBlockPage?: (blockId: string) => void;
+  openCourse?: () => void;
   openLesson: (lessonId: string) => void;
   openPractice: (practiceId: string) => void;
   isCourseEditMode: boolean;
@@ -61,6 +61,7 @@ export function LessonPage({
   selectedLesson,
   completedLessons,
   completedPractices,
+  openCourse,
   openBlock,
   openLesson,
   openPractice,
@@ -239,6 +240,7 @@ export function LessonPage({
               selectedPracticeId=""
               completedLessons={completedLessons}
               completedPractices={completedPractices}
+              openCourseEditor={isCourseEditMode ? openCourse : undefined}
               openBlock={openBlock}
               openLesson={openLesson}
               openPractice={openPractice}

@@ -919,6 +919,12 @@ function AppContent() {
   };
 
   const openBlockPageInEditMode = async (blockId: string) => {
+    if (!canUpdateCourse) return;
+    // Повторная загрузка текущего модуля затрёт локальные правки его уроков.
+    if (blockId === selectedBlock.id) {
+      void navigate(`/course/${selectedCourse.id}/edit/block/${blockId}`);
+      return;
+    }
     await openBlockInEditMode(blockId);
   };
 
@@ -1923,8 +1929,8 @@ function AppContent() {
                       selectedLesson={selectedLesson}
                       completedLessons={completedLessons}
                       completedPractices={completedPractices}
-                      openBlock={openBlockInEditMode}
-                      openBlockPage={openBlockPageInEditMode}
+                      openBlock={openBlockPageInEditMode}
+                      openCourse={openCourseInEditMode}
                       openLesson={openLessonInEditMode}
                       openPractice={openPracticeInEditMode}
                       isCourseEditMode={isCourseEditMode}

@@ -54,6 +54,7 @@ export function BlockPage({
   selectedBlock,
   completedLessons,
   completedPractices,
+  openCourse,
   openBlock,
   openLesson,
   openPractice,
@@ -269,6 +270,7 @@ export function BlockPage({
           selectedPracticeId=""
           completedLessons={completedLessons}
           completedPractices={completedPractices}
+          openCourseEditor={isCourseEditMode ? openCourse : undefined}
           openBlock={openBlock || (() => {})}
           openLesson={openLesson}
           openPractice={openPractice}
