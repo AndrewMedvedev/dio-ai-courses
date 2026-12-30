@@ -54,6 +54,7 @@ export function BlockPage({
   selectedBlock,
   completedLessons,
   completedPractices,
+  openCourse,
   openBlock,
   openLesson,
   openPractice,
@@ -269,6 +270,7 @@ export function BlockPage({
           selectedPracticeId=""
           completedLessons={completedLessons}
           completedPractices={completedPractices}
+          openCourseEditor={isCourseEditMode ? openCourse : undefined}
           openBlock={openBlock || (() => {})}
           openLesson={openLesson}
           openPractice={openPractice}
@@ -486,9 +488,13 @@ export function BlockPage({
                               <span className="tw:block tw:text-(--muted) tw:text-[0.72rem] tw:font-[800] tw:tracking-[0.07em] tw:uppercase">
                                 Урок {index + 1}
                               </span>
-                              <strong className="tw:block tw:mt-[4px] tw:text-(--heading)">
+                              <button
+                                type="button"
+                                className="tw:block tw:mt-1 tw:p-0 tw:border-0 tw:bg-transparent tw:text-left tw:cursor-pointer tw:[font:inherit] tw:font-bold tw:text-(--heading) tw:hover:underline tw:wrap-anywhere"
+                                onClick={() => openLesson(lesson.id)}
+                              >
                                 {lesson.title || 'Урок без названия'}
-                              </strong>
+                              </button>
                             </div>
                           </div>
                           <div className="course-editor-grid tw:grid tw:grid-cols-[repeat(2,_minmax(0,_1fr))] tw:gap-[14px] tw:w-[100%] tw:min-w-[0] tw:max-760:grid-cols-[1fr]">

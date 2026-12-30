@@ -38,6 +38,7 @@ export interface CourseNavigationTreeProps {
   selectedPracticeId?: string | null;
   completedLessons: Record<string, boolean | undefined>;
   completedPractices: Record<string, boolean | undefined>;
+  openCourseEditor?: () => void;
   openBlock: (blockId: string) => void;
   lessonLocks?: ReadonlyMap<string, string>;
   openLesson: (lessonId: string) => void;
@@ -131,6 +132,7 @@ export function CourseNavigationTree({
   selectedPracticeId,
   completedLessons,
   completedPractices,
+  openCourseEditor,
   openBlock,
   openLesson,
   lessonLocks,
@@ -166,6 +168,7 @@ export function CourseNavigationTree({
   const isPractice = mode === 'practice';
   const isMetrics = mode === 'metrics';
   const activeId = (isPractice ? selectedPracticeId : selectedLessonId) || '';
+  const navigateToModule = Boolean(openCourseEditor && activeId);
   const activeBlockId =
     selectedCourse.blocks.find((block) =>
       (isPractice ? block.practice : block.lessons).some(
@@ -272,6 +275,14 @@ export function CourseNavigationTree({
       : null;
 
   const button = `tw:w-full tw:min-w-0 tw:rounded-[12px] tw:border tw:border-solid tw:border-transparent tw:bg-transparent tw:text-left tw:[font-family:inherit] tw:font-semibold tw:leading-[1.5] tw:text-(--text) tw:cursor-pointer tw:hover:bg-(--surface) tw:focus-visible:outline-2 tw:focus-visible:outline-(--contrast) ${compact ? 'tw:p-[10px_12px] tw:text-[14px] tw:font-medium! tw:leading-[1.4]! tw:rounded-[9px]!' : 'tw:p-[12px] tw:text-[16px]'}`;
+  const courseTitle = (
+    <strong
+      data-tip={selectedCourse.title}
+      className="tw:line-clamp-4 tw:text-[16px] tw:leading-[1.5] tw:[overflow-wrap:anywhere] tw:[text-wrap:pretty]"
+    >
+      {selectedCourse.title}
+    </strong>
+  );
   const active = compact
     ? 'tw:border-[color-mix(in_srgb,var(--line)_65%,var(--contrast))]! tw:bg-[color-mix(in_srgb,var(--panel-bg)_88%,var(--contrast))]!'
     : 'tw:border-(--navigation-active-border)! tw:bg-(--navigation-active)!';
@@ -307,12 +318,18 @@ export function CourseNavigationTree({
         ref={treeRef}
         className={`${themedScrollbarClass} course-nav-tree-scroll ${compact ? 'tw:px-[8px]! tw:pt-0! tw:[&_strong]:leading-[1.35] tw:[&_[role=progressbar]]:h-[4px] tw:[&_.course-nav-block]:border-t! tw:[&_.course-nav-block]:border-solid! tw:[&_.course-nav-block]:border-(--line)! tw:[&_.course-nav-block>ul]:ml-0 tw:[&_.course-nav-block>ul]:pl-0 tw:[&_.course-nav-block>ul]:border-0 tw:[&_.course-nav-block>ul]:mt-[4px]' : ''} tw:max-h-[calc(100dvh_-_164px)] tw:overflow-y-auto tw:overflow-x-hidden tw:px-[4px] tw:py-[8px] tw:[overscroll-behavior:contain] tw:[scrollbar-gutter:stable] tw:max-760:max-h-[314px]`}
       >
-        <strong
-          data-tip={selectedCourse.title}
-          className="tw:line-clamp-4 tw:text-[16px] tw:leading-[1.5] tw:[overflow-wrap:anywhere] tw:[text-wrap:pretty]"
-        >
-          {selectedCourse.title}
-        </strong>
+        {openCourseEditor ? (
+          <button
+            type="button"
+            onClick={() => openCourseEditor()}
+            title="Вернуться к редактированию курса"
+            className="tw:block tw:w-full tw:cursor-pointer tw:rounded-lg tw:border-0 tw:bg-transparent tw:p-0 tw:text-left tw:[font:inherit] tw:text-inherit tw:hover:underline tw:focus-visible:outline-2 tw:focus-visible:outline-(--contrast)"
+          >
+            {courseTitle}
+          </button>
+        ) : (
+          courseTitle
+        )}
         <div className="tw:my-[14px]">
           <p className="tw:m-0 tw:text-[14px] tw:text-(--muted)">
             {isMetrics
@@ -364,9 +381,16 @@ export function CourseNavigationTree({
               >
                 <button
                   type="button"
-                  aria-expanded={isOpen}
-                  aria-controls={`${treeId}-${block.id}`}
+                  aria-expanded={navigateToModule ? undefined : isOpen}
+                  aria-controls={
+                    navigateToModule ? undefined : `${treeId}-${block.id}`
+                  }
+                  title={navigateToModule ? 'Редактировать модуль' : undefined}
                   onClick={() => {
+                    if (navigateToModule) {
+                      openBlock(block.id);
+                      return;
+                    }
                     setExpanded((previous) => ({
                       ...previous,
                       [block.id]: !isOpen,

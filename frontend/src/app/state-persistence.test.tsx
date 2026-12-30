@@ -8,7 +8,7 @@ import {
 import { getLessonProgressStatus } from '@/entities/progress';
 /// <reference types="node" />
 import assert from 'node:assert/strict';
-import { test, beforeEach } from 'node:test';
+import { test, beforeEach, type TestContext } from 'node:test';
 import {
   act,
   create,
@@ -1307,6 +1307,54 @@ void test('tree restores only passed attempts for the pinned course version', as
   }
 });
 
+void test('lesson tree opens parent editors only for the author', async () => {
+  const calls: string[] = [];
+  for (const editing of [false, true]) {
+    const page = await render(
+      <CourseNavigationTree
+        selectedCourse={{
+          title: 'Course',
+          blocks: [
+            {
+              id: 'm',
+              title: 'Module',
+              lessons: [{ id: 'l', title: 'Lesson' }],
+              practice: [],
+            },
+          ],
+        }}
+        selectedBlock={{ id: 'm' }}
+        selectedLessonId="l"
+        completedLessons={{}}
+        completedPractices={{}}
+        openCourseEditor={editing ? () => calls.push('course') : undefined}
+        openBlock={(id) => calls.push(id)}
+        openLesson={() => {}}
+        openPractice={() => {}}
+      />,
+    );
+    try {
+      const byTitle = (title: string) =>
+        page.root
+          .findAllByType('button')
+          .find(
+            (item) => item.findAllByProps({ 'data-tip': title }).length > 0,
+          );
+      await click(byTitle('Module')!);
+      if (editing) {
+        await click(byTitle('Course')!);
+        assert.deepEqual(calls, ['m', 'course']);
+      } else {
+        assert.equal(byTitle('Course'), undefined);
+        assert.equal(byTitle('Module')!.props['aria-expanded'], false);
+        assert.deepEqual(calls, []);
+      }
+    } finally {
+      await unmount(page);
+    }
+  }
+});
+
 void test('tree marks passed assignments by unit and type without marking neighbouring items', async () => {
   const page = await render(
     <CourseNavigationTree
@@ -1473,13 +1521,23 @@ void test('resume keeps completed visits and falls back to the latest recorded l
   assert.equal(getResumeLessonId({ blocks: [] }, {}, 'two'), null);
 });
 
+function authenticateViewer(context: TestContext) {
+  const { accessToken, expiresAt } = useSessionStore.getState();
+  context.after(() => useSessionStore.setState({ accessToken, expiresAt }));
+  useSessionStore.setState({
+    accessToken: 'mock-only',
+    expiresAt: Date.now() / 1000 + 3600,
+  });
+}
+
 for (const [index, tab] of [
   null,
   'Теория',
   'Проверочные вопросы',
   'Практика',
 ].entries()) {
-  void test(`course entry ${tab ? `restores ${tab} on the last visited completed lesson` : 'opens the first available lesson directly when there is no progress'}`, async () => {
+  void test(`course entry ${tab ? `restores ${tab} on the last visited completed lesson` : 'opens the first available lesson directly when there is no progress'}`, async (context) => {
+    authenticateViewer(context);
     const courseId = `80000000-0000-4000-8000-00000000001${index}`;
     const moduleId = '80000000-0000-4000-8000-000000000003';
     const first = '80000000-0000-4000-8000-000000000004';
@@ -1500,6 +1558,7 @@ for (const [index, tab] of [
     usePermissionStore
       .getState()
       .setPermissions([COURSE_PERMISSIONS.COURSE_READ]);
+    const versionId = `80000000-0000-4000-8000-00000000002${index}`;
     const basic = {
       id: courseId,
       title: 'Resume course',
@@ -1522,11 +1581,13 @@ for (const [index, tab] of [
             : Response.json({ detail: 'Not found' }, { status: 404 });
         return Response.json({ id: 'progress', percent: 0 });
       }
+      if (url.endsWith(`/members/${versionId}/permissions`))
+        return Response.json(['course:read']);
       if (url.includes('/members?')) return Response.json({ items: [basic] });
       if (url.endsWith('/courses/' + courseId + '/learning'))
         return Response.json({
           ...basic,
-          versionId: 'pinned',
+          versionId,
           modules: [
             {
               id: moduleId,
@@ -2052,6 +2113,58 @@ const editorBlocks = [
   { content_type: 'text', md_content: 'Original first block' },
   { content_type: 'text', md_content: 'Original second block' },
 ];
+void test('lesson author can switch and edit content blocks without randomUUID', async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    globalThis.crypto,
+    'randomUUID',
+  );
+  const changes: LessonContentChange[] = [];
+  const page = await render(
+    <LessonContentEditor
+      courseId={editorCourse}
+      versionId="editor-version"
+      lesson={{ id: 'editor-block-selection', contentBlocks: editorBlocks }}
+      floatingAiEditor
+      onChange={(change) => changes.push(change)}
+    />,
+  );
+  try {
+    Object.defineProperty(globalThis.crypto, 'randomUUID', {
+      configurable: true,
+      value: undefined,
+    });
+    for (const index of [1, 0]) {
+      const preview = page.root.find(
+        (item) =>
+          typeof item.props['aria-label'] === 'string' &&
+          item.props['aria-label'].startsWith(
+            `Редактировать блок ${index + 1}:`,
+          ),
+      );
+      await click(preview);
+      const field = page.root.findByType('textarea');
+      assert.equal(field.props.value, editorBlocks[index].md_content);
+      act(() => {
+        (field.props.onChange as (event: unknown) => void)({
+          target: { value: `Updated ${index}` },
+        });
+      });
+    }
+    assert.deepEqual(
+      changes
+        .at(-1)
+        ?.contentBlocks.map((block) =>
+          'md_content' in block ? block.md_content : '',
+        ),
+      ['Updated 0', 'Updated 1'],
+    );
+  } finally {
+    if (descriptor)
+      Object.defineProperty(globalThis.crypto, 'randomUUID', descriptor);
+    else Reflect.deleteProperty(globalThis.crypto, 'randomUUID');
+    await unmount(page);
+  }
+});
 function editorInput(page: ReactTestRenderer) {
   return page.root
     .findAllByType('textarea')
@@ -2494,7 +2607,13 @@ void test('invalidating theory prevents an older in-flight response from replaci
   );
 });
 
-void test('deep lesson reload requests theory immediately and ignores changes to the separate editor tree', async () => {
+void test('deep lesson reload requests theory immediately and ignores changes to the separate editor tree', (context) =>
+  checkLessonReload(context));
+void test('selected teacher version loads its own modules on a deep lesson link', (context) =>
+  checkLessonReload(context, '60000000-0000-4000-8000-000000000004'));
+
+async function checkLessonReload(context: TestContext, selected?: string) {
+  authenticateViewer(context);
   const courseId = '60000000-0000-4000-8000-000000000001';
   const moduleId = '60000000-0000-4000-8000-000000000002';
   const lessonId = '60000000-0000-4000-8000-000000000003';
@@ -2522,9 +2641,10 @@ void test('deep lesson reload requests theory immediately and ignores changes to
       documentElement: { clientWidth: 1440, dataset: {} },
     }),
   });
-  usePermissionStore
-    .getState()
-    .setPermissions([COURSE_PERMISSIONS.COURSE_READ]);
+  const permissions = selected
+    ? [COURSE_PERMISSIONS.COURSE_READ, 'course:update']
+    : [COURSE_PERMISSIONS.COURSE_READ];
+  usePermissionStore.getState().setPermissions(permissions);
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
     release = resolve;
@@ -2541,7 +2661,12 @@ void test('deep lesson reload requests theory immediately and ignores changes to
         moduleProgressId: 'owner-module',
         theory_completed_at: '2026-12-18T10:00:00Z',
       });
+    if (selected && url.endsWith(`/versions/${selected}`))
+      return Response.json({ id: selected, courseId });
+    if (selected && url.endsWith(`/versions/${selected}/basic-info`))
+      return Response.json({ id: selected, modules: [{ id: moduleId }] });
     if (url.endsWith(`/versions/${courseId}/basic-info`)) {
+      if (selected) return Response.json({ id: courseId, modules: [] });
       return Response.json({ id: courseId, modules: [{ id: moduleId }] });
     }
     if (url.endsWith(`/modules/${moduleId}`)) {
@@ -2554,6 +2679,8 @@ void test('deep lesson reload requests theory immediately and ignores changes to
         id: lessonId,
         assignmentTypes: ['TEST', 'PRACTICE'],
       });
+    if (url.endsWith(`/members/${courseId}/permissions`))
+      return Response.json(permissions);
     if (url.includes('/members?')) return Response.json({ items: [] });
     if (url.endsWith('/courses/my-courses')) {
       return Response.json({
@@ -2565,7 +2692,11 @@ void test('deep lesson reload requests theory immediately and ignores changes to
     assert.fail(`Unexpected request: ${url}`);
   };
   const element = (title: string) => (
-    <MemoryRouter initialEntries={[`/course/${courseId}/lesson/${lessonId}`]}>
+    <MemoryRouter
+      initialEntries={[
+        `/course/${courseId}/lesson/${lessonId}${selected ? `?version=${selected}` : ''}`,
+      ]}
+    >
       <Routes>
         <Route
           path="/course/:courseId/lesson/:lessonId"
@@ -2641,7 +2772,7 @@ void test('deep lesson reload requests theory immediately and ignores changes to
       Object.defineProperty(globalThis, 'document', originalDocument);
     else Reflect.deleteProperty(globalThis, 'document');
   }
-});
+}
 
 void test('mentor retry reuses the failed user message and sends pinned course context once', async () => {
   const key = createAgentConversationKey(

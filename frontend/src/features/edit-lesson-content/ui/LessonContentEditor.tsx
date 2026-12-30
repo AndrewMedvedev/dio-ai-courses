@@ -1,7 +1,7 @@
 import {
   Fragment,
-  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -216,34 +216,32 @@ export function LessonContentEditor({
   const blockRefs = useRef(new Map<string, HTMLDivElement>());
   const imageUploadPreviewRef = useRef<ImageUploadPreview | null>(null);
 
-  const scrollToBlock = useCallback((blockId: string) => {
-    return window.requestAnimationFrame(() => {
-      const block = blockRefs.current.get(blockId);
-      if (!block) return;
-      const editorScroll = block.closest<HTMLElement>(
-        '[data-lesson-editor-scroll]',
-      );
-      if (!editorScroll) {
-        block.scrollIntoView({
-          behavior: 'smooth',
-          block: 'center',
-          inline: 'nearest',
-        });
-        return;
-      }
-      const blockBounds = block.getBoundingClientRect();
-      const panelBounds = editorScroll.getBoundingClientRect();
-      if (
-        blockBounds.top < panelBounds.top ||
-        blockBounds.bottom > panelBounds.bottom
-      ) {
-        editorScroll.scrollTo({
-          top: editorScroll.scrollTop + blockBounds.top - panelBounds.top - 12,
-          behavior: 'smooth',
-        });
-      }
-    });
-  }, []);
+  const selectionAnchor = useRef<{ id: string; top: number } | null>(null);
+
+  // После закрытия предыдущего редактора его превью может занять несколько
+  // экранов. Компенсируем сдвиг до первого кадра, только при выборе блока.
+  useLayoutEffect(() => {
+    const anchor = selectionAnchor.current;
+    selectionAnchor.current = null;
+    if (!anchor || anchor.id !== activeBlockId) return;
+    const block = blockRefs.current.get(activeBlockId);
+    if (!block) return;
+    const panel = block.closest<HTMLElement>('[data-lesson-editor-scroll]');
+    const bounds = panel?.getBoundingClientRect();
+    const headerBottom =
+      document.querySelector('header.header')?.getBoundingClientRect().bottom ??
+      0;
+    const minTop = (bounds?.top ?? headerBottom) + 12;
+    const bottom = bounds?.bottom ?? window.innerHeight;
+    const rect = block.getBoundingClientRect();
+    // У нижней границы оставляем видимыми панель действий и начало поля.
+    const maxTop = bottom - Math.min(rect.height, 144);
+    const top = Math.max(minTop, Math.min(anchor.top, maxTop));
+    const delta = rect.top - top;
+    if (Math.abs(delta) >= 1) {
+      (panel ?? window).scrollBy({ top: delta, behavior: 'instant' });
+    }
+  }, [activeBlockId]);
 
   useEffect(() => {
     const nextBlocks = readEditorBlocks(lesson, allowEmptyLesson);
@@ -282,12 +280,6 @@ export function LessonContentEditor({
     },
     [],
   );
-
-  useEffect(() => {
-    if (!activeBlockId) return;
-    const frame = scrollToBlock(activeBlockId);
-    return () => window.cancelAnimationFrame(frame);
-  }, [activeBlockId, isAiOpen, scrollToBlock]);
 
   useEffect(() => {
     if (!user) {
@@ -700,6 +692,12 @@ export function LessonContentEditor({
 
   const selectBlock = (blockId: string) => {
     if (blockId === activeBlockId) return;
+    const row = blockRefs.current.get(blockId);
+    if (row)
+      selectionAnchor.current = {
+        id: blockId,
+        top: row.getBoundingClientRect().top,
+      };
     setActiveBlockId(blockId);
     setInsertIndex(null);
     setIsAiOpen(false);
